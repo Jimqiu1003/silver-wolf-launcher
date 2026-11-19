@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>银狼</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="wallpaper" aria-hidden="true"></div>
+  <main>
+    <header class="mast">
+      <div class="wordmark">
+        <div class="avatar" aria-hidden="true"></div>
+        <div><h1>银狼</h1><p>Silver Wolf Launcher</p></div>
+      </div>
+      <div class="switcher" role="group" aria-label="游戏背景">
+        <button id="rail-theme" type="button" aria-pressed="true">崩铁</button>
+        <button id="genshin-theme" type="button" aria-pressed="false">原神</button>
+      </div>
+      <button id="refresh" type="button">刷新状态</button>
+    </header>
+    <div class="games">
+      <section class="card" aria-labelledby="rail-title">
+        <div class="heading"><h2 id="rail-title">崩坏：星穹铁道</h2><span id="rail-state" class="chip" role="status">崩铁：待检测</span></div>
+        <p class="address">127.0.0.1:21000</p>
+        <p id="rail-note">连接交给现有的 Cyrene 配置。</p>
+        <div class="actions">
+          <button type="button" class="primary" data-game="hsr" data-action="launcher" disabled>打开 Cyrene</button>
+          <button type="button" data-game="hsr" data-action="start" aria-label="启动服务 · 崩铁" disabled>启动服务</button>
+          <button type="button" data-game="hsr" data-action="stop" aria-label="停止服务 · 崩铁" disabled>停止服务</button>
+        </div>
+      </section>
+      <section class="card" aria-labelledby="asta-title">
+        <div class="heading"><h2 id="asta-title">原神 · AstaPS</h2><span id="asta-state" class="chip" role="status">AstaPS：待检测</span></div>
+        <p class="address">127.0.0.1:8088 <span aria-hidden="true">/</span> 22101</p>
+        <p id="client-note">客户端待接入。服务端在线后可以查看日志和备份。</p>
+        <p id="asta-note"></p>
+        <div class="actions">
+          <button type="button" class="primary" data-game="asta" data-action="start" aria-label="启动服务 · AstaPS" disabled>启动服务</button>
+          <button type="button" data-game="asta" data-action="stop" aria-label="停止服务 · AstaPS" disabled>停止服务</button>
+          <button type="button" data-game="asta" data-action="backup" disabled>备份数据库</button>
+          <button type="button" id="logs">查看 AstaPS 日志</button>
+        </div>
+      </section>
+    </div>
+    <p id="result" role="status"></p>
+    <section id="log-panel" class="card panel" aria-labelledby="log-title" hidden>
+      <div class="heading"><h2 id="log-title">AstaPS 启动日志</h2><button id="hide-logs" type="button">关闭</button></div>
+      <pre id="log-text" tabindex="0" aria-label="启动日志摘要"></pre>
+    </section>
+    <details class="card panel">
+      <summary>本地路径设置</summary>
+      <form id="paths">
+        <label for="root">Game-Lab 根目录</label>
+        <p id="root-help">应包含 Launcher 和 PrivateServers 两个目录。</p>
+        <div class="path-row">
+          <input id="root" aria-describedby="root-help" placeholder="D:\06_Game-Lab" required>
+        </div>
+        <label class="secondary-label" for="genshin-dir">原神客户端目录（可选）</label>
+        <p id="client-help">仅登记客户端路径。连接验证通过前，界面不会启动游戏。</p>
+        <div class="path-row">
+          <input id="genshin-dir" aria-describedby="client-help">
+          <button id="save" type="submit">保存</button>
+        </div>
+      </form>
+    </details>
+  </main>
+</body>
+</html>

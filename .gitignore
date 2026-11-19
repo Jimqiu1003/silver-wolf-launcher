@@ -1,0 +1,6 @@
+/bin/
+/tools/
+/art/
+/.local/
+*.exe
+*.log
