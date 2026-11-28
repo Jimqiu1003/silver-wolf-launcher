@@ -1,0 +1,214 @@
+# Silver Wolf Launcher — 开发计划（P0 版）
+
+日期：2026-11-28
+基准：`docs/TECHNICAL-INVENTORY.md` 的实测结论
+
+---
+
+## 阶段总览
+
+| 阶段 | 内容 | 预估 | 依赖 | 可验收产物 |
+|---|---|---|---|---|
+| **P0** | 资产与技术盘点 | 4–8 h | — | docs 六件套 |
+| **P1** | 核心启动引擎（CLI） | 10–16 h | P0 | `silverwolf-cli`，能起停、能互斥、能提权 |
+| **P2** | 网络重定向打通 | **20–35 h** | P1 | 服务端日志出现真实 `query_dispatch` |
+| **P3** | SRMI 注入整合 | 6–10 h | P1 | 注入 + mod 可见 |
+| **P4** | 服务端管理 | 6–10 h | P1 | 起停、版本、兼容闸门 |
+| **P5** | 桌面 UI | 16–24 h | P1–P4 | 四页面可用 |
+| **P6** | 更新与打包 | 10–16 h | P5 | v1.0 可分发 |
+
+**合计 72–119 h**（高于任务书的 56–98 h，差异主要来自 P2）。
+
+### 为什么 P2 给到 20–35 h
+
+2026-11-27 已投入约 3 小时做出可运行的双注入 + MITM 启动器，结果：
+
+- 注入成功、代理在监听、代理确实向 21000 发起过连接；
+- 但游戏仍把 10~32 条连接送到 Clash 7897，私服服务端零请求。
+
+也就是说"最后一公里"还没打通，且有四种重定向方案要实测对比（系统代理 / Clash 规则 / hosts / WinHTTP）。这是唯一无法靠排期压缩的部分。
+
+---
+
+## P0 — 盘点（本次）
+
+**输入**：任务书 + 本机现状
+
+**实际完成**：
+- 检查工作区（发现已有 git 项目，1 commit，5 文件未提交）
+- 检查工具链（Go 1.27.4 便携、Node 24、无 Wails CLI、无 MSVC）
+- 清点可复用资产（自建启动器、CyreneHook、SRMI、服务端、客户端）
+- 核对 7 个上游的许可证
+- 识别现有代码能力边界与三大缺口
+
+**输出**：
+- `docs/PRD.md`
+- `docs/ARCHITECTURE.md`
+- `docs/DEVELOPMENT.md`
+- `docs/UPSTREAM.md`
+- `docs/TECHNICAL-INVENTORY.md`
+- `docs/ROADMAP.md`
+- `CHANGELOG.md`
+
+**未做**：未改任何现有源码，未动 git 未提交修改。
+
+---
+
+## P1 — 核心启动引擎（CLI 优先）
+
+**目标**：不写 UI，先把"能可靠地起一次游戏"做成可测试的 CLI。
+
+**范围**：
+
+1. 配置加载（`%AppData%\SilverWolfLauncher\settings.json` 复用现有格式并扩展）
+2. 游戏定位与版本读取（`config.ini` → `game_version`）
+3. 进程发现与互斥（`StarRail`、`March7thHoney`）
+4. 会话状态机（Idle → Preflight → Starting → Running → Cleaning）
+5. UAC 自我提权（`ShellExecute runas`）
+6. `silverwolf-cli start --mode official|private`、`stop`、`status`
+
+**明确不做**：网络重定向、注入（这两项在 P2/P3 接进状态机）。
+
+**验收**：
+- `status` 正确报告客户端版本、服务端版本、进程、端口
+- 官方模式能拉起 miHoYo Launcher
+- 私服模式能拉起服务端并等到 21000/23301
+- 两个 `StarRail.exe` 不能同时存在
+- 有单元测试覆盖状态机与版本比较
+
+**产出**：`cmd/launcher/main.go`、`internal/core/*`、`internal/platform/win/*`
+
+---
+
+## P2 — 网络重定向（最高风险）
+
+**目标**：让客户端的 dispatch/gateway 请求真的到达本地服务端。
+
+**前置**：P1 的启动链路能跑；`hsr-launcher` 的 proxy 代码可用。
+
+**工作项**：
+
+1. 把 Cyrene `pkg/patch-proxy` 作为 Go 依赖接入（先试 `go mod`；不行则 vendored + 记录 commit）
+2. 代理生命周期接进状态机（起在 `ProxyStarting`，停在 `Cleaning`）
+3. **重定向方式实测对比**：
+   - A 系统代理接管（`Internet Settings` + `InternetSetOption`）
+   - B Clash 规则（改配置 + 重载）
+   - C hosts + 本地 443
+   - D `netsh winhttp set proxy`
+4. 逐条 CONNECT 日志（host / SNI / 命中 / 上游 / TLS / 状态 / 耗时）
+5. 上游转发：白名单 → 21000；其他 → Clash 7897
+6. 恢复逻辑 + 崩溃残留检测
+
+**验收（硬门槛）**：
+- 服务端日志出现来自游戏的 `Client request: query_dispatch` 与 `query_gateway`
+- 客户端能进到登录画面并完成一次登录
+- 官方域名以外不中断（浏览器能上网，走 Clash）
+- 游戏退出后系统代理恢复原值（注册表前后对比一致）
+
+**产出**：`internal/network/*`、`adapters/cyrene/*`
+
+---
+
+## P3 — SRMI 注入整合
+
+**目标**：把已验证的双 DLL 注入接进状态机，并从 XXMI 读取配置。
+
+**工作项**：
+
+1. 多 DLL 注入器（`dllPaths []string`）迁入 `internal/platform/win`
+2. SRMI 定位：读 `XXMI-Launcher\XXMI Launcher Config.json` 的 `Importers.SRMI.Importer.game_folder` / `importer_folder`
+3. 注入顺序与失败阶段上报
+4. MOD 目录、`ShaderFixes`、`ShaderCache` 展示（只读）
+5. 环境变量注入（`CYRENE_PROXY` / `CYRENE_WEB_TARGET`）
+
+**验收**：`d3d11_log.txt` 出现新的 init 记录；游戏内 mod 可见；注入失败能指出是哪一步。
+
+---
+
+## P4 — 服务端管理
+
+**目标**：面板能完整管理 March7thHoney。
+
+**工作项**：
+
+1. 服务端目录发现（支持多版本并存：`March7thHoney-4.7.0` / `-4.6`）
+2. 起停 + stdout 捕获 + 日志落盘
+3. 端口检查（TCP 21000 / UDP 23301）
+4. 版本读取（exe ProductVersion）与 `GAME_VERSION` 声明
+5. 客户端-服务端兼容闸门（4.7 ↔ 4.7）
+6. 配置 / 数据库 / 日志路径展示
+
+**验收**：面板起停服务端；版本不匹配时拒绝启动并给出原因；日志实时可见。
+
+---
+
+## P5 — 桌面 UI
+
+**目标**：Wails v3 + Svelte，四页面。
+
+| 页面 | 内容 |
+|---|---|
+| Home | 两个模式按钮、状态卡、启动/停止 |
+| Network | 代理状态、规则、逐条请求日志 |
+| Servers | 服务端列表、版本、起停、日志 |
+| Settings | 路径、端口、上游代理、白名单 |
+
+**工作项**：
+
+1. Svelte + TS 工程（npm）
+2. Wails 服务方法绑定（Go → JS）
+3. 事件推送（状态变更、日志流）
+4. 深色主题（黑/灰/紫/蓝；克制，不用霓虹与粒子）
+5. 浅色模式（可选，不阻塞 v1.0）
+
+**验收**：四页面可用；无 UI 阻塞主线程；错误可见。
+
+---
+
+## P6 — 更新与打包
+
+**工作项**：
+
+1. 组件版本表（`docs/UPSTREAM.md` 第 3 节的 JSON 落地）
+2. GitHub Release 检查（各组件）
+3. 版本差异展示 + 下载校验
+4. 失败回退
+5. 自更新（可选）
+6. 打包与发布说明
+
+**验收**：能显示各组件当前版本与上游最新版；更新失败不破坏现有安装。
+
+---
+
+## 里程碑与版本号
+
+| 版本 | 对应 |
+|---|---|
+| `0.1.0` | P0 完成（本次） |
+| `0.2.0` | P1 CLI 可用 |
+| `0.3.0` | P2 网络打通（**关键里程碑**） |
+| `0.4.0` | P3 注入整合 |
+| `0.5.0` | P4 服务端管理 |
+| `0.8.0` | P5 UI 完成 |
+| `1.0.0` | P6 稳定版 |
+
+---
+
+## 阶段之间的评审点
+
+每个阶段结束必须停下来报告：
+
+1. 本期实际改动（文件清单）
+2. 测试与实测结果（含失败项）
+3. 与计划的偏差及原因
+4. 下阶段的前置是否满足
+
+**P2 结束后无论成败都要停下来**：如果四种重定向方案都无法让请求到达私服，需要重新讨论是否回到"独立客户端副本"方案，而不是继续堆代码。
+
+---
+
+## 明确的排期禁区
+
+- 不在同一轮里同时改代理、注入、服务端三个模块。
+- 不在 P2 未打通前开始 P5 的 UI 精修。
+- 不为"将来支持其他游戏"提前抽象 Adapter 接口。
