@@ -1,0 +1,225 @@
+// Package config 负责 Silver Wolf Launcher 的本地配置：默认值探测、读写、
+// 以及路径合法性校验。
+//
+// 配置文件位置：%AppData%\SilverWolfLauncher\silverwolf.json
+// 与现有 GUI 面板的 settings.json 分开保存，避免 CLI 与面板互相覆盖。
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// Config 是 CLI 运行所需的全部可调项。
+type Config struct {
+	// GamePath 官方客户端目录，需包含 StarRail.exe 与 StarRail_Data。
+	GamePath string `json:"gamePath"`
+	// ServerPath 私服服务端目录，需包含 March7thHoney.exe。
+	ServerPath string `json:"serverPath"`
+	// HTTPPort 服务端 dispatch/gateway 端口。
+	HTTPPort int `json:"httpPort"`
+	// GamePort 服务端 UDP 游戏端口。
+	GamePort int `json:"gamePort"`
+}
+
+const (
+	DefaultHTTPPort = 21000
+	DefaultGamePort = 23301
+)
+
+// Dir 返回配置文件所在目录。
+func Dir() (string, error) {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "SilverWolfLauncher"), nil
+}
+
+// Path 返回配置文件完整路径。
+func Path() (string, error) {
+	dir, err := Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "silverwolf.json"), nil
+}
+
+// Default 返回一份带探测结果的默认配置。探测失败时对应字段留空，
+// 由调用方提示用户显式指定。
+func Default() Config {
+	return Config{
+		GamePath:   DiscoverGameDir(),
+		ServerPath: DiscoverServerDir(),
+		HTTPPort:   DefaultHTTPPort,
+		GamePort:   DefaultGamePort,
+	}
+}
+
+// Load 读取配置文件；文件不存在时返回探测出的默认值（不落盘）。
+func Load() (Config, error) {
+	path, err := Path()
+	if err != nil {
+		return Config{}, err
+	}
+	return loadFrom(path)
+}
+
+func loadFrom(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return Default(), nil
+	}
+	if err != nil {
+		return Config{}, fmt.Errorf("读取配置失败: %w", err)
+	}
+	cfg := Default()
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return Config{}, fmt.Errorf("配置文件不是合法 JSON（%s）: %w", path, err)
+	}
+	cfg.normalize()
+	return cfg, nil
+}
+
+// Save 原子写入配置文件。
+func (c Config) Save() error {
+	dir, err := Dir()
+	if err != nil {
+		return err
+	}
+	return saveTo(filepath.Join(dir, "silverwolf.json"), c)
+}
+
+func saveTo(path string, c Config) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("创建配置目录失败: %w", err)
+	}
+	tmp, err := os.CreateTemp(dir, "silverwolf-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+
+	enc := json.NewEncoder(tmp)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(c); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+func (c *Config) normalize() {
+	if c.HTTPPort == 0 {
+		c.HTTPPort = DefaultHTTPPort
+	}
+	if c.GamePort == 0 {
+		c.GamePort = DefaultGamePort
+	}
+}
+
+// ValidateGame 校验客户端目录。
+func ValidateGame(dir string) error {
+	if strings.TrimSpace(dir) == "" {
+		return errors.New("未设置客户端目录")
+	}
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("客户端目录必须是绝对路径: %s", dir)
+	}
+	if !isFile(filepath.Join(dir, "StarRail.exe")) {
+		return fmt.Errorf("目录下没有 StarRail.exe: %s", dir)
+	}
+	if !isDir(filepath.Join(dir, "StarRail_Data")) {
+		return fmt.Errorf("目录下没有 StarRail_Data: %s", dir)
+	}
+	return nil
+}
+
+// ValidateServer 校验服务端目录。
+func ValidateServer(dir string) error {
+	if strings.TrimSpace(dir) == "" {
+		return errors.New("未设置服务端目录")
+	}
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("服务端目录必须是绝对路径: %s", dir)
+	}
+	if !isFile(filepath.Join(dir, "March7thHoney.exe")) {
+		return fmt.Errorf("目录下没有 March7thHoney.exe: %s", dir)
+	}
+	return nil
+}
+
+// DiscoverGameDir 在固定磁盘上查找 miHoYo Launcher 的星铁客户端。
+// 不硬编码盘符：逐个盘符尝试已知相对路径。
+func DiscoverGameDir() string {
+	rel := filepath.Join("02_Game", "miHoYo Launcher", "games", "Star Rail Game")
+	for _, root := range driveRoots() {
+		candidate := filepath.Join(root, rel)
+		if isFile(filepath.Join(candidate, "StarRail.exe")) {
+			return candidate
+		}
+	}
+	return ""
+}
+
+// DiscoverServerDir 在固定磁盘上查找版本号最高的 March7thHoney 目录。
+func DiscoverServerDir() string {
+	rel := filepath.Join("06_Game-Lab", "PrivateServers", "HSR", "Sandbox")
+	for _, root := range driveRoots() {
+		sandbox := filepath.Join(root, rel)
+		entries, err := os.ReadDir(sandbox)
+		if err != nil {
+			continue
+		}
+		var names []string
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			if !strings.HasPrefix(e.Name(), "March7thHoney-") {
+				continue
+			}
+			if isFile(filepath.Join(sandbox, e.Name(), "March7thHoney.exe")) {
+				names = append(names, e.Name())
+			}
+		}
+		if len(names) == 0 {
+			continue
+		}
+		sort.Strings(names)
+		// 目录名形如 March7thHoney-4.7.0 / -4.6，字典序最大的即最高版本
+		return filepath.Join(sandbox, names[len(names)-1])
+	}
+	return ""
+}
+
+// driveRoots 返回当前存在的盘符根路径（Windows 下 C:\ 到 Z:\）。
+func driveRoots() []string {
+	var roots []string
+	for c := 'C'; c <= 'Z'; c++ {
+		root := string(c) + `:\`
+		if isDir(root) {
+			roots = append(roots, root)
+		}
+	}
+	return roots
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}

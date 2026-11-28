@@ -5,8 +5,33 @@
 ## [Unreleased]
 
 ### 计划中
-- P1 核心启动引擎（CLI）
 - P2 网络重定向打通
+- P3 SRMI 注入整合
+
+---
+
+## [0.2.0] - 2026-11-28
+
+P1：核心启动引擎（CLI）。不启动游戏本体。
+
+### 新增
+- `cmd/launcher` — `silverwolf-cli` 入口，含 `status` / `start` / `stop` / `config` / `version`
+- `internal/config` — 配置读写（`%AppData%\SilverWolfLauncher\silverwolf.json`）、路径校验、跨盘符自动探测
+- `internal/hsr` — 客户端版本读取、服务端发现与版本、TCP/UDP 探测、优雅停止
+- `internal/lifecycle` — 会话状态机（idle → preflight → starting → running → cleaning / failed）
+- `internal/proc` — 进程查询（tasklist CSV）与存活判断
+- 四个包的单元测试
+- `docs/P1-ACCEPTANCE.md`
+
+### 修复（开发中遇到的问题）
+- 服务端启动即退出：CLI 把 stdout 重定向到服务端 `Config/Logs` 下，与它自身的日志打包逻辑冲突 → 改到 `%LocalAppData%`
+- `taskkill` 无法终止控制台程序 → 改用 `CREATE_NEW_PROCESS_GROUP` + `GenerateConsoleCtrlEvent(CTRL_BREAK)`
+- 官方模式误判：`launcher.exe` 是引导器，实际窗口进程是 `HYP.exe` → CLI 改为检测 `HYP`
+
+### 实测
+- 客户端 4.7.0 / 服务端 4.7.0（声明）→ 兼容
+- 私服模式起服后 `query_dispatch` 返回 HTTP 200
+- 切到 4.6 服务端时版本闸门正确拒绝，且未启动任何进程
 
 ---
 
