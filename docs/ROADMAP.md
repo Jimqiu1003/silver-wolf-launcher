@@ -92,19 +92,23 @@
 1. **vendored** Cyrene `pkg/patch-proxy` 到 `internal/upstream/cyrene/`
    —— 2026-11-29 定论：`go mod` 走不通。上游 `go.mod` 声明 `module cyrene-launcher`，与仓库路径不符，`go get` 必然报 module path 不匹配；`replace` 到本机绝对路径会破坏可复现性。MIT 允许复制，7 文件 23.6 KB，其中 6 个与本机副本逐字节相同，只需自写 `proxy.go`（带结构化日志）并保留版权头。
 2. 代理生命周期接进状态机（起在 `ProxyStarting`，停在 `Cleaning`）
-3. **重定向方式实测对比**：
-   - A 系统代理接管（`Internet Settings` + `InternetSetOption`）
-   - B Clash 规则（改配置 + 重载）
-   - C hosts + 本地 443
-   - D `netsh winhttp set proxy`
-4. 逐条 CONNECT 日志（host / SNI / 命中 / 上游 / TLS / 状态 / 耗时）
-5. 上游转发：白名单 → 21000；其他 → Clash 7897
-6. 恢复逻辑 + 崩溃残留检测
+3. **重定向方式实测对比**（2026-11-29 修订：本机 TUN+global 下部分方案已失效）
+   - A 系统代理接管（`Internet Settings` + `InternetSetOption`）——**主方案**，应用连 127.0.0.1 即 loopback
+   - B Clash 规则——**放弃**，`mode: global` 忽略规则
+   - C hosts + 本地 443——降级为备选，需与 `dns-hijack` 的优先关系实测
+   - D `netsh winhttp set proxy`——仅作补充，覆盖面窄
+   - E `CYRENE_PROXY` + CyreneHook——与 A 并用
+4. 逐条 CONNECT 日志（host / SNI / 命中 / 上游 / TLS / 状态 / 耗时 / 字节）
+5. **改写 `query_gateway` 响应，把游戏服务器地址换成 `127.0.0.1:23301`**
+   —— 这是 P2 的真正核心。KCP/UDP 无法被 HTTP 代理承载，只能让它连 loopback。
+6. 出口直连（`Transport.Proxy = nil`），**不经 7897**；不读系统代理、不读环境变量
+7. 恢复逻辑 + 崩溃残留检测（`ProxyEnable` 已出现 1→0 的漂移，不能信任当前值）
 
 **验收（硬门槛）**：
 - 服务端日志出现来自游戏的 `Client request: query_dispatch` 与 `query_gateway`
 - 客户端能进到登录画面并完成一次登录
-- 官方域名以外不中断（浏览器能上网，走 Clash）
+- **Clash 全程保持开启（TUN + global 不变），不靠关它、不改它配置达成以上两条**
+- 浏览器仍能上网（走它自己的隧道，与本项目无关）
 - 游戏退出后系统代理恢复原值（注册表前后对比一致）
 
 **产出**：`internal/network/*`、`adapters/cyrene/*`

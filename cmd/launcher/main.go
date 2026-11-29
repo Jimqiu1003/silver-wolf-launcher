@@ -19,6 +19,7 @@ import (
 	"silver-wolf-launcher/internal/config"
 	"silver-wolf-launcher/internal/hsr"
 	"silver-wolf-launcher/internal/lifecycle"
+	"silver-wolf-launcher/internal/netenv"
 	"silver-wolf-launcher/internal/proc"
 )
 
@@ -129,6 +130,17 @@ func cmdStatus() error {
 	fmt.Printf("  TCP %-6d     %s\n", cfg.HTTPPort, openClosed(hsr.TCPOpen(cfg.HTTPPort, 500*time.Millisecond)))
 	fmt.Printf("  UDP %-6d     %s\n", cfg.GamePort, openClosed(hsr.UDPListening(cfg.GamePort)))
 
+	// 网络环境。TUN 模式的代理客户端会在网络层抢走公网流量，
+	// 此时改系统代理/hosts 都无效，必须让用户看见这件事而不是让 P2 盲目试。
+	env := netenv.Detect()
+	fmt.Printf("网络环境\n")
+	for _, note := range env.Notes() {
+		fmt.Printf("  %s\n", note)
+	}
+	if env.MustUseLoopback() {
+		fmt.Printf("  私服链路        强制 loopback，出口不经隧道\n")
+	}
+
 	if !clientOK || !serverOK {
 		fmt.Println()
 		fmt.Println("提示: 路径未就绪，用 `silverwolf-cli config --game ... --server ... --save` 指定")
@@ -136,7 +148,8 @@ func cmdStatus() error {
 	return nil
 }
 
-func compatLine(client, server string) string {	if client == "" || server == "" {
+func compatLine(client, server string) string {
+	if client == "" || server == "" {
 		return "无法判断（缺版本）"
 	}
 	if hsr.Compatible(client, server) {

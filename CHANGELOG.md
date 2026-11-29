@@ -10,6 +10,35 @@
 
 ---
 
+## [0.2.2] - 2026-11-29
+
+规范变更：**私服链路与 Clash 解耦**。原任务书「非目标流量必须经 Clash 7897」被用户推翻，改为「启动器不受 Clash 影响」。
+
+### 新增
+- `internal/netenv` —— 网络环境取证与出网隔离
+  - `Direct()`：显式 `Transport.Proxy = nil`。Go 默认的 `ProxyFromEnvironment` 会读 `HTTP_PROXY`，而私服链路恰好会设置它，不显式禁用就会形成「启动器代理自己」的环
+  - `Detect()`：探测隧道网卡（Clash Meta / wintun / WireGuard 等，含 198.18.0.0/15 地址兜底）与系统代理状态；`analyze()` 为纯函数，可脱离操作系统单测
+  - `IsLoopbackAddr()`：供 P2 在转发路径上断言，宁可报错也不把私服流量发向公网
+- `silverwolf-cli status` 新增「网络环境」段，直接报出隧道网卡
+- 8 个单测覆盖隧道识别、CGNAT 兜底、Down 网卡忽略、干净环境、系统代理、loopback 判定、`Direct()` 断言
+
+### 定位的根因
+11-27「游戏 10~32 条连接进 7897、私服零请求」不是 hook 没生效，而是本机 Clash Verge 开着 `tun.enable=true` + `auto-route` + `strict-route` + `dns-hijack: any:53`，且 `mode: global`：流量在网络层就被 Meta 网卡抢走，改系统代理 / hosts / WinHTTP 全部无效。
+
+### 推论
+私服链路唯一确定成立的通道是 loopback 字面量地址。P2 的核心由此变为「改写 `query_gateway` 响应把游戏服务器指向 `127.0.0.1:23301`」，因为 KCP/UDP 无法被 HTTP 代理承载。此推论**待 P2 验证**，未验证前不作为结论。
+
+### 文档
+- `ARCHITECTURE.md`：ADR-006（Clash 解耦）、ADR-007（上游代理只作显式选择）；§4.2 目标链路改写；§4.3 重定向方案在 TUN 下的效力重估（B 方案判定为无效）
+- `ROADMAP.md`：P2 工作项与验收门槛改写
+- `P0-REPORT.md`：§5.1 链路修订、风险 1 补根因
+
+### 验证
+- `go build ./...`、`go vet ./...`、`go test ./...` 全部 exit 0（7 个包）
+- `go run ./cmd/launcher status` 真机输出正确报出 `Meta` 隧道
+
+---
+
 ## [0.2.1] - 2026-11-29
 
 P0 复核。只改文档，未改一行业务代码。

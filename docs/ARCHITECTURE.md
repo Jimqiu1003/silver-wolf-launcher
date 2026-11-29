@@ -88,6 +88,23 @@
 
 官方模式只调用 miHoYo Launcher，不写注册表、不装证书、不改代理。
 
+### ADR-006 私服链路与 Clash 解耦（2026-11-29）
+
+- 背景：用户要求「启动器不受 Clash 影响」，推翻原任务书「非目标流量必须经 Clash 7897」。
+- 事实：本机 Clash Verge 开启 TUN + `mode: global` + `dns-hijack: any:53`，网络层抓包，应用层手段全部失效。
+- 决策：**整条私服链路只允许 loopback 字面量地址**；出口直连（`Proxy: nil`）；不读写 Clash 配置；不跟随系统代理。
+- 理由：TUN 不路由 127.0.0.0/8，DNS 劫持碰不到字面量 IP。这是当前环境下唯一确定成立的通道。
+- 代码落地：`internal/netenv`
+  - `Direct()` —— 显式 `Transport.Proxy = nil`，供本项目自身请求使用。若不这样写，Go 默认的 `ProxyFromEnvironment` 会读 `HTTP_PROXY`，而我们的私服链路恰好会设置它，形成「启动器代理自己」的环。
+  - `Detect()` —— 探测隧道网卡与系统代理，`silverwolf-cli status` 直接展示。
+  - `IsLoopbackAddr()` —— 供 P2 在转发路径上做断言，宁可报错也不把私服流量发向公网。
+- 代价：不享受 Clash 的分流/CDN 优选；这些能力对私服链路本来也无意义。
+- 未决：P2 必须验证「改写 gateway 地址为 loopback」能否留住 KCP/UDP。若不能，本 ADR 的可行性基础不成立。
+
+### ADR-007 上游代理（若有）只作为应用的显式选择
+
+若将来需要让启动器自身的更新检查走代理，必须是用户在设置里显式填写的地址，不能从系统代理或环境变量推断。默认永远是 `Direct()`。
+
 ---
 
 ## 3. 会话状态机
@@ -142,23 +159,59 @@
 
 ### 4.2 目标链路
 
+**2026-11-29 修订：原「非目标流量 → Clash 7897」的要求被用户推翻。现行约束是「不受 Clash 影响」。**
+
 ```
-StarRail.exe ──► 本地 MITM :18xxx ──┬─► 白名单域名 → 127.0.0.1:21000（明文转发）
-                                     └─► 其他域名   → Clash 7897（tunnel，不解密）
+StarRail.exe
+   │  CONNECT/CYRENE_PROXY → 127.0.0.1:<port>     ← 全程 loopback
+   ▼
+本地 MITM 127.0.0.1:<port>
+   ├── 命中 redirectDomains ──► 127.0.0.1:21000   字面量，不经 DNS，不经隧道
+   └── 未命中 ─────────────────► 直连（Proxy=nil），不经 7897
 ```
 
-### 4.3 重定向方式候选（P2 决策项，未定）
+三条不可协商的规则：
 
-| 方案 | 机制 | 优点 | 风险 |
-|---|---|---|---|
-| A 系统代理接管 | 改 `HKCU\...\Internet Settings` + `InternetSetOption` | 覆盖面最广，Unity 默认走它 | 影响全系统；崩溃后残留会断网 |
-| B Clash 规则 | 在 Clash 配置加规则 | 不影响其他程序；可回滚 | 无法按进程区分官服/私服；需重载配置 |
-| C hosts + 本地 443 | 域名指向 127.0.0.1 | 不依赖代理设置 | 需管理员、需占 443、影响官服 |
-| D WinHTTP 层设置 | `netsh winhttp set proxy` | 覆盖 WinHTTP 客户端 | 需管理员；不覆盖 WinINET |
+1. **链路里不允许出现非 loopback 地址。** TUN 不路由 127.0.0.0/8，DNS 劫持碰不到字面量 IP。这是唯一在当前环境里确定成立的通道。
+2. **不经过 Clash。** 未命中白名单的流量由本地代理直接 dial 出网，`Transport.Proxy` 必须为 `nil`。绕开 7897 是明确要求，不再是「不得绕过」。
+3. **不读系统代理设置。** 系统代理可能指向 7897，跟随它就等于让 Clash 决定我们的出口。
 
-倾向：**A 为主（可编程、可恢复），B 为辅（用户已在用 Clash，规则可作兜底）**。三者在 P2 需要实测对比。
+### 4.2.1 为什么这条约束是唯一解（实测依据）
+
+2026-11-29 取证：
+
+```
+128.0.0.0/1  →  Meta 虚拟网卡 (198.18.0.2)  metric 0     ← 半个 IPv4 空间被抢
+0.0.0.0/0    →  WLAN                        metric 0
+tun: { enable: true, auto-route: true, strict-route: true, dns-hijack: ["any:53"] }
+mode: global                                              ← 规则全失效
+enable_system_proxy: false
+```
+
+由此得出三个结论：
+
+- **TUN 在网络层抓包，任何应用层设置都拦不住。** 改系统代理、改 hosts、改 WinHTTP 全部无效——这解释了 2026-11-27「游戏把 10~32 条连接送去 7897、私服零请求」。
+- **`dns-hijack: any:53` 意味着域名解析不由我们控制。** 所以不能依赖「把域名解析到 127.0.0.1」这条路，必须用字面量 IP。
+- **`mode: global` 意味着按进程分流的规则无效。** 想靠 Clash 规则放行 `StarRail.exe` 是走不通的。
+
+**推论（待 P2 验证）**：私服链路的 HTTP 部分靠 MITM 改写 `query_gateway` 响应，把游戏服务器地址替换成 `127.0.0.1:23301`；之后 KCP/UDP 直连 loopback，天然绕过 TUN。如果这条不成立，P2 就没有可行解。
+
+### 4.3 重定向方式的效力重估
+
+原候选表（A 系统代理 / B Clash 规则 / C hosts / D WinHTTP）全部是**应用层或解析层**手段，在 TUN+global 下都失效。修订后：
+
+| 方案 | 在 TUN 存在时 | 结论 |
+|---|---|---|
+| A 系统代理接管 | **有效**：应用把请求发给 127.0.0.1，该连接是 loopback，TUN 不接管 | 保留为主方案 |
+| B Clash 规则 | **无效**：`mode: global` 忽略一切规则 | 放弃 |
+| C hosts + 本地 443 | **无效**：`dns-hijack` 与 hosts 的优先关系需实测，且需占 443 与管理员 | 降级为备选 |
+| D WinHTTP | 有效但覆盖面窄，不覆盖 Unity 主流程 | 仅作补充 |
+| **E 环境变量 + CyreneHook** | **有效**：Hook 直接把地址改成 loopback | 与 A 并用 |
+
+关键判据从「能不能拦住流量」变成「能不能让客户端主动连 127.0.0.1」。A 与 E 都满足，但都必须配合**改写 gateway 地址**才能留住 UDP。
 
 ### 4.4 日志字段（每条 CONNECT 一行）
+
 
 ```
 time, pid, process, connect_host, sni, redirect(match|tunnel),
