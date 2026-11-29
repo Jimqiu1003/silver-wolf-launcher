@@ -23,9 +23,6 @@ func TestAnalyzeDetectsClashMetaTunnel(t *testing.T) {
 	if got := r.Tunnels[0]; got != "Meta" {
 		t.Fatalf("隧道名 = %q, want Meta", got)
 	}
-	if !r.MustUseLoopback() {
-		t.Fatal("隧道在时必须要求 loopback-only")
-	}
 	// 系统代理未启用时，不应把残留的 ProxyServer 当作生效值。
 	if r.ProxyAddr != "" {
 		t.Fatalf("代理未启用时不应保留地址，得到 %q", r.ProxyAddr)
@@ -82,11 +79,32 @@ func TestAnalyzeCleanEnvironment(t *testing.T) {
 	ifaces := []iface{{Name: "WLAN", Up: true, Addrs: []net.IP{net.IPv4(192, 168, 43, 5)}}}
 	r := analyze(ifaces, false, "")
 
-	if r.TunnelUp() || r.MustUseLoopback() {
-		t.Fatal("干净环境不应要求 loopback-only")
+	if r.TunnelUp() {
+		t.Fatal("干净环境不应识别出隧道")
 	}
 	if got := r.Notes(); len(got) != 1 || !strings.Contains(got[0], "未检测到") {
 		t.Fatalf("提示 = %v", got)
+	}
+}
+
+// 2026-11-29 傍晚的实际形态：TUN 关闭、系统代理开启、mode: rule。
+// 这是「换环境之后仍然不该误报隧道」的回归点。
+func TestAnalyzeSystemProxyOnlyNoTunnel(t *testing.T) {
+	ifaces := []iface{
+		{Name: "WLAN", Up: true, Addrs: []net.IP{net.IPv4(192, 168, 43, 5)}},
+		{Name: "vEthernet (Default Switch)", Up: true, Addrs: []net.IP{net.IPv4(172, 28, 16, 1)}},
+	}
+	r := analyze(ifaces, true, "127.0.0.1:7897")
+
+	if r.TunnelUp() {
+		t.Fatalf("TUN 已关，不应识别出隧道，得到 %v", r.Tunnels)
+	}
+	if !r.ProxyOn || r.ProxyAddr != "127.0.0.1:7897" {
+		t.Fatalf("应记录系统代理，得到 %+v", r)
+	}
+	notes := strings.Join(r.Notes(), " ")
+	if !strings.Contains(notes, "7897") {
+		t.Fatalf("提示应包含系统代理地址，得到 %v", r.Notes())
 	}
 }
 

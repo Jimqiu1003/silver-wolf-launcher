@@ -92,17 +92,21 @@
 1. **vendored** Cyrene `pkg/patch-proxy` 到 `internal/upstream/cyrene/`
    —— 2026-11-29 定论：`go mod` 走不通。上游 `go.mod` 声明 `module cyrene-launcher`，与仓库路径不符，`go get` 必然报 module path 不匹配；`replace` 到本机绝对路径会破坏可复现性。MIT 允许复制，7 文件 23.6 KB，其中 6 个与本机副本逐字节相同，只需自写 `proxy.go`（带结构化日志）并保留版权头。
 2. 代理生命周期接进状态机（起在 `ProxyStarting`，停在 `Cleaning`）
-3. **重定向方式实测对比**（2026-11-29 修订：本机 TUN+global 下部分方案已失效）
-   - A 系统代理接管（`Internet Settings` + `InternetSetOption`）——**主方案**，应用连 127.0.0.1 即 loopback
-   - B Clash 规则——**放弃**，`mode: global` 忽略规则
-   - C hosts + 本地 443——降级为备选，需与 `dns-hijack` 的优先关系实测
-   - D `netsh winhttp set proxy`——仅作补充，覆盖面窄
-   - E `CYRENE_PROXY` + CyreneHook——与 A 并用
+3. **重定向方式**（2026-11-29 再修订：Clash 已改为系统代理 + 规则模式）
+   - **E `CYRENE_PROXY` + CyreneHook —— 主方案**：按进程生效，不碰注册表、不改全局设置
+   - A 系统代理接管 —— 兜底：仅在 E 的覆盖面被证明不足时启用；代价是把浏览器等无关应用一起带进 MITM
+   - B Clash 规则 —— **原则性放弃**：依赖 Clash 配置即「受 Clash 影响」，换模式就失效
+   - C hosts + 本地 443 —— 备选，需管理员且污染全局解析
+   - D `netsh winhttp set proxy` —— 仅补充，覆盖面窄
 4. 逐条 CONNECT 日志（host / SNI / 命中 / 上游 / TLS / 状态 / 耗时 / 字节）
 5. **改写 `query_gateway` 响应，把游戏服务器地址换成 `127.0.0.1:23301`**
    —— 这是 P2 的真正核心。KCP/UDP 无法被 HTTP 代理承载，只能让它连 loopback。
 6. 出口直连（`Transport.Proxy = nil`），**不经 7897**；不读系统代理、不读环境变量
-7. 恢复逻辑 + 崩溃残留检测（`ProxyEnable` 已出现 1→0 的漂移，不能信任当前值）
+7. 恢复逻辑 + 崩溃残留检测（`ProxyEnable` 出现过 1→0 的漂移，不能信任当前值）
+8. **清理历史 CA 残留**（见 §P0-REPORT 风险 10）：根存储里有 2 张不同的
+   `CN=Cyrene Launcher Proxy`，同时装在 `CurrentUser` 与 `LocalMachine`，
+   其中一张是 2026-10-10 的旧证书，私钥放在 `Tools\patch\cyrene-ca-key.pem`。
+   机器级信任一张可控 CA 是可被滥用的状态，P2 属主证书生命周期时必须处理。
 
 **验收（硬门槛）**：
 - 服务端日志出现来自游戏的 `Client request: query_dispatch` 与 `query_gateway`

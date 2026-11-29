@@ -10,6 +10,48 @@
 
 ---
 
+## [0.2.3] - 2026-11-29
+
+用户把 Clash 从「TUN + 全局」改成「系统代理 + 规则模式」，重新取证并修正上一版留下的语义错误。
+
+### 环境（复测）
+```
+enable_tun_mode: false       Meta 网卡与 0.0.0.0/1、128.0.0.0/1 路由均已撤
+mode: rule                   规则恢复生效
+enable_system_proxy: true    ProxyEnable=1 → 127.0.0.1:7897
+ProxyOverride: localhost;127.*;192.168.*;10.*;172.16.*-172.31.*;*.local;<local>;1.1.1.3
+```
+
+### 修复
+- **移除 `netenv.Report.MustUseLoopback()`**：它由 `TunnelUp()` 推导，TUN 一关就返回 false。
+  但「私服链路只用 loopback」是本项目固有约束，不是环境副产品——环境变化只该改变理由，
+  不该改变结论。现在 `Detect()` 只描述环境，`status` 无条件打印固有约束行。
+- 提示文案随之调整：系统代理不再表述为「干扰」，而是「遵守系统代理的应用会被转发」。
+
+### 新增
+- 回归测试 `TestAnalyzeSystemProxyOnlyNoTunnel`：TUN 关闭 + 系统代理开启时不得误报隧道
+
+### 方案排序变更
+系统代理是全局用户设置，接管它会把浏览器等无关应用一起卷进我们的 MITM。因此：
+
+| 方案 | 上一版 | 本版 |
+|---|---|---|
+| E `CYRENE_PROXY` + CyreneHook | 与 A 并用 | **主方案**（按进程生效，无残留） |
+| A 系统代理接管 | 主方案 | 兜底（仅当 E 覆盖面不足） |
+| B Clash 规则 | 无效，放弃 | 技术可行，但**原则性放弃**（依赖 Clash 即受其影响） |
+
+### 新发现（风险 10）
+根证书存储中有 **2 张** `CN=Cyrene Launcher Proxy`，同时装在 `CurrentUser\Root` 与
+`LocalMachine\Root`，其中一张是 2026-10-10 的旧证书；对应私钥位于
+`Tools\patch\cyrene-ca-key.pem`。机器级信任一张私钥可控的 CA 属可滥用状态。
+已记入 `P0-REPORT.md` 风险表与 P2 工作项，**未自动清理**（改系统信任存储需授权）。
+
+### 验证
+- `go build` / `go vet` / `go test ./...` 全部 exit 0（7 个包，netenv 9 个用例）
+- `go run ./cmd/launcher status` 在新环境下正确报出系统代理、不再报隧道
+
+---
+
 ## [0.2.2] - 2026-11-29
 
 规范变更：**私服链路与 Clash 解耦**。原任务书「非目标流量必须经 Clash 7897」被用户推翻，改为「启动器不受 Clash 影响」。

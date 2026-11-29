@@ -256,9 +256,12 @@ StarRail.exe
    └── 未命中 ─────────────────► 直连出网（Proxy=nil），不经 7897
 ```
 
-**根因（2026-11-29 取证）**：本机 Clash Verge 为 `tun.enable=true` + `auto-route` + `strict-route` + `dns-hijack: any:53`，且 `mode: global`，系统代理关闭。TUN 在网络层抢流量，应用层的系统代理/hosts/WinHTTP 手段全部失效——这才是 11-27「10~32 条连接进 7897、私服零请求」的真正原因，与 hook 是否生效无关。
+**根因（2026-11-29 取证，两次快照）**：
 
-因此约束被反向锁定：**只有 loopback 字面量地址确定不受影响**（TUN 不路由 127.0.0.0/8，DNS 劫持碰不到字面量 IP）。落地为 `internal/netenv`：`Direct()` 显式 `Proxy=nil`、`Detect()` 报出隧道、`IsLoopbackAddr()` 供 P2 断言。
+- 上午：Clash Verge `tun.enable=true` + `auto-route` + `strict-route` + `dns-hijack: any:53` + `mode: global`，系统代理关闭。TUN 在网络层抢流量，应用层的系统代理/hosts/WinHTTP 手段全部失效——这才是 11-27「10~32 条连接进 7897、私服零请求」的真正原因，与 hook 是否生效无关。
+- 傍晚（用户已改）：`enable_tun_mode=false`、`mode=rule`、`enable_system_proxy=true`（→`127.0.0.1:7897`），`ProxyOverride` 含 `127.*`。Meta 网卡与 `0.0.0.0/1`、`128.0.0.0/1` 路由均已撤除。
+
+结论未随环境改变：**私服链路固定使用 loopback 字面量地址**。理由由「TUN 会吃掉公网流量」变为「`ProxyOverride` 已排除 `127.*`，且规则模式会判定非 loopback 的私服地址」。落地为 `internal/netenv`：`Direct()` 显式 `Proxy=nil`、`Detect()` 报出环境、`IsLoopbackAddr()` 供 P2 断言。
 
 ### 5.2 域名表（**来自源码，不是猜测**）
 
@@ -442,6 +445,7 @@ P2 的风险溢价来自一个事实：2026-11-27 投入约 3 小时做出可运
 | 7 | GPL 传染 | 对外发布受限 | XXMI/SRMI 均 GPL-3.0 | 发布包只含本项目代码；第三方由用户自装 |
 | 8 | 工具链不可复现 | 换机器/新终端构建失败 | Go 不在 PATH、无 Wails CLI | `docs/DEVELOPMENT.md` 写死绝对路径与前置命令；不做成全局安装依赖 |
 | 9 | 双启动器冲突（XXMI 与 Silver Wolf 都能拉起游戏） | 双重注入、双重预启动脚本、状态机误判 | `run_pre_launch` 已配置且文件存在 | P3 明确单一启动入口，冲突时显式报错而不是猜 |
+| 10 | **可控 CA 被机器级信任** | 任何持有该私钥者可对任意域名签证书而不触发告警 | 根存储中有 **2 张** `CN=Cyrene Launcher Proxy`（缩略图 `53BFFA96…`、`29399877…`），分别存在于 `CurrentUser\Root` 与 `LocalMachine\Root`；私钥在 `Tools\patch\cyrene-ca-key.pem` | P2 属主证书生命周期时清理旧证书；本项目自己的 CA 只装 `CurrentUser`，不装机器级；提供一个显式的「吊销残留 CA」入口 |
 
 ---
 

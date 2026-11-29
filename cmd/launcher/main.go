@@ -130,16 +130,16 @@ func cmdStatus() error {
 	fmt.Printf("  TCP %-6d     %s\n", cfg.HTTPPort, openClosed(hsr.TCPOpen(cfg.HTTPPort, 500*time.Millisecond)))
 	fmt.Printf("  UDP %-6d     %s\n", cfg.GamePort, openClosed(hsr.UDPListening(cfg.GamePort)))
 
-	// 网络环境。TUN 模式的代理客户端会在网络层抢走公网流量，
-	// 此时改系统代理/hosts 都无效，必须让用户看见这件事而不是让 P2 盲目试。
+	// 网络环境。TUN 模式的代理客户端会在网络层抢走公网流量，系统代理则接管
+	// 遵守它的应用；两种情况下「改 hosts / 改 WinHTTP」这类手段的效力都不同。
+	// 报出来，是为了让排障从「看见事实」开始，而不是从「猜」开始。
 	env := netenv.Detect()
 	fmt.Printf("网络环境\n")
 	for _, note := range env.Notes() {
 		fmt.Printf("  %s\n", note)
 	}
-	if env.MustUseLoopback() {
-		fmt.Printf("  私服链路        强制 loopback，出口不经隧道\n")
-	}
+	// 固有约束，与上面的环境无关：M7H 的 dispatch/gateway 都在 127.0.0.1。
+	fmt.Printf("  私服链路        只用 loopback 字面量，出口不经代理\n")
 
 	if !clientOK || !serverOK {
 		fmt.Println()

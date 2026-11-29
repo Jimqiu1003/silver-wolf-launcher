@@ -59,32 +59,31 @@ type Report struct {
 // TunnelUp 表示存在接管公网流量的隧道网卡。
 func (r Report) TunnelUp() bool { return len(r.Tunnels) > 0 }
 
-// MustUseLoopback 表示私服链路必须只用 127.0.0.1 字面量地址。
-//
-// 只要隧道在，任何对公网域名/IP 的直接访问都可能被劫持；而 loopback 永远不受影响。
-func (r Report) MustUseLoopback() bool { return r.TunnelUp() }
-
 // Notes 生成给人看的中文提示，供 CLI 与 UI 直接展示。纯函数。
+//
+// 注意：这里只描述「外部环境现在是什么样」，不推导私服链路该怎么做。
+// 「私服链路只用 loopback 字面量地址」是本项目的固有约束（见 ADR-006），
+// 与环境无关——环境变化只改变理由，不改变结论。
 func (r Report) Notes() []string {
 	var out []string
 
 	switch {
 	case len(r.Tunnels) == 1:
 		out = append(out, fmt.Sprintf(
-			"隧道网卡 %s 处于 Up：公网流量会被接管，只有 127.0.0.1 不受影响", r.Tunnels[0]))
+			"隧道网卡 %s 处于 Up：公网流量在网络层被接管，改系统代理与 hosts 均无效", r.Tunnels[0]))
 	case len(r.Tunnels) > 1:
 		out = append(out, fmt.Sprintf(
-			"隧道网卡 %s 处于 Up：公网流量会被接管，只有 127.0.0.1 不受影响",
+			"隧道网卡 %s 处于 Up：公网流量在网络层被接管，改系统代理与 hosts 均无效",
 			strings.Join(r.Tunnels, "、")))
 	}
 
 	if r.ProxyOn && r.ProxyAddr != "" {
 		out = append(out, fmt.Sprintf(
-			"系统代理已启用（%s）：本项目自身请求显式绕过，不读 HTTP_PROXY 环境变量", r.ProxyAddr))
+			"系统代理指向 %s：遵守系统代理的应用会被转发，本项目自身请求显式绕过", r.ProxyAddr))
 	}
 
 	if len(out) == 0 {
-		out = append(out, "未检测到代理客户端干扰")
+		out = append(out, "未检测到代理客户端接管流量")
 	}
 	return out
 }
