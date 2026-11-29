@@ -25,6 +25,13 @@ type Config struct {
 	HTTPPort int `json:"httpPort"`
 	// GamePort 服务端 UDP 游戏端口。
 	GamePort int `json:"gamePort"`
+	// CAPath 代理根证书目录，需含 cyrene-ca.pem 与 cyrene-ca-key.pem。
+	// 复用已装进根存储的那张 CA，避免再多信任一张私有 CA。
+	CAPath string `json:"caPath"`
+	// HookDLL 注入游戏进程的网络重定向 DLL。
+	HookDLL string `json:"hookDLL"`
+	// ProxyPort 本地代理监听端口，0 表示随机空闲端口。
+	ProxyPort int `json:"proxyPort"`
 }
 
 const (
@@ -58,6 +65,8 @@ func Default() Config {
 		ServerPath: DiscoverServerDir(),
 		HTTPPort:   DefaultHTTPPort,
 		GamePort:   DefaultGamePort,
+		CAPath:     DiscoverCAPath(),
+		HookDLL:    DiscoverHookDLL(),
 	}
 }
 
@@ -156,6 +165,58 @@ func ValidateServer(dir string) error {
 		return fmt.Errorf("目录下没有 March7thHoney.exe: %s", dir)
 	}
 	return nil
+}
+
+// ValidateCA 校验根证书目录。
+func ValidateCA(dir string) error {
+	if strings.TrimSpace(dir) == "" {
+		return errors.New("未设置根证书目录")
+	}
+	for _, name := range []string{"cyrene-ca.pem", "cyrene-ca-key.pem"} {
+		if !isFile(filepath.Join(dir, name)) {
+			return fmt.Errorf("根证书目录下缺少 %s: %s", name, dir)
+		}
+	}
+	return nil
+}
+
+// ValidateHookDLL 校验注入用的 DLL。
+func ValidateHookDLL(path string) error {
+	if strings.TrimSpace(path) == "" {
+		return errors.New("未设置注入 DLL")
+	}
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("注入 DLL 必须是绝对路径: %s", path)
+	}
+	if !isFile(path) {
+		return fmt.Errorf("找不到注入 DLL: %s", path)
+	}
+	return nil
+}
+
+// DiscoverCAPath 在固定磁盘上查找 Cyrene 的根证书目录。
+func DiscoverCAPath() string {
+	rel := filepath.Join("06_Game-Lab", "PrivateServers", "HSR", "Tools", "patch")
+	for _, root := range driveRoots() {
+		candidate := filepath.Join(root, rel)
+		if isFile(filepath.Join(candidate, "cyrene-ca.pem")) &&
+			isFile(filepath.Join(candidate, "cyrene-ca-key.pem")) {
+			return candidate
+		}
+	}
+	return ""
+}
+
+// DiscoverHookDLL 在固定磁盘上查找 CyreneHook.dll。
+func DiscoverHookDLL() string {
+	rel := filepath.Join("06_Game-Lab", "PrivateServers", "HSR", "Tools", "dlls", "CyreneHook.dll")
+	for _, root := range driveRoots() {
+		candidate := filepath.Join(root, rel)
+		if isFile(candidate) {
+			return candidate
+		}
+	}
+	return ""
 }
 
 // DiscoverGameDir 在固定磁盘上查找 miHoYo Launcher 的星铁客户端。

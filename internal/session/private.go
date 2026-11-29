@@ -1,0 +1,352 @@
+//go:build windows
+
+// Package session 编排一次完整的启动会话。
+//
+// 私服会话的顺序是固定的，每一步失败都要能回到干净状态：
+//
+//	preflight（版本闸门 / 进程互斥 / 提权检查）
+//	  → 起服务端（已在跑就复用）→ 等 TCP+UDP
+//	  → 起本地 MITM 代理
+//	  → 注入 CyreneHook 并启动游戏
+//	  → 等游戏退出 → 停代理
+//
+// 设计约束（见 docs/ARCHITECTURE.md ADR-006）：整条链路只用 loopback 字面量地址，
+// 不读写 Clash 配置，不跟随系统代理，出口直连。
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"silver-wolf-launcher/internal/config"
+	"silver-wolf-launcher/internal/hsr"
+	"silver-wolf-launcher/internal/lifecycle"
+	"silver-wolf-launcher/internal/platform/win"
+	"silver-wolf-launcher/internal/proc"
+	patchproxy "silver-wolf-launcher/internal/upstream/cyrene/patchproxy"
+)
+
+// ErrRelaunching 表示工作已交给提权进程，当前进程应正常退出（退出码 0）。
+var ErrRelaunching = errors.New("已请求以管理员身份重新启动")
+
+// PrivateOptions 是一次私服会话的输入。
+type PrivateOptions struct {
+	Cfg     config.Config
+	Timeout time.Duration
+	// Out 控制台输出目标，nil 表示 os.Stdout。
+	Out io.Writer
+	// LogDir 代理请求日志目录，空表示 %AppData%\SilverWolfLauncher\logs。
+	LogDir string
+}
+
+// StartPrivate 按既定顺序编排私服会话，阻塞直到游戏退出。
+func StartPrivate(o PrivateOptions) error {
+	out := o.Out
+	if out == nil {
+		out = os.Stdout
+	}
+	cfg := o.Cfg
+	timeout := o.Timeout
+	if timeout <= 0 {
+		timeout = 5 * time.Minute
+	}
+
+	// ---------------- preflight ----------------
+	if err := config.ValidateGame(cfg.GamePath); err != nil {
+		return fmt.Errorf("客户端未就绪: %w", err)
+	}
+	if err := config.ValidateServer(cfg.ServerPath); err != nil {
+		return fmt.Errorf("服务端未就绪: %w", err)
+	}
+	if err := config.ValidateCA(cfg.CAPath); err != nil {
+		return fmt.Errorf("根证书未就绪: %w", err)
+	}
+	if err := config.ValidateHookDLL(cfg.HookDLL); err != nil {
+		return fmt.Errorf("注入 DLL 未就绪: %w", err)
+	}
+
+	clientVer, _ := hsr.ClientVersion(cfg.GamePath)
+	srv := hsr.Server{Dir: cfg.ServerPath, Name: filepath.Base(cfg.ServerPath)}
+	declared := srv.DeclaredVersion()
+	if clientVer != "" && declared != "" && !hsr.Compatible(clientVer, declared) {
+		return fmt.Errorf("版本不匹配：客户端 %s，服务端声明 %s。请先对齐版本再启动",
+			clientVer, declared)
+	}
+
+	// 互斥：同一份客户端只能有一个实例，且只能由一种模式占用。
+	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
+		return fmt.Errorf("StarRail.exe 已在运行（PID %d），请先退出游戏", g[0].Pid)
+	}
+
+	// 提权必须在动手之前完成：国服客户端清单要求管理员，未提权时
+	// CreateProcess 会返回 740。与其起了一半再回滚，不如整体接手。
+	if !win.IsElevated() {
+		fmt.Fprintln(out, "需要管理员权限（客户端清单要求），正在重新启动本命令...")
+		if err := win.RelaunchElevated(); err != nil {
+			return fmt.Errorf("提权失败: %w", err)
+		}
+		return ErrRelaunching
+	}
+
+	r := &runner{out: out}
+	sessPath, err := r.openSessionLog(o.LogDir)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		r.mu.Lock()
+		if r.sess != nil {
+			r.sess.Close()
+		}
+		r.mu.Unlock()
+	}()
+	r.printf("Silver Wolf 私服会话")
+	r.printf("会话日志 %s", sessPath)
+
+	m := lifecycle.New()
+	if err := m.Begin(lifecycle.ModePrivate); err != nil {
+		return err
+	}
+	if err := m.To(lifecycle.StateStarting); err != nil {
+		return err
+	}
+
+	// ---------------- 服务端 ----------------
+	serverStarted := false
+	if existing, _ := proc.FindByName("March7thHoney"); len(existing) > 0 {
+		r.printf("服务端已在运行（PID %d），直接复用", existing[0].Pid)
+		m.Record(fmt.Sprintf("复用服务端 PID %d", existing[0].Pid))
+	} else {
+		logPath := serverLogPath(cfg.ServerPath)
+		cmd, err := srv.Start(hsr.StartOptions{LogPath: logPath})
+		if err != nil {
+			_ = m.To(lifecycle.StateFailed)
+			return fmt.Errorf("启动服务端失败: %w", err)
+		}
+		serverStarted = true
+		r.printf("服务端已启动（PID %d），输出写入 %s", cmd.Process.Pid, logPath)
+		m.Record(fmt.Sprintf("启动服务端 PID %d", cmd.Process.Pid))
+		go func() { _, _ = cmd.Process.Wait() }()
+	}
+
+	ctx := context.Background()
+	r.printf("等待服务端就绪（最多 %s）...", timeout)
+	if err := hsr.WaitTCP(ctx, cfg.HTTPPort, timeout); err != nil {
+		_ = m.To(lifecycle.StateFailed)
+		if serverStarted {
+			r.printf("提示：服务端已启动但端口未就绪，可用 `silverwolf-cli stop` 收尾")
+		}
+		return err
+	}
+	m.Record(fmt.Sprintf("TCP %d 就绪", cfg.HTTPPort))
+	if err := hsr.WaitUDP(ctx, cfg.GamePort, timeout); err != nil {
+		_ = m.To(lifecycle.StateFailed)
+		return err
+	}
+	m.Record(fmt.Sprintf("UDP %d 就绪", cfg.GamePort))
+
+	// ---------------- 代理 ----------------
+	if err := patchproxy.SetCADir(cfg.CAPath); err != nil {
+		_ = m.To(lifecycle.StateFailed)
+		return fmt.Errorf("加载根证书失败: %w", err)
+	}
+	target := fmt.Sprintf("http://127.0.0.1:%d", cfg.HTTPPort)
+	p, err := patchproxy.New(target, patchproxy.DefaultPatchOptions())
+	if err != nil {
+		_ = m.To(lifecycle.StateFailed)
+		return fmt.Errorf("初始化代理失败: %w", err)
+	}
+
+	logFile, logPath, err := r.openLog(o.LogDir)
+	if err != nil {
+		_ = m.To(lifecycle.StateFailed)
+		return err
+	}
+	defer logFile.Close()
+	patchproxy.SetObserver(r.handleEvent)
+	defer patchproxy.SetObserver(nil)
+
+	port, err := p.Start(cfg.ProxyPort)
+	if err != nil {
+		_ = m.To(lifecycle.StateFailed)
+		return fmt.Errorf("启动代理失败: %w", err)
+	}
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	r.printf("代理监听 %s → %s", addr, target)
+	r.printf("请求日志 %s", logPath)
+	m.Record("代理监听 " + addr)
+
+	// ---------------- 注入并启动 ----------------
+	env := BuildEnv(addr, target)
+	r.printf("注入 %s", cfg.HookDLL)
+	game := filepath.Join(cfg.GamePath, "StarRail.exe")
+	gameProc, err := win.Launch(game, []string{cfg.HookDLL}, env)
+	if err != nil {
+		p.Stop()
+		_ = m.To(lifecycle.StateFailed)
+		return fmt.Errorf("启动或注入失败: %w", err)
+	}
+	r.printf("游戏已启动（PID %d）", gameProc.Pid())
+	m.Record(fmt.Sprintf("启动游戏 PID %d", gameProc.Pid()))
+
+	if err := m.To(lifecycle.StateRunning); err != nil {
+		return err
+	}
+
+	r.printf("")
+	r.printf("私服模式已就绪。游戏退出后本进程会自动收尾。")
+	r.printf("关闭游戏时请从游戏内正常退出，避免存档只写一半。")
+	r.printf("")
+
+	done := make(chan struct{})
+	go func() {
+		gameProc.Wait()
+		close(done)
+	}()
+	<-done
+	gameProc.Close()
+
+	// ---------------- 清理 ----------------
+	if err := m.To(lifecycle.StateCleaning); err != nil {
+		return err
+	}
+	p.Stop()
+	m.Record("代理已停止")
+
+	r.printf("")
+	r.printf("游戏已退出，代理已停止。")
+	r.printf("统计：redirect %d / passthrough %d / tunnel %d",
+		r.redirect.Load(), r.passthrough.Load(), r.tunnel.Load())
+	if serverStarted {
+		r.printf("服务端仍在运行（PID 由你控制）。不再需要时执行 `silverwolf-cli stop`。")
+	}
+	_ = m.To(lifecycle.StateIdle)
+	return nil
+}
+
+// BuildEnv 生成传给游戏进程的环境变量。
+//
+// CYRENE_PROXY / CYRENE_WEB_TARGET 是 CyreneHook.dll 的约定；HTTP(S)_PROXY 覆盖
+// 基于 libcurl 的代码路径；NO_PROXY 必须包含 loopback —— 否则客户端请求
+// 127.0.0.1:21000 上的 gateway 会先发给自己再绕回来，变成 HEAD/405 类错误请求。
+func BuildEnv(proxyAddr, target string) map[string]string {
+	return map[string]string{
+		"CYRENE_PROXY":      proxyAddr,
+		"CYRENE_WEB_TARGET": target,
+		"HTTP_PROXY":        "http://" + proxyAddr,
+		"HTTPS_PROXY":       "http://" + proxyAddr,
+		"NO_PROXY":          "127.0.0.1,localhost,::1",
+		"no_proxy":          "127.0.0.1,localhost,::1",
+	}
+}
+
+// serverLogPath 把服务端 stdout 落到用户临时目录。
+//
+// 不能写进服务端自己的 Config/Logs：它会给该目录打包归档，两边抢同一个文件
+// 会导致服务端启动即退出（P1 踩过）。
+func serverLogPath(serverDir string) string {
+	base := filepath.Base(serverDir)
+	return filepath.Join(os.TempDir(), "silverwolf-"+base+".out.log")
+}
+
+// runner 负责输出与计数器。代理事件来自多个 goroutine，必须加锁。
+//
+// 控制台之外再写一份文本日志：提权后本进程会运行在独立控制台窗口里，
+// 用户关掉窗口就丢失全部排障信息。日志是唯一可靠的现场记录。
+type runner struct {
+	out   io.Writer
+	mu    sync.Mutex
+	log   *os.File // 请求级 JSONL
+	logMu sync.Mutex
+	sess  *os.File // 会话级文本
+	sessN string
+
+	redirect    atomic.Int64
+	passthrough atomic.Int64
+	tunnel      atomic.Int64
+}
+
+func (r *runner) printf(format string, a ...any) {
+	line := fmt.Sprintf(format, a...)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	fmt.Fprintln(r.out, line)
+	if r.sess != nil {
+		fmt.Fprintf(r.sess, "%s %s\n", time.Now().Format("15:04:05"), line)
+	}
+}
+
+// openSessionLog 打开会话文本日志，返回其路径。
+func (r *runner) openSessionLog(dir string) (string, error) {
+	if dir == "" {
+		base, err := config.Dir()
+		if err != nil {
+			return "", fmt.Errorf("定位日志目录失败: %w", err)
+		}
+		dir = filepath.Join(base, "logs")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("创建日志目录失败: %w", err)
+	}
+	path := filepath.Join(dir, "session-"+time.Now().Format("20060102-150405")+".log")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return "", fmt.Errorf("打开会话日志失败: %w", err)
+	}
+	r.mu.Lock()
+	r.sess = f
+	r.mu.Unlock()
+	r.sessN = path
+	return path, nil
+}
+
+func (r *runner) openLog(dir string) (*os.File, string, error) {
+	if dir == "" {
+		base, err := config.Dir()
+		if err != nil {
+			return nil, "", fmt.Errorf("定位日志目录失败: %w", err)
+		}
+		dir = filepath.Join(base, "logs")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, "", fmt.Errorf("创建日志目录失败: %w", err)
+	}
+	path := filepath.Join(dir, "proxy-"+time.Now().Format("20060102")+".jsonl")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, "", fmt.Errorf("打开日志失败: %w", err)
+	}
+	r.log = f
+	return f, path, nil
+}
+
+// handleEvent 把一个代理事件同时写进 JSONL 与控制台。
+func (r *runner) handleEvent(e patchproxy.Event) {
+	switch e.Route {
+	case patchproxy.RouteRedirect:
+		r.redirect.Add(1)
+	case patchproxy.RouteTunnel:
+		r.tunnel.Add(1)
+	default:
+		r.passthrough.Add(1)
+	}
+
+	if r.log != nil {
+		if b, err := json.Marshal(e); err == nil {
+			r.logMu.Lock()
+			_, _ = r.log.Write(append(b, '\n'))
+			r.logMu.Unlock()
+		}
+	}
+
+	r.printf("  %-6s %-42s → %-16s %s %d %dms",
+		e.Route, e.Host, e.Upstream, e.TLS, e.Status, e.DurMS)
+}

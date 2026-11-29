@@ -12,8 +12,8 @@
 |---|---|---|---|---|
 | **P0** | 资产与技术盘点 | 4–8 h | ✅ 完成，2026-11-29 复核 | docs 六件套 + `P0-REPORT.md` |
 | **P1** | 核心启动引擎（CLI） | 10–16 h | ✅ 完成 `3e2a373` | `silverwolf-cli`，起停/互斥/提权 |
-| **P2** | 网络重定向打通 | 10–18 h | ✅ **验证通过**（`0.3.0`），剩实现债 | 服务端日志出现真实 `query_dispatch` |
-| **P3** | SRMI 注入整合 | 8–14 h | 待开始 | 注入 + mod 可见 |
+| **P2** | 网络重定向打通 | 10–18 h | ✅ **产品化完成**（`0.3.1`） | `start --mode private` 一条命令完成登录 |
+| **P3** | SRMI 注入整合 | 8–14 h | ← **下一个** | 注入 + mod 可见 |
 | **P4** | 服务端管理收尾 | 3–5 h | P1 已覆盖主体 | 多版本切换、日志流 |
 | **P5** | 桌面 UI | 16–24 h | 待开始 | 四页面可用 |
 | **P6** | 更新与打包 | 10–16 h | 待开始 | v1.0 可分发 |
@@ -80,9 +80,9 @@ P2 从 20–35 h 下调到 10–18 h，依据是 `docs/P2-PROBE.md` 的实测：
 
 ---
 
-## P2 — 网络重定向　✅ 验证通过（`0.3.0`）
+## P2 — 网络重定向　✅ 验证 + 产品化完成（`0.3.0` 验证 / `0.3.1` 实现）
 
-**验收结果（2026-11-29 真机）：全部通过。** 详见 `docs/P2-VERIFICATION.md`。
+**验收结果（2026-11-29 真机）：全部通过。** 详见 `docs/P2-VERIFICATION.md`、`docs/P2-ACCEPTANCE.md`。
 
 ```
 query_dispatch → Combo login validated (uid=10002) → query_gateway
@@ -90,18 +90,24 @@ query_dispatch → Combo login validated (uid=10002) → query_gateway
 → key exchange successful
 ```
 
-Clash 保持 TUN + `mode: global` 未动，系统代理一次未碰，未装新证书。
+Clash 保持 TUN 未动，系统代理一次未碰，未装新证书。
 方案 E（`CYRENE_PROXY` + CyreneHook）确认可用，CyreneHook 覆盖面足够。
 
-**剩余实现债**（属于工程，不属于验证）：
+**已落地的实现**
 
-1. 结构化日志层 —— 六字段（host / SNI / 路由 / 上游 / TLS / 状态 / 耗时 / 字节），
-   上游只有 5 条 printf，本次统计是从 printf 里数出来的
-2. 代理生命周期接进状态机（`ProxyStarting` 起、`Cleaning` 停）
-3. 残留检测：本方案不写注册表，但要防代理进程僵死
-4. 端口可配置（本次 58191 是随机的）
-5. 可选降噪：把 `*-log-upload-*`、`apm-log-*`、`h5log-api-*` 加入 tunnel 名单
-6. 清理历史 CA 残留（风险 10）
+| 项 | 状态 |
+|---|---|
+| 一条命令完成全流程 | ✅ `start --mode private` |
+| 结构化日志六字段 | ✅ `logs/proxy-*.jsonl`，实测 54/54 条完整 |
+| 代理生命周期进状态机 | ✅ `internal/session` |
+| 端口可配置 | ✅ `config --proxy-port` |
+| 会话文本日志 | ✅ `logs/session-*.log` |
+
+**仍挂着的**
+
+1. 可选降噪：把 `*-log-upload-*`、`apm-log-*`、`h5log-api-*` 改为 tunnel
+2. 请求日志记录 path（诊断 404/405 时有用，六字段不含它，未擅自扩张）
+3. 清理历史 CA 残留（风险 10，需用户授权）
 
 **原始工作项（保留作记录）**
 

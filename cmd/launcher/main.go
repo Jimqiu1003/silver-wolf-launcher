@@ -5,7 +5,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -21,9 +20,10 @@ import (
 	"silver-wolf-launcher/internal/lifecycle"
 	"silver-wolf-launcher/internal/netenv"
 	"silver-wolf-launcher/internal/proc"
+	"silver-wolf-launcher/internal/session"
 )
 
-const version = "0.2.0-dev"
+const version = "0.3.1"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -52,6 +52,10 @@ func main() {
 	}
 
 	if err != nil {
+		if errors.Is(err, session.ErrRelaunching) {
+			// 工作已交给提权进程，当前进程正常退出。
+			return
+		}
 		fmt.Fprintf(os.Stderr, "错误: %v\n", err)
 		os.Exit(1)
 	}
@@ -61,12 +65,20 @@ func usage() {
 	fmt.Print(`Silver Wolf Launcher CLI ` + version + `
 
 用法:
-  silverwolf-cli status                 查看客户端、服务端、进程与端口状态
+  silverwolf-cli status                 查看客户端、服务端、进程、端口与网络环境
   silverwolf-cli start --mode official  启动官方启动器
-  silverwolf-cli start --mode private   启动服务端并等待端口就绪
+  silverwolf-cli start --mode private   起服务端 + 代理 + 注入，并启动游戏
   silverwolf-cli stop                   优雅停止服务端
   silverwolf-cli config [选项]          查看或修改配置
   silverwolf-cli version                显示版本
+
+start --mode private 会依次完成:
+  版本闸门 → 起服务端 → 等 TCP/UDP → 起本地 MITM 代理
+  → 注入 CyreneHook → 启动 StarRail.exe → 等游戏退出 → 停代理
+
+  需要管理员权限（客户端清单要求），未提权时会自动用 UAC 重新拉起自己。
+  全程只用 127.0.0.1，不读写 Clash 配置，不改系统代理。
+  退出时会打印统计，逐条请求记录在 %AppData%\SilverWolfLauncher\logs\proxy-*.jsonl
 
 config 选项:
   --show              打印当前配置（默认行为）
@@ -74,11 +86,10 @@ config 选项:
   --server PATH       设置服务端目录
   --http-port N       设置 dispatch/gateway 端口
   --game-port N       设置游戏 UDP 端口
+  --ca DIR            设置根证书目录
+  --hook PATH         设置注入 DLL
+  --proxy-port N      设置代理端口（0 = 随机）
   --save              保存到配置文件
-
-说明:
-  P1 只做到"服务端就绪"。游戏本体启动依赖 DLL 注入与网络重定向，
-  分别在 P3 / P2 接入，本版本不会启动 StarRail.exe。
 `)
 }
 
@@ -116,6 +127,21 @@ func cmdStatus() error {
 	fmt.Printf("  声明支持  %s\n", orDash(declared))
 	fmt.Printf("  兼容      %s\n", compatLine(clientVer, declared))
 
+	// 私服链路组件：缺任何一项，start --mode private 都会在 preflight 拦下
+	caErr := config.ValidateCA(cfg.CAPath)
+	hookErr := config.ValidateHookDLL(cfg.HookDLL)
+	fmt.Printf("私服链路\n")
+	fmt.Printf("  根证书    %s\n", orDash(cfg.CAPath))
+	fmt.Printf("  注入 DLL  %s\n", orDash(cfg.HookDLL))
+	switch {
+	case caErr != nil:
+		fmt.Printf("  就绪      否 —— %v\n", caErr)
+	case hookErr != nil:
+		fmt.Printf("  就绪      否 —— %v\n", hookErr)
+	default:
+		fmt.Printf("  就绪      是\n")
+	}
+
 	// 进程
 	game, _ := proc.FindByName("StarRail")
 	srv, _ := proc.FindByName("March7thHoney")
@@ -144,6 +170,9 @@ func cmdStatus() error {
 	if !clientOK || !serverOK {
 		fmt.Println()
 		fmt.Println("提示: 路径未就绪，用 `silverwolf-cli config --game ... --server ... --save` 指定")
+	}
+	if caErr != nil || hookErr != nil {
+		fmt.Println("提示: 私服链路组件未就绪，用 `silverwolf-cli config --ca ... --hook ... --save` 指定")
 	}
 	return nil
 }
@@ -218,13 +247,12 @@ func cmdStart(args []string) error {
 		}
 		return startOfficial(cfg, m)
 	case string(lifecycle.ModePrivate):
-		if err := m.Begin(lifecycle.ModePrivate); err != nil {
-			return err
-		}
-		if err := m.To(lifecycle.StateStarting); err != nil {
-			return err
-		}
-		return startPrivate(cfg, m, *timeout)
+		// 私服会话的状态机由 session 包自己持有：它同时管服务端、代理、
+		// 注入与游戏生命周期，这里只负责转发参数。
+		return session.StartPrivate(session.PrivateOptions{
+			Cfg:     cfg,
+			Timeout: *timeout,
+		})
 	default:
 		return fmt.Errorf("未知模式: %s", *mode)
 	}
@@ -264,73 +292,6 @@ func startOfficial(cfg config.Config, m *lifecycle.Machine) error {
 	return nil
 }
 
-func startPrivate(cfg config.Config, m *lifecycle.Machine, timeout time.Duration) error {
-	if err := config.ValidateServer(cfg.ServerPath); err != nil {
-		return fmt.Errorf("服务端未就绪: %w", err)
-	}
-
-	// 版本闸门
-	clientVer := ""
-	if config.ValidateGame(cfg.GamePath) == nil {
-		clientVer, _ = hsr.ClientVersion(cfg.GamePath)
-	}
-	s := hsr.Server{Dir: cfg.ServerPath, Name: filepath.Base(cfg.ServerPath)}
-	declared := s.DeclaredVersion()
-	if clientVer != "" && declared != "" && !hsr.Compatible(clientVer, declared) {
-		return fmt.Errorf("版本不匹配：客户端 %s，服务端声明 %s。请先对齐版本再启动",
-			clientVer, declared)
-	}
-
-	// 已有服务端在跑则直接复用
-	existing, _ := proc.FindByName("March7thHoney")
-	if len(existing) > 0 {
-		fmt.Printf("服务端已在运行（PID %d），跳过启动\n", existing[0].Pid)
-		m.Record(fmt.Sprintf("复用已运行的服务端 PID %d", existing[0].Pid))
-	} else {
-		logPath := cliLogPath(cfg.ServerPath)
-		cmd, err := s.Start(hsr.StartOptions{LogPath: logPath})
-		if err != nil {
-			_ = m.To(lifecycle.StateFailed)
-			return err
-		}
-		pid := cmd.Process.Pid
-		go cmd.Wait()
-		m.Record(fmt.Sprintf("启动服务端 PID %d", pid))
-		fmt.Printf("已启动服务端（PID %d）\n", pid)
-		fmt.Printf("  CLI 捕获输出  %s\n", logPath)
-		fmt.Printf("  服务端自身日志 %s\n", filepath.Join(cfg.ServerPath, "Config", "Logs"))
-	}
-
-	// 等端口
-	ctx := context.Background()
-	fmt.Printf("等待端口就绪（最多 %s）...\n", timeout)
-	if err := hsr.WaitTCP(ctx, cfg.HTTPPort, timeout); err != nil {
-		_ = m.To(lifecycle.StateFailed)
-		return err
-	}
-	m.Record(fmt.Sprintf("TCP %d 就绪", cfg.HTTPPort))
-	if err := hsr.WaitUDP(ctx, cfg.GamePort, timeout); err != nil {
-		_ = m.To(lifecycle.StateFailed)
-		return err
-	}
-	m.Record(fmt.Sprintf("UDP %d 就绪", cfg.GamePort))
-
-	if err := m.To(lifecycle.StateRunning); err != nil {
-		return err
-	}
-
-	fmt.Println()
-	fmt.Println("服务端就绪：")
-	fmt.Printf("  TCP 127.0.0.1:%-6d 监听中\n", cfg.HTTPPort)
-	fmt.Printf("  UDP 127.0.0.1:%-6d 监听中\n", cfg.GamePort)
-	fmt.Println()
-	fmt.Println("P1 到此为止：游戏本体启动需要 DLL 注入（P3）与网络重定向（P2），本版本不会启动 StarRail.exe。")
-	fmt.Println("现在可以手动用官方客户端验证 dispatch 是否可达，或用 curl 检查:")
-	fmt.Printf("  curl \"http://127.0.0.1:%d/query_dispatch?version=CNPRODWin%s&language_type=3&platform_type=3&channel_id=1&sub_channel_id=1&is_new_format=1\"\n",
-		cfg.HTTPPort, declared)
-	return nil
-}
-
 // ---------------------------------------------------------------- stop
 
 func cmdStop() error {
@@ -361,6 +322,9 @@ func cmdConfig(args []string) error {
 	server := fs.String("server", "", "服务端目录")
 	httpPort := fs.Int("http-port", 0, "dispatch/gateway 端口")
 	gamePort := fs.Int("game-port", 0, "游戏 UDP 端口")
+	caPath := fs.String("ca", "", "根证书目录（含 cyrene-ca.pem 与 cyrene-ca-key.pem）")
+	hookDLL := fs.String("hook", "", "注入用的网络重定向 DLL")
+	proxyPort := fs.Int("proxy-port", 0, "本地代理端口，0 表示随机")
 	save := fs.Bool("save", false, "保存到配置文件")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -394,6 +358,24 @@ func cmdConfig(args []string) error {
 		cfg.GamePort = *gamePort
 		changed = true
 	}
+	if *caPath != "" {
+		if err := config.ValidateCA(*caPath); err != nil {
+			return err
+		}
+		cfg.CAPath = filepath.Clean(*caPath)
+		changed = true
+	}
+	if *hookDLL != "" {
+		if err := config.ValidateHookDLL(*hookDLL); err != nil {
+			return err
+		}
+		cfg.HookDLL = filepath.Clean(*hookDLL)
+		changed = true
+	}
+	if *proxyPort != 0 {
+		cfg.ProxyPort = *proxyPort
+		changed = true
+	}
 
 	if *save {
 		if err := cfg.Save(); err != nil {
@@ -413,18 +395,14 @@ func cmdConfig(args []string) error {
 		fmt.Printf("服务端    %s\n", orDash(cfg.ServerPath))
 		fmt.Printf("HTTP 端口 %d\n", cfg.HTTPPort)
 		fmt.Printf("UDP 端口  %d\n", cfg.GamePort)
+		fmt.Printf("根证书    %s\n", orDash(cfg.CAPath))
+		fmt.Printf("注入 DLL  %s\n", orDash(cfg.HookDLL))
+		fmt.Printf("代理端口  %s\n", func() string {
+			if cfg.ProxyPort == 0 {
+				return "随机"
+			}
+			return strconv.Itoa(cfg.ProxyPort)
+		}())
 	}
 	return nil
-}
-
-// cliLogPath 返回 CLI 捕获服务端输出的日志路径。
-//
-// 必须避开服务端的 Config/Logs：服务端启动时会把那个目录打包成 zip，
-// 父进程持有其中文件的句柄会导致它 IOException 退出。
-func cliLogPath(serverDir string) string {
-	base, err := os.UserCacheDir()
-	if err != nil || base == "" {
-		base = serverDir
-	}
-	return filepath.Join(base, "SilverWolfLauncher", "logs", "server.log")
 }

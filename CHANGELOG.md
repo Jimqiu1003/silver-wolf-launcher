@@ -5,8 +5,48 @@
 ## [Unreleased]
 
 ### 计划中
-- P2 网络重定向的实现债（日志层 / 生命周期 / 残留检测）
 - P3 SRMI 注入整合
+
+---
+
+## [0.3.1] - 2026-11-29
+
+把今天验证通过的私服链路固化成一条命令：**`silverwolf-cli start --mode private`**。
+
+### 新增
+- `internal/upstream/cyrene/patchproxy` —— vendored Cyrene `pkg/patch-proxy` v1.3.0（MIT）
+  - 根证书目录可配置，不再依赖进程启动目录
+  - `fmt.Printf` 换成结构化事件，补齐 **HTTP 状态 / 字节数 / 耗时**
+  - `InstallTrust` 只写 `CurrentUser` 根存储，不再写机器级（上游是先机器级后用户级）
+- `internal/platform/win` —— 多 DLL 挂起式注入 + `IsElevated` / `RunAs` 自提权
+- `internal/session` —— 会话编排：版本闸门 → 起服务端 → 等端口 → 起代理 → 注入启动 → 等待 → 收尾
+- `internal/config` —— 新增 `caPath` / `hookDLL` / `proxyPort`，含盘符探测与校验
+- 会话文本日志 `logs/session-*.log` 与请求 JSONL `logs/proxy-*.jsonl`
+- `THIRD_PARTY_NOTICES.md`、`docs/P2-ACCEPTANCE.md`
+
+### 变更
+- `start --mode private` 从「只起服务端」变成完整私服会话
+- `status` 新增「私服链路」段（根证书 / 注入 DLL / 就绪）
+- `config` 新增 `--ca` / `--hook` / `--proxy-port`
+- 删除 P1 遗留的死代码 `cliLogPath`
+
+### 实测（2026-11-29 20:47:41–20:48:33）
+Clash `tun: true` / `mode: rule`，系统代理关闭，全程未改动。
+
+```
+20:47:41 服务端已启动（PID 26112）
+20:47:42 代理监听 127.0.0.1:53808 → http://127.0.0.1:21000
+20:47:43 游戏已启动（PID 8360）
+20:48:06 [DispatchServer] query_dispatch
+20:48:08 Combo login validated. uid=10002
+20:48:09 [GatewayServer] query_gateway
+20:48:33 游戏已退出，代理已停止。统计：redirect 49 / passthrough 0 / tunnel 5
+```
+
+请求日志 54 条，六字段缺失 **0 条**。
+
+### 验证
+`go build` / `go vet` / `go test ./...` 全部 exit 0（8 个包）；新增 10 个用例。
 
 ---
 

@@ -1,0 +1,47 @@
+package session
+
+import (
+	"strings"
+	"testing"
+)
+
+// BuildEnv 的每个键都对应一个真实故障模式，漏一个就登不上。
+func TestBuildEnv(t *testing.T) {
+	env := BuildEnv("127.0.0.1:58191", "http://127.0.0.1:21000")
+
+	want := map[string]string{
+		"CYRENE_PROXY":      "127.0.0.1:58191",
+		"CYRENE_WEB_TARGET": "http://127.0.0.1:21000",
+		"HTTP_PROXY":        "http://127.0.0.1:58191",
+		"HTTPS_PROXY":       "http://127.0.0.1:58191",
+	}
+	for k, v := range want {
+		if env[k] != v {
+			t.Errorf("%s = %q, want %q", k, env[k], v)
+		}
+	}
+
+	// NO_PROXY 必须覆盖 loopback：否则客户端请求 127.0.0.1:21000 上的
+	// gateway 会先发给自己再绕回来，变成 HEAD/405 之类的错误请求。
+	for _, key := range []string{"NO_PROXY", "no_proxy"} {
+		v := env[key]
+		for _, must := range []string{"127.0.0.1", "localhost", "::1"} {
+			if !strings.Contains(v, must) {
+				t.Errorf("%s 缺少 %s: %q", key, must, v)
+			}
+		}
+	}
+}
+
+// 服务端 stdout 绝不能写进它自己的 Config/Logs，否则它会因打包该目录而退出。
+func TestServerLogPathAvoidsServerConfigDir(t *testing.T) {
+	serverDir := `D:\06_Game-Lab\PrivateServers\HSR\Sandbox\March7thHoney-4.7.0`
+	got := serverLogPath(serverDir)
+
+	if strings.Contains(strings.ToLower(got), "config") {
+		t.Fatalf("日志路径不应落在服务端 Config 目录: %s", got)
+	}
+	if !strings.Contains(got, "March7thHoney-4.7.0") {
+		t.Fatalf("日志名应能区分服务端版本: %s", got)
+	}
+}
