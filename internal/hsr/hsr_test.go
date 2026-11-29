@@ -8,12 +8,12 @@ import (
 
 func TestMajor(t *testing.T) {
 	cases := map[string]string{
-		"4.7.0":    "4.7",
-		"4.7.51":   "4.7",
-		"4.6":      "4.6",
-		"":         "",
-		"garbage":  "garbage",
-		"CNPROD":   "CNPROD",
+		"4.7.0":   "4.7",
+		"4.7.51":  "4.7",
+		"4.6":     "4.6",
+		"":        "",
+		"garbage": "garbage",
+		"CNPROD":  "CNPROD",
 	}
 	for in, want := range cases {
 		if got := Major(in); got != want {
