@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os/exec"
 	"strconv"
-	"strings"
 	"time"
+
+	"silver-wolf-launcher/internal/platform/win"
 )
 
 // TCPOpen 判断本机某个 TCP 端口是否有进程在监听。
@@ -22,24 +22,10 @@ func TCPOpen(port int, timeout time.Duration) bool {
 
 // UDPListening 判断本机某个 UDP 端口是否被监听。
 //
-// 标准库无法探测"别人端口的监听状态"，改用 netstat 输出解析。
-// 只匹配 127.0.0.1 与 0.0.0.0 两种绑定。
+// 标准库无法探测「别人端口的监听状态」，走内核的 UDP 端点表。
+// 不能用 netstat：它每次调用都会创建控制台进程，而界面每两秒刷新一次状态。
 func UDPListening(port int) bool {
-	out, err := exec.Command("netstat", "-ano", "-p", "UDP").Output()
-	if err != nil {
-		return false
-	}
-	suffix := ":" + strconv.Itoa(port)
-	for _, line := range strings.Split(string(out), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 || !strings.EqualFold(fields[0], "UDP") {
-			continue
-		}
-		if strings.HasSuffix(fields[1], suffix) {
-			return true
-		}
-	}
-	return false
+	return win.IsUDPListening(port)
 }
 
 // WaitTCP 轮询等待 TCP 端口就绪，超时返回错误。

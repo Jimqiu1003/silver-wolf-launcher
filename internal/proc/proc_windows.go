@@ -2,11 +2,8 @@
 package proc
 
 import (
-	"encoding/csv"
-	"fmt"
-	"os/exec"
-	"strconv"
 	"strings"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -18,39 +15,36 @@ type Info struct {
 }
 
 // FindByName 返回所有映像名（不含 .exe）匹配的进程。
-// 用 tasklist 的 CSV 输出，避免本地化表头解析问题。
+//
+// 用 CreateToolhelp32Snapshot 而不是 tasklist：
+// 界面每两秒刷新一次状态，而 tasklist 每次调用都会创建一个控制台进程——
+// 在 GUI 里就表现为每两秒弹一个黑框。工具帮助快照是纯内存调用，无进程、无窗口。
 func FindByName(names ...string) ([]Info, error) {
 	want := make(map[string]bool, len(names))
 	for _, n := range names {
-		want[strings.ToLower(n)] = true
+		want[strings.ToLower(strings.TrimSuffix(n, ".exe"))] = true
+	}
+	if len(want) == 0 {
+		return nil, nil
 	}
 
-	out, err := exec.Command("tasklist", "/FO", "CSV", "/NH").Output()
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return nil, fmt.Errorf("调用 tasklist 失败: %w", err)
+		return nil, err
 	}
+	defer windows.CloseHandle(snap)
 
-	reader := csv.NewReader(strings.NewReader(string(out)))
-	reader.FieldsPerRecord = -1
-	records, err := reader.ReadAll()
-	if err != nil {
-		return nil, fmt.Errorf("解析 tasklist 输出失败: %w", err)
-	}
+	var entry windows.ProcessEntry32
+	entry.Size = uint32(unsafe.Sizeof(entry))
 
 	var found []Info
-	for _, rec := range records {
-		if len(rec) < 2 {
-			continue
+	// 必须先 First，只调 Next 会漏掉快照里的第一条。
+	for err = windows.Process32First(snap, &entry); err == nil; err = windows.Process32Next(snap, &entry) {
+		name := strings.ToLower(windows.UTF16ToString(entry.ExeFile[:]))
+		name = strings.TrimSuffix(name, ".exe")
+		if name != "" && want[name] {
+			found = append(found, Info{Name: name, Pid: int(entry.ProcessID)})
 		}
-		name := strings.TrimSuffix(strings.ToLower(rec[0]), ".exe")
-		if !want[name] {
-			continue
-		}
-		pid, err := strconv.Atoi(strings.TrimSpace(rec[1]))
-		if err != nil {
-			continue
-		}
-		found = append(found, Info{Name: name, Pid: pid})
 	}
 	return found, nil
 }

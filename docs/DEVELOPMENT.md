@@ -34,19 +34,33 @@ $env:PATH   = "$env:GOROOT\bin;$env:PATH"
 
 ## 2. 构建
 
-### 2.1 CLI（当前产品）
+### 2.1 CLI（当前主要入口）
 
 ```powershell
 go build -trimpath -o .\bin\silverwolf-cli.exe .\cmd\launcher
 ```
 
-`bin/` 已被 gitignore。
+### 2.2 桌面界面
 
-### 2.2 旧 Wails 面板（P0 遗留，P5 替换）
+前端必须先构建，产物由 `//go:embed all:frontend/dist` 嵌入：
 
 ```powershell
+cd frontend
+npm install
+npm run build      # 产出 frontend/dist
+cd ..
 go build -tags production -trimpath -ldflags '-H=windowsgui' -o .\bin\SilverWolf.exe .
 ```
+
+`frontend/dist/` 除 `.gitkeep` 外都被 gitignore。没构建前端时 `go build` 仍能通过，
+运行时显示「前端尚未构建」提示页。
+
+`npm run dev` 不能独立预览界面：`/wails/runtime.js` 只在 WebView 内存在（构建时已 `external` 掉）。
+
+### 2.3 旧 Wails 面板
+
+已删除（P5）。旧命令 `go build -tags production -ldflags '-H=windowsgui' -o bin\SilverWolf.exe .`
+现在构建的是新界面。
 
 ---
 
@@ -107,6 +121,15 @@ main.go, launcher_windows.go, ui/  P0 遗留面板，P5 替换
 - 写系统状态的操作必须成对实现 apply / restore，且 restore 幂等。
 - 不用 `panic` 处理运行期错误。
 - 结构化日志用 `Event`（`patchproxy/event.go`），字段固定为任务书要求的六项。
+- **轮询路径上禁止 `exec.Command`。** 界面的 `Snapshot()` 每 2 秒跑一次，里面只要有一处
+  shell out，就是每 2 秒弹一个控制台窗口。P5 踩过：`tasklist` + `powershell` + `netstat`
+  三处，每次刷新创建四个进程。需要系统信息时读内核数据结构，`internal/platform/win`
+  已有封装：
+  - 进程列表 → `CreateToolhelp32Snapshot`
+  - 文件版本 → `version.dll` 读 PE 资源
+  - UDP 端点 → `iphlpapi.GetExtendedUdpTable`
+
+  加东西进 `Snapshot()` 之前先问一句：它会不会创建进程？
 
 ---
 

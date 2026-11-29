@@ -15,8 +15,8 @@ Windows 上的《崩坏：星穹铁道》本地私服启动管理器。**一条�
 | **P2** | **网络重定向（一条命令跑通登录）** | ✅ **完成，真机验证** |
 | **P3** | **SRMI / 3DMigoto 模型注入** | ✅ **完成，注入已验证** |
 | **P4** | **服务端管理（多版本切换、日志流、端口守卫）** | ✅ **完成** |
-| P5 | 桌面 UI（Wails + Svelte） | ← 下一个 |
-| P6 | 更新与打包 | 待开始 |
+| **P5** | **桌面 UI（Wails v3 + Svelte，四页面）** | ✅ **完成** |
+| P6 | 更新与打包 | ← 下一个 |
 
 实测（2026-11-29，Clash 开着 TUN，全程未改动它、也未改系统代理）：
 
@@ -34,13 +34,18 @@ Windows 上的《崩坏：星穹铁道》本地私服启动管理器。**一条�
 
 ## 快速开始
 
-需要 Windows + Go 1.26 或更高。
+需要 Windows + Go 1.26 或更高。界面还需要 Node 18+。
 
 ```powershell
 git clone https://github.com/Jimqiu1003/silver-wolf-launcher.git
 cd silver-wolf-launcher
 
+# 命令行
 go build -trimpath -o .\bin\silverwolf-cli.exe .\cmd\launcher
+
+# 桌面界面（前端要先构建）
+cd frontend; npm install; npm run build; cd ..
+go build -tags production -trimpath -ldflags '-H=windowsgui' -o .\bin\SilverWolf.exe .
 
 .\bin\silverwolf-cli.exe status              # 客户端/服务端/证书/DLL/网络环境
 .\bin\silverwolf-cli.exe server list         # 列服务端版本（server use <版本> 切换）
@@ -48,6 +53,8 @@ go build -trimpath -o .\bin\silverwolf-cli.exe .\cmd\launcher
 .\bin\silverwolf-cli.exe logs -f             # 跟随服务端输出
 .\bin\silverwolf-cli.exe stop                # 收尾服务端
 ```
+
+不构建前端时 `go build` 仍能通过，界面会显示「前端尚未构建」的提示页——CLI 不受影响。
 
 `start --mode private` 会依次完成：
 

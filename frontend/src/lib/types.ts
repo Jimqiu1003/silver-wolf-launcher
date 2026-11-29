@@ -1,0 +1,92 @@
+// 与 Go 侧 internal/app 的 JSON 结构一一对应。
+
+export interface Component {
+  path: string
+  version: string
+  ready: boolean
+  note: string
+}
+
+export interface ServerRow {
+  name: string
+  path: string
+  declared: string
+  httpPort: number
+  gamePort: number
+  database: string
+  current: boolean
+}
+
+export interface Chain {
+  caPath: string
+  hookDLL: string
+  srmiDir: string
+  modsEnabled: boolean
+  modCount: number
+  ready: boolean
+  problem: string
+}
+
+export interface Ports {
+  httpPort: number
+  gamePort: number
+  httpOpen: boolean
+  gameOpen: boolean
+  mismatch: boolean
+  mismatchMsg: string
+}
+
+export interface Net {
+  notes: string[] | null
+  tunnelUp: boolean
+  proxyOn: boolean
+  proxyAddr: string
+  loopbackOnly: boolean
+}
+
+export interface Running {
+  game: boolean
+  server: boolean
+  session: boolean
+  gamePid: number
+  srvPid: number
+}
+
+export interface Settings {
+  gamePath: string
+  serverPath: string
+  httpPort: number
+  gamePort: number
+  caPath: string
+  hookDLL: string
+  proxyPort: number
+  srmiDir: string
+  enableMods: boolean
+}
+
+export interface State {
+  client: Component
+  server: Component
+  declared: string
+  compatible: boolean
+  compatMsg: string
+  servers: ServerRow[] | null
+  chain: Chain
+  ports: Ports
+  net: Net
+  running: Running
+  config: Settings
+}
+
+export interface ProxyRow {
+  t?: string
+  method?: string
+  host?: string
+  sni?: string
+  route?: string
+  upstream?: string
+  tls?: string
+  status?: number
+  bytes?: number
+  dur_ms?: number
+}

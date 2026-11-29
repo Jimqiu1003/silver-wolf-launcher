@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"silver-wolf-launcher/internal/platform/win"
 	"silver-wolf-launcher/internal/proc"
 )
 
@@ -61,14 +62,11 @@ func ServerLogPath(serverDir string) string {
 func (s Server) Exe() string { return filepath.Join(s.Dir, "March7thHoney.exe") }
 
 // ProductVersion 读取 exe 的 ProductVersion（形如 1.0.0+d729daba96）。
+//
+// 走 PE 版本资源而不是 powershell.exe：后者每次调用都会创建控制台进程，
+// 在 GUI 里每刷新一次状态就弹一个黑框。
 func (s Server) ProductVersion() string {
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-		fmt.Sprintf(`(Get-Item -LiteralPath '%s').VersionInfo.ProductVersion`, strings.ReplaceAll(s.Exe(), "'", "''")))
-	out, err := cmd.Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
+	return win.FileProductVersion(s.Exe())
 }
 
 // DeclaredVersion 返回服务端声称支持的游戏版本。

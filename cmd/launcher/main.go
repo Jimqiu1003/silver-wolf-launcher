@@ -24,7 +24,7 @@ import (
 	"silver-wolf-launcher/internal/srmi"
 )
 
-const version = "0.5.0"
+const version = "0.6.0"
 
 func main() {
 	if len(os.Args) < 2 {

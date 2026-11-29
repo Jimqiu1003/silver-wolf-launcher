@@ -5,7 +5,43 @@
 ## [Unreleased]
 
 ### 计划中
-- P5 桌面 UI（Wails + Svelte）
+- P6 更新与打包
+
+---
+
+## [0.6.0] - 2026-11-30
+
+**P5：桌面 UI。** 删掉 P0 时期的旧 Wails 面板，用 Wails v3 + Svelte + TS 重写。
+
+### 移除
+- `launcher_windows.go` / `launcher_windows_test.go` / `ui/`
+- 旧 `main.go` 重写为 GUI 引导 + `--private` 无界面分支
+
+旧面板服务的是 `Launcher/Start-Cyrene.cmd`，该入口早已随目录删除而失效。
+
+### 新增
+- `internal/app` —— Wails 服务层：`Snapshot` / `StartPrivate` / `StopServer` / `ServerUse` / `SaveSettings` / `SessionLog` / `ProxyLog` / `OpenFolder`
+- `frontend/` —— Svelte 4 + TS + Vite，四页面：总览 / 网络 / 服务端 / 设置
+- `silverwolf.exe --private` —— 同一二进制的无界面会话入口，GUI 通过它拉起会话（提权只能来自新进程）
+
+### 修复 T0 级缺陷：每两秒弹一个控制台窗口
+界面的 `Snapshot()` 每 2 秒执行一次，而调用链里有三处 shell out，合计每次刷新创建 4 个控制台进程：
+
+| 位置 | 原实现 | 改为 |
+|---|---|---|
+| `proc.FindByName` | `tasklist` | `CreateToolhelp32Snapshot` |
+| `hsr.Server.ProductVersion` | `powershell.exe` | `version.dll` 读 PE 版本资源 |
+| `hsr.UDPListening` | `netstat` | `iphlpapi.GetExtendedUdpTable` |
+
+没有选择用 `CREATE_NO_WINDOW` 隐藏窗口——那只是藏症状，每次刷新仍要创建四个进程。CLI 从未暴露该问题，因为 `status` 只调用一次。
+
+三条回归用例断言这些函数「连续调用 50 次不产生新的控制台类进程」。现场用 WMI `__InstanceCreationEvent` 追踪 30 秒：界面子进程为 0。
+
+### 文档
+- 新增 `docs/P5-ACCEPTANCE.md`（含 T0 事故的根因与验证方法）
+
+### 验证
+`gofmt -l` 空 / `go build` / `go vet` / `go test ./...` 全部 exit 0（11 个包）；新增 12 个用例。
 
 ---
 
