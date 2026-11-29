@@ -1,66 +1,51 @@
 # Silver Wolf Launcher — 开发指南
 
-日期：2026-11-28
-适用：P1 及以后
+日期：2026-11-29（P2 完成后更新）
+适用：P3 及以后
 
 ---
 
-## 1. 环境准备
+## 1. 环境
 
 ### 1.1 Go
 
-本机 Go 是便携安装，**不在 PATH**：
+本机 Go 是便携安装，**不在 PATH**，新终端必须先设：
 
 ```powershell
 $env:GOROOT = 'D:\99_Temp\go\sdk\go'
 $env:PATH   = "$env:GOROOT\bin;$env:PATH"
-$env:GOPATH = 'D:\99_Temp\go\gopath'
-$env:GOCACHE= 'D:\99_Temp\go\cache'
-$env:GOPROXY= 'https://goproxy.cn,https://goproxy.io,direct'
-$env:GOFLAGS= '-mod=mod'
-$env:GOTOOLCHAIN = 'local'
 ```
 
-版本：`go1.27.4 windows/amd64`。项目 `go.mod` 声明 `go 1.26.1`，兼容。
+其余走默认即可（`GOPATH=C:\Users\Jim\go`，`GOMODCACHE` 同处，`GOPROXY=proxy.golang.org,direct` 已验证可达）。
+`go.mod` 声明 `go 1.26.1`，本机实测 `go1.27.4 windows/amd64`，兼容。
 
-建议把上面五行写进 `scripts\env.ps1`，每次开新终端 `. .\scripts\env.ps1`。
+首次构建会拉 Wails v3 依赖（约 30 个模块），之后走本地缓存。
 
-### 1.2 前端
+### 1.2 其他工具
 
 | 工具 | 版本 | 用途 |
 |---|---|---|
-| Node | v24.22.1 | 构建 |
-| npm | 11.19.1 | 依赖 |
-| pnpm | 可用 | 可选 |
-
-当前 UI 是 vanilla（`ui/index.html` + `app.js` + `style.css`），**不需要构建**，直接被 `go:embed` 打进二进制。P5 迁 Svelte 后才需要 npm。
-
-### 1.3 Wails CLI
-
-**当前未安装**。两条路径：
-
-- 不装：用 `go build -tags production -ldflags '-H=windowsgui'` 直接产出 exe（现有 README 的方式，已验证可行）。
-- 装：`go install github.com/wailsapp/wails/v2/cmd/wails@latest` 是 v2，本项目是 **v3 alpha**，CLI 需对应 v3 版本；仅在做 `wails dev` 热重载时才需要。
-
-P0/P1 不需要 Wails CLI。
+| Node / npm / pnpm | 24.22.1 / 11.19.1 / 12.11.2 | P5 迁 Svelte 后才需要 |
+| WebView2 Runtime | 158.0.4370.45 | 旧 Wails 面板与未来 UI 的前提 |
+| Wails CLI | **未安装** | CLI 构建不需要它 |
+| MSVC / gcc | **未安装** | `CGO_ENABLED=0`，不影响构建 |
 
 ---
 
 ## 2. 构建
 
+### 2.1 CLI（当前产品）
+
 ```powershell
-# 在项目根目录
-go build -tags production -trimpath -ldflags '-H=windowsgui' -o .\bin\SilverWolf.exe .
+go build -trimpath -o .\bin\silverwolf-cli.exe .\cmd\launcher
 ```
 
-产物：`bin\SilverWolf.exe`（`bin/` 已 gitignore）。
+`bin/` 已被 gitignore。
 
-### 开发时看控制台输出
-
-去掉 `-H=windowsgui`：
+### 2.2 旧 Wails 面板（P0 遗留，P5 替换）
 
 ```powershell
-go build -trimpath -o .\bin\SilverWolf-dev.exe .
+go build -tags production -trimpath -ldflags '-H=windowsgui' -o .\bin\SilverWolf.exe .
 ```
 
 ---
@@ -70,92 +55,108 @@ go build -trimpath -o .\bin\SilverWolf-dev.exe .
 ```powershell
 go test ./...
 go vet ./...
+gofmt -l cmd internal      # 输出为空即合规
 ```
 
-现有 `launcher_windows_test.go`（112 行）覆盖路径校验与设置读写。P1 起新增模块各自带表驱动测试。
+当前 8 个包：
 
-不启动真实游戏做自动化测试。涉及注入的集成测试用无害 exe（如 `C:\Windows\System32\hostname.exe`）验证「创建 → 注入 → 恢复线程」链路。
+| 包 | 覆盖内容 |
+|---|---|
+| `internal/config` | 配置读写、盘符探测、路径校验 |
+| `internal/hsr` | 版本解析、兼容判断、端口探测 |
+| `internal/lifecycle` | 状态机全部合法/非法转换 |
+| `internal/netenv` | 隧道识别、CGNAT 兜底、loopback 判定、`Direct()` 无代理断言 |
+| `internal/platform/win` | 环境块解析与覆盖语义 |
+| `internal/proc` | 进程查询 |
+| `internal/session` | 环境变量契约、服务端日志路径 |
+| `internal/upstream/cyrene/patchproxy` | 域名表命中、hostOnly、gateway 路径、观察者装卸 |
+
+**不启动真实游戏做自动化测试。** 需要验注入链路时用无害 exe（如 `C:\Windows\System32\hostname.exe`）。
 
 ---
 
 ## 4. 目录与包约定
 
-P1 起新增的代码放在 `internal/`，按职责分包：
-
 ```
-internal/core/lifecycle   会话状态机
-internal/core/processes   进程发现、互斥、等待
-internal/core/events      向 UI 推送
-internal/platform/win     提权、注册表、证书、DLL 注入
-internal/network          代理编排与日志
-internal/server           服务端管理
-adapters/cyrene           引 Cyrene 的 patch-proxy
-adapters/srmi             SRMI 定位与配置读取
-adapters/march7           服务端目录与版本
+cmd/launcher/                    CLI 入口（唯一的用户入口）
+internal/config/                 配置、盘符探测、校验
+internal/hsr/                    客户端版本、服务端发现、端口、优雅停止
+internal/lifecycle/              会话状态机（只存状态，不做系统操作）
+internal/proc/                   进程查询
+internal/netenv/                 网络环境取证 + 显式无代理出网
+internal/session/                私服会话编排
+internal/platform/win/           注入、UAC（所有 syscall 集中在此）
+internal/upstream/cyrene/        vendored 上游（MIT，带来源头）
+docs/                            设计与验收文档
+main.go, launcher_windows.go, ui/  P0 遗留面板，P5 替换
 ```
 
-根目录现有的 `main.go` / `launcher_windows.go` **暂不移动**，等新模块稳定后再迁（避免连带改 112 行测试）。
+约定：
 
-包内规则：
-
-- `internal/core` 不 import `adapters/*`。
-- `adapters/*` 不 import `internal/app`。
-- 所有系统调用集中在 `internal/platform`，业务层不直接 `syscall`。
+- **系统调用只在 `internal/platform/win`**，业务层不直接 `syscall`。
+- `internal/lifecycle` 不 import 任何具体实现包，保持可单测。
+- `internal/upstream/*` 是上游副本，改动必须写在 `THIRD_PARTY_NOTICES.md` 的对照表里。
+- 不预先创建空目录；目录随代码落地。
 
 ---
 
 ## 5. 编码约定
 
-- 错误信息用中文（面向本机用户），日志字段名用英文。
-- 所有对外部路径的假设都来自配置，不硬编码盘符。
-- 任何写系统状态（注册表、证书、代理）的操作必须成对实现 `apply` / `restore`，且 `restore` 幂等。
+- 面向用户的错误信息用中文，日志字段名用英文。
+- 所有外部路径来自配置或探测，不硬编码盘符。
+- 写系统状态的操作必须成对实现 apply / restore，且 restore 幂等。
 - 不用 `panic` 处理运行期错误。
-- 日志用 `log/slog`，字段：`phase`、`component`、`path`、`result`、`err`。
+- 结构化日志用 `Event`（`patchproxy/event.go`），字段固定为任务书要求的六项。
 
 ---
 
-## 6. 风险操作清单（需要显式确认或专门测试）
+## 6. 风险操作清单
 
 | 操作 | 风险 | 前置 |
 |---|---|---|
-| 改系统代理 | 崩溃残留导致断网 | 先备份原值；提供"恢复系统代理"手动入口 |
-| 装根证书 | 影响 TLS 信任链 | 只装用户级（`-user Root`），不动机器级 |
+| 装根证书 | 影响 TLS 信任链 | **只装 `CurrentUser`**，不动机器级（已固化在 `InstallTrust`） |
 | DLL 注入 | 目标进程崩溃 | 先在无害 exe 上验证 |
-| 启动真实游戏 | 影响当前会话 | 单独一轮，不在批量测试里做 |
-| 修改 XXMI 配置 | XXMI 退出时会回写覆盖 | **必须在 XXMI 未运行时改**，改后立即读回校验 |
+| 启动真实游戏 | 影响当前会话 | 单独一轮，需用户批准，不在批量测试里做 |
+| 改系统代理 | 崩溃残留导致断网 | **当前方案不碰系统代理**，改成这样是为了消灭这个风险 |
+| 改 XXMI 配置 | XXMI 退出时会回写覆盖 | 必须在 XXMI 未运行时改，改后立即读回校验 |
 
 ---
 
 ## 7. Git
 
-分支：
+```
+main          稳定分支，唯一长期分支
+tag v0.3.1    P2 完成（一条命令跑通登录）
+remote        https://github.com/Jimqiu1003/silver-wolf-launcher.git（私有）
+```
 
-| 分支 | 用途 |
-|---|---|
-| `main` | 稳定 |
-| `develop` | 日常集成 |
-| `feature/*` | 独立功能 |
-| `fix/*` | 修复 |
+提交粒度：一个阶段内按「可独立回滚的最小单元」提交，信息写「做了什么 + 为什么 + 怎么验证的」。
 
-提交粒度：一个 Phase 内按"可独立回滚的最小单元"提交，提交信息写"做了什么 + 为什么 + 验证方式"。
-
-**当前有 5 个文件未提交修改**（`README.md`、`launcher_windows.go`、`launcher_windows_test.go`、`ui/app.js`、`ui/index.html`，+49 -8）。P1 开始前应先确认这批改动是否要保留并提交，不要直接覆盖。
+阶段结束时同步更新：`CHANGELOG.md`、`docs/ROADMAP.md`、对应的验收报告。
 
 ---
 
 ## 8. 常见问题
 
-**Q：`go build` 报 wails 依赖下载失败？**
-设 `GOPROXY=https://goproxy.cn,direct` 后重试。`go.sum` 已锁定 `v3.0.0-alpha.74`。
+**Q：`go` 命令找不到？**
+本机是便携安装，先执行 §1.1 的两行。
 
-**Q：双击 exe 没反应？**
-用不带 `-H=windowsgui` 的构建看输出；或检查 `%AppData%\SilverWolfLauncher\settings.json` 是否是合法 JSON。
+**Q：`go build` 拉依赖失败？**
+设 `GOPROXY=https://goproxy.cn,direct` 重试。
+
+**Q：`start --mode private` 报「需要管理员权限」然后窗口关了？**
+正常行为：它用 UAC 重新拉起自己了。在 UAC 弹窗点「是」，新窗口会继续跑完。
+
+**Q：游戏起来了但没连私服？**
+先看 `%AppData%\SilverWolfLauncher\logs\session-*.log` 里有没有 `私服模式已就绪`，
+再看 `proxy-*.jsonl` 里 `globaldp-prod-cn01.bhsr.com` 的 `route` 是否为 `redirect`。
+两者都对但进不去，去服务端日志找 `Combo login validated`。
+
+**Q：`status` 报「隧道网卡 Meta 处于 Up」要不要紧？**
+不要紧。这是 Clash 开着 TUN 的正常现象，私服链路走 loopback，不受影响。报出来是为了排障时不用猜。
 
 **Q：改了 `ui/` 但界面没变？**
-`ui/` 是 `go:embed` 进二进制的，必须重新 `go build`。
+`ui/` 是 `go:embed` 进二进制的，必须重新 `go build`。（当前 CLI 不使用 `ui/`。）
 
 **Q：XXMI 配置被改回去了？**
-XXMI Launcher 退出时会用内存里的配置覆盖磁盘。改配置前先确认它没在运行。
-
-**Q：注入成功但游戏进官服？**
-见 `docs/ARCHITECTURE.md` 第 4 节。这是 P2 要解决的问题：注入 ≠ 网络重定向。
+XXMI Launcher 退出时会用内存配置覆盖磁盘。改之前先确认它没在运行。
