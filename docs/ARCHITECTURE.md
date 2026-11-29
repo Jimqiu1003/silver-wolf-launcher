@@ -99,7 +99,7 @@
   - `Detect()` —— 探测隧道网卡与系统代理，`silverwolf-cli status` 直接展示。**只描述环境，不推导结论**：loopback 是项目常量，不是环境变量。
   - `IsLoopbackAddr()` —— 供 P2 在转发路径上做断言，宁可报错也不把私服流量发向公网。
 - 代价：不享受 Clash 的分流/CDN 优选；这些能力对私服链路本来也无意义。
-- 未决（2026-11-29 已部分收敛）：~~改写 gateway 地址能否留住 KCP/UDP~~ → **不需要改写**，M7H 本就返回 loopback（`docs/P2-PROBE.md`）。剩余唯一未知是 `StarRail.exe` 是否真的走我们给的代理，即 CyreneHook 的覆盖面，需一次经批准的真机测试。
+- 未决（2026-11-29 全部收敛）：~~改写 gateway 地址能否留住 KCP/UDP~~ → **不需要改写**，M7H 本就返回 loopback（`docs/P2-PROBE.md`）；~~`StarRail.exe` 是否真的走我们给的代理~~ → **会走**，真实客户端已完成一次登录（`docs/P2-VERIFICATION.md`）。
 
 ### ADR-007 上游代理（若有）只作为应用的显式选择
 
@@ -208,11 +208,21 @@ ProxyOverride: localhost;127.*;192.168.*;10.*;172.16.*-172.31.*;*.local;<local>;
 
 `dns-hijack` 随 TUN 一起消失了，理论上 hosts 又可用；但因为 loopback 方案不需要解析，这项能力对私服链路无价值，不采用。
 
-**原推论已被证伪（2026-11-29 实测，见 `docs/P2-PROBE.md`）。** 曾推测「P2 核心是把 `query_gateway` 响应里的服务器地址改写成 `127.0.0.1:23301`」，实测发现**不需要**：M7H 的 `HttpServer.PublicAddress` 与 `GameServer.PublicAddress` 本就配成 `127.0.0.1`，dispatch 返回的 `dispatch_url` 直接就是 `http://127.0.0.1:21000/query_gateway`，gateway 返回里的服务器地址与端口直接就是 `127.0.0.1:23301`。
+**两个悬念都已消除。**
 
-服务端已经把自己完整宣告在 loopback 上，客户端不需要任何地址改写。KCP/UDP 直连 loopback，天然不进规则引擎。
+其一，「P2 核心是改写 `query_gateway` 响应」的推论**被证伪，且不需要**（`docs/P2-PROBE.md`）：M7H 的 `HttpServer.PublicAddress` 与 `GameServer.PublicAddress` 本就配成 `127.0.0.1`，dispatch 返回的 `dispatch_url` 直接就是 `http://127.0.0.1:21000/query_gateway`，gateway 返回里的服务器地址与端口直接就是 `127.0.0.1:23301`。服务端已把自己完整宣告在 loopback 上，客户端不需要任何地址改写。
 
-这也把 P2 的未知收敛成一个：**`StarRail.exe` 会不会真的走我们给的代理**（即 CyreneHook 的覆盖面）。代理本身可用已被验证——`https://sdk.hoyoverse.com/query_dispatch` 经 MITM 转发到 21000，返回体与直连逐字节相同；非白名单域走 tunnel 不被改写。
+其二，「`StarRail.exe` 会不会真的走我们给的代理」**已在真实客户端上验证为会**（`docs/P2-VERIFICATION.md`）。TUN + `mode: global` 全程未动，完成了一次完整登录：
+
+```
+query_dispatch → Combo login validated (uid=10002) → query_gateway
+→ GameServer New connection 127.0.0.1:55557 → PlayerGetToken accepted
+→ key exchange successful
+```
+
+游戏侧 `UDP 127.0.0.1:55557 → 127.0.0.1:23301`，KCP 走 loopback。全程未改系统代理、未装新证书。
+
+**结论：方案 E（`CYRENE_PROXY` + CyreneHook）为主方案，CyreneHook 覆盖面足够，无需退到方案 A。** 实测到的真实 dispatch 域名为 `globaldp-prod-cn01.bhsr.com`，落在 `redirectDomains` 的 `bhsr.com` 后缀内。
 
 ### 4.3 重定向方式的效力重估
 

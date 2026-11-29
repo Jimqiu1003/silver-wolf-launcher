@@ -5,8 +5,50 @@
 ## [Unreleased]
 
 ### 计划中
-- P2 网络重定向打通
+- P2 网络重定向的实现债（日志层 / 生命周期 / 残留检测）
 - P3 SRMI 注入整合
+
+---
+
+## [0.3.0] - 2026-11-29
+
+**P2 关键里程碑：私服链路在真实客户端上跑通，登录成功。**
+
+### 实测证据
+
+条件：Clash 保持 **TUN + `mode: global`** 全程未动，未改系统代理，未装新证书。
+
+```
+[18:00:53][DispatchServer]  Client request: query_dispatch
+[18:01:27][ComboLoginV2]     Combo login validated. uid=10002
+[18:01:27][GatewayServer]    Client request: query_gateway
+[18:01:44][GameServer]       New connection from 127.0.0.1:55557.
+[18:01:44][GameServer]       PlayerGetToken accepted. uid=10002
+[18:01:44][GameServer]       127.0.0.1:55557 key exchange successful
+[18:01:45][<OnHandle>d__0]   FiveDim response: cmd=2254
+```
+
+游戏侧 `UDP 127.0.0.1:55557 → 127.0.0.1:23301`，KCP 握手完成。
+
+代理统计：CONNECT 32 / MITM 成功 27 / tunnel 5 / 转发到 21000 共 86 次。
+
+### 结论
+- **方案 E（`CYRENE_PROXY` + CyreneHook）确认为主方案。系统代理一次未碰。**
+- CyreneHook 的覆盖面经真实客户端验证足够，11-27「游戏不走代理」的判断被推翻——游戏确实会走。
+- `redirectDomains` 的三条后缀（`bhsr.com` / `hoyoverse.com` / `mihoyo.com`）全部命中实测流量，无需增补。
+
+### 观察到的事实
+- **真实 dispatch 域名：`globaldp-prod-cn01.bhsr.com`**（实测得到，非猜测）
+- 客户端会在一次登录中重试 dispatch；日志层须把重试当常态
+- 客户端会发 `HEAD` 探活请求
+- 日志上报域（`*-log-upload-*`、`apm-log-*`）也被转发进 21000，可选择性改为 tunnel 降噪
+- 游戏自身仍有 2 条公网 IPv6 连接经 TUN——属非目标流量，预期行为
+
+### 文档
+- 新增 `docs/P2-VERIFICATION.md`
+
+### 现场
+游戏、服务端、探针全部结束；21000/23301 已释放；`ProxyEnable=0` 与证书数量均与试验前一致；临时目录已删。
 
 ---
 
