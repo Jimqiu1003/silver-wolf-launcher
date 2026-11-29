@@ -99,7 +99,7 @@
   - `Detect()` —— 探测隧道网卡与系统代理，`silverwolf-cli status` 直接展示。**只描述环境，不推导结论**：loopback 是项目常量，不是环境变量。
   - `IsLoopbackAddr()` —— 供 P2 在转发路径上做断言，宁可报错也不把私服流量发向公网。
 - 代价：不享受 Clash 的分流/CDN 优选；这些能力对私服链路本来也无意义。
-- 未决：P2 必须验证「改写 gateway 地址为 loopback」能否留住 KCP/UDP。若不能，本 ADR 的可行性基础不成立。
+- 未决（2026-11-29 已部分收敛）：~~改写 gateway 地址能否留住 KCP/UDP~~ → **不需要改写**，M7H 本就返回 loopback（`docs/P2-PROBE.md`）。剩余唯一未知是 `StarRail.exe` 是否真的走我们给的代理，即 CyreneHook 的覆盖面，需一次经批准的真机测试。
 
 ### ADR-007 上游代理（若有）只作为应用的显式选择
 
@@ -208,7 +208,11 @@ ProxyOverride: localhost;127.*;192.168.*;10.*;172.16.*-172.31.*;*.local;<local>;
 
 `dns-hijack` 随 TUN 一起消失了，理论上 hosts 又可用；但因为 loopback 方案不需要解析，这项能力对私服链路无价值，不采用。
 
-**推论（待 P2 验证）**：私服链路的 HTTP 部分靠 MITM 改写 `query_gateway` 响应，把游戏服务器地址替换成 `127.0.0.1:23301`；之后 KCP/UDP 直连 loopback。如果这条不成立，P2 就没有可行解——这与 Clash 开哪种模式无关。
+**原推论已被证伪（2026-11-29 实测，见 `docs/P2-PROBE.md`）。** 曾推测「P2 核心是把 `query_gateway` 响应里的服务器地址改写成 `127.0.0.1:23301`」，实测发现**不需要**：M7H 的 `HttpServer.PublicAddress` 与 `GameServer.PublicAddress` 本就配成 `127.0.0.1`，dispatch 返回的 `dispatch_url` 直接就是 `http://127.0.0.1:21000/query_gateway`，gateway 返回里的服务器地址与端口直接就是 `127.0.0.1:23301`。
+
+服务端已经把自己完整宣告在 loopback 上，客户端不需要任何地址改写。KCP/UDP 直连 loopback，天然不进规则引擎。
+
+这也把 P2 的未知收敛成一个：**`StarRail.exe` 会不会真的走我们给的代理**（即 CyreneHook 的覆盖面）。代理本身可用已被验证——`https://sdk.hoyoverse.com/query_dispatch` 经 MITM 转发到 21000，返回体与直连逐字节相同；非白名单域走 tunnel 不被改写。
 
 ### 4.3 重定向方式的效力重估
 

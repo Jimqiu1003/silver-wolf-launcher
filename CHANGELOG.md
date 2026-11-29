@@ -10,6 +10,49 @@
 
 ---
 
+## [0.2.4] - 2026-11-29
+
+P2 可行性探针。**未启动游戏、未改系统代理、未装证书。**
+
+### 证伪
+上一版把 P2 的核心定义为「MITM 改写 `query_gateway` 响应里的服务器地址」。实测表明**不需要**：
+
+```
+dispatch（136 B → 101 B protobuf）  region.dispatch_url = http://127.0.0.1:21000/query_gateway
+gateway （3892 B → 2919 B protobuf）服务器地址 127.0.0.1 + varint 23301
+```
+
+M7H 的 `HttpServer.PublicAddress` 与 `GameServer.PublicAddress` 本就配成 `127.0.0.1`，服务端已经把自己完整宣告在 loopback 上。客户端不需要任何地址改写，KCP/UDP 直连 loopback 天然不进 Clash 规则引擎。
+
+### 验证
+- `https://sdk.hoyoverse.com/query_dispatch` 经 MITM → `[fwd] -> 127.0.0.1:21000`，返回体与直连**逐字节相同**
+- `query_gateway` 经 MITM 200 / 3892 B / **16.5 ms**
+- 非白名单域 `example.com` `redirect=false`，纯 tunnel 200，未被改写
+- 服务端日志同步出现 `Client request: query_dispatch` / `query_gateway`
+
+### 范围变化
+| 项 | 变化 |
+|---|---|
+| 改写 gateway 地址 | **删除** |
+| MITM 转发 hoyoverse → 21000 | 已验证，直接移植 |
+| 出口直连 | 已验证 `Transport.Proxy=nil` 生效 |
+| 结构化日志 / 生命周期 / 残留检测 | 仍需自建 |
+
+P2 工时估算由 20–35 h 下调至 **10–18 h**，总剩余 57–94 → **47–77 h**。
+
+### 唯一剩余未知
+`StarRail.exe` 是否真的走我们给的代理（CyreneHook 覆盖面）。11-27 的「10~32 条连接进 7897」在代理本身可用之后，只剩这一种解释。需一次经批准的真机测试。
+
+### 文档
+- 新增 `docs/P2-PROBE.md`（实验记录、被证伪的推论、修订后的范围、清理确认）
+- `ARCHITECTURE.md`：§4.2.1 推论改为证伪结论；ADR-006 未决项收敛
+- `ROADMAP.md`：P2 工作项与工时修订
+
+### 现场
+服务端已停止、21000 已释放、无残留进程；`ProxyEnable=1` 与 3 条 Cyrene 根证书均与实验前一致（探针 CA 只存在于 `%TEMP%`）。
+
+---
+
 ## [0.2.3] - 2026-11-29
 
 用户把 Clash 从「TUN + 全局」改成「系统代理 + 规则模式」，重新取证并修正上一版留下的语义错误。
