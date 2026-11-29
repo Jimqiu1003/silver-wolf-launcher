@@ -31,6 +31,7 @@ import (
 	"silver-wolf-launcher/internal/lifecycle"
 	"silver-wolf-launcher/internal/platform/win"
 	"silver-wolf-launcher/internal/proc"
+	"silver-wolf-launcher/internal/srmi"
 	patchproxy "silver-wolf-launcher/internal/upstream/cyrene/patchproxy"
 )
 
@@ -71,6 +72,17 @@ func StartPrivate(o PrivateOptions) error {
 	}
 	if err := config.ValidateHookDLL(cfg.HookDLL); err != nil {
 		return fmt.Errorf("注入 DLL 未就绪: %w", err)
+	}
+
+	// 模型注入是可选的，但一旦打开就必须先确认 SRMI 真的可用，
+	// 而不是等到注入那一步才失败。
+	var modPkg srmi.Package
+	if cfg.EnableMods {
+		pkg, err := srmi.Locate(cfg.SRMIDir)
+		if err != nil {
+			return fmt.Errorf("SRMI 未就绪: %w", err)
+		}
+		modPkg = pkg
 	}
 
 	clientVer, _ := hsr.ClientVersion(cfg.GamePath)
@@ -186,9 +198,32 @@ func StartPrivate(o PrivateOptions) error {
 
 	// ---------------- 注入并启动 ----------------
 	env := BuildEnv(addr, target)
-	r.printf("注入 %s", cfg.HookDLL)
+
+	// 注入顺序：网络先于图形。CyreneHook 要赶在客户端发出第一波请求之前生效，
+	// 3DMigoto 只关心 D3D11 初始化，晚一点无所谓。
+	dlls := []string{cfg.HookDLL}
+	var modLogBefore int64
+	if cfg.EnableMods {
+		dlls = append(dlls, modPkg.DLLPath())
+		modLogBefore = modPkg.LogSize()
+		r.printf("模型注入 %s", modPkg.DLLPath())
+		if loader := modPkg.IniLoader(); loader != "" {
+			// 这是给「外部 3DMigoto Loader」的约定，不影响直接注入，
+			// 但它说明了这份包是为 XXMI 准备的，排障时值得知道。
+			r.printf("  d3dx.ini [Loader] loader = %s（仅外部 Loader 使用）", loader)
+		}
+		if dirs, err := modPkg.Mods(); err == nil {
+			r.printf("  mods %d 个", len(dirs))
+		}
+	} else {
+		r.printf("模型注入 关闭（config --srmi ... --enable-mods --save 开启）")
+	}
+
+	for _, d := range dlls {
+		r.printf("注入 %s", d)
+	}
 	game := filepath.Join(cfg.GamePath, "StarRail.exe")
-	gameProc, err := win.Launch(game, []string{cfg.HookDLL}, env)
+	gameProc, err := win.Launch(game, dlls, env)
 	if err != nil {
 		p.Stop()
 		_ = m.To(lifecycle.StateFailed)
@@ -225,6 +260,15 @@ func StartPrivate(o PrivateOptions) error {
 	r.printf("游戏已退出，代理已停止。")
 	r.printf("统计：redirect %d / passthrough %d / tunnel %d",
 		r.redirect.Load(), r.passthrough.Load(), r.tunnel.Load())
+	if cfg.EnableMods {
+		// 3DMigoto 只在真的初始化时写日志，日志变长就是它跑起来了。
+		// 不变说明 d3d11.dll 虽然 LoadLibrary 成功但没接管 D3D11。
+		if delta := modPkg.LogSize() - modLogBefore; delta > 0 {
+			r.printf("3DMigoto 日志 +%d 字节，注入已生效", delta)
+		} else {
+			r.printf("3DMigoto 日志未增长：d3d11.dll 可能已加载但未接管 D3D11，见 %s", modPkg.LogPath())
+		}
+	}
 	if serverStarted {
 		r.printf("服务端仍在运行（PID 由你控制）。不再需要时执行 `silverwolf-cli stop`。")
 	}

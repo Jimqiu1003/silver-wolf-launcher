@@ -32,6 +32,11 @@ type Config struct {
 	HookDLL string `json:"hookDLL"`
 	// ProxyPort 本地代理监听端口，0 表示随机空闲端口。
 	ProxyPort int `json:"proxyPort"`
+	// SRMIDir SRMI / 3DMigoto 根目录（含 d3d11.dll 与 d3dx.ini）。
+	SRMIDir string `json:"srmiDir"`
+	// EnableMods 是否在启动时一并注入 SRMI 的 d3d11.dll。
+	// 默认关闭：模型注入会让启动变慢，且 3DMigoto 出问题时的表现很吵。
+	EnableMods bool `json:"enableMods"`
 }
 
 const (
@@ -67,6 +72,7 @@ func Default() Config {
 		GamePort:   DefaultGamePort,
 		CAPath:     DiscoverCAPath(),
 		HookDLL:    DiscoverHookDLL(),
+		SRMIDir:    DiscoverSRMIDir(),
 	}
 }
 
@@ -213,6 +219,19 @@ func DiscoverHookDLL() string {
 	for _, root := range driveRoots() {
 		candidate := filepath.Join(root, rel)
 		if isFile(candidate) {
+			return candidate
+		}
+	}
+	return ""
+}
+
+// DiscoverSRMIDir 在固定磁盘上查找 SRMI / 3DMigoto 根目录。
+func DiscoverSRMIDir() string {
+	rel := filepath.Join("06_Game-Lab", "XXMI-Launcher", "SRMI")
+	for _, root := range driveRoots() {
+		candidate := filepath.Join(root, rel)
+		if isFile(filepath.Join(candidate, "d3d11.dll")) &&
+			isFile(filepath.Join(candidate, "d3dx.ini")) {
 			return candidate
 		}
 	}

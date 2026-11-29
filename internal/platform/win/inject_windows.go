@@ -125,9 +125,10 @@ func Launch(exePath string, dllPaths []string, extraEnv map[string]string) (*Pro
 			continue
 		}
 		if err := injectDLL(pi.Process, dllPath); err != nil {
+			// 带上 DLL 名：多 DLL 注入失败时，必须能直接看出是哪一步断的。
 			_ = windows.TerminateProcess(pi.Process, 1)
 			_ = windows.CloseHandle(pi.Process)
-			return nil, err
+			return nil, fmt.Errorf("注入 %s 失败: %w", filepath.Base(dllPath), err)
 		}
 	}
 

@@ -21,9 +21,10 @@ import (
 	"silver-wolf-launcher/internal/netenv"
 	"silver-wolf-launcher/internal/proc"
 	"silver-wolf-launcher/internal/session"
+	"silver-wolf-launcher/internal/srmi"
 )
 
-const version = "0.3.1"
+const version = "0.4.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -74,7 +75,8 @@ func usage() {
 
 start --mode private 会依次完成:
   版本闸门 → 起服务端 → 等 TCP/UDP → 起本地 MITM 代理
-  → 注入 CyreneHook → 启动 StarRail.exe → 等游戏退出 → 停代理
+  → 注入 CyreneHook（开启模型注入时再注入 SRMI 的 d3d11.dll）
+  → 启动 StarRail.exe → 等游戏退出 → 停代理
 
   需要管理员权限（客户端清单要求），未提权时会自动用 UAC 重新拉起自己。
   全程只用 127.0.0.1，不读写 Clash 配置，不改系统代理。
@@ -89,6 +91,8 @@ config 选项:
   --ca DIR            设置根证书目录
   --hook PATH         设置注入 DLL
   --proxy-port N      设置代理端口（0 = 随机）
+  --srmi DIR          设置 SRMI / 3DMigoto 根目录
+  --enable-mods on|off 是否注入模型
   --save              保存到配置文件
 `)
 }
@@ -133,6 +137,18 @@ func cmdStatus() error {
 	fmt.Printf("私服链路\n")
 	fmt.Printf("  根证书    %s\n", orDash(cfg.CAPath))
 	fmt.Printf("  注入 DLL  %s\n", orDash(cfg.HookDLL))
+	if cfg.SRMIDir == "" {
+		fmt.Printf("  SRMI      <未设置>\n")
+	} else if pkg, err := srmi.Locate(cfg.SRMIDir); err != nil {
+		fmt.Printf("  SRMI      %s\n", cfg.SRMIDir)
+		fmt.Printf("            不可用: %v\n", err)
+	} else {
+		mods, _ := pkg.Mods()
+		fixes, _ := pkg.ShaderFixes()
+		fmt.Printf("  SRMI      %s\n", pkg.Dir)
+		fmt.Printf("            mods %d / shaderfixes %d\n", len(mods), len(fixes))
+	}
+	fmt.Printf("  模型注入  %s\n", onOff(cfg.EnableMods))
 	switch {
 	case caErr != nil:
 		fmt.Printf("  就绪      否 —— %v\n", caErr)
@@ -210,6 +226,13 @@ func orDash(s string) string {
 		return "<未设置>"
 	}
 	return s
+}
+
+func onOff(v bool) string {
+	if v {
+		return "开"
+	}
+	return "关"
 }
 
 // ---------------------------------------------------------------- start
@@ -325,6 +348,8 @@ func cmdConfig(args []string) error {
 	caPath := fs.String("ca", "", "根证书目录（含 cyrene-ca.pem 与 cyrene-ca-key.pem）")
 	hookDLL := fs.String("hook", "", "注入用的网络重定向 DLL")
 	proxyPort := fs.Int("proxy-port", 0, "本地代理端口，0 表示随机")
+	srmiDir := fs.String("srmi", "", "SRMI / 3DMigoto 根目录（含 d3d11.dll 与 d3dx.ini）")
+	enableMods := fs.String("enable-mods", "", "是否注入模型：on / off")
 	save := fs.Bool("save", false, "保存到配置文件")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -376,6 +401,28 @@ func cmdConfig(args []string) error {
 		cfg.ProxyPort = *proxyPort
 		changed = true
 	}
+	if *srmiDir != "" {
+		if _, err := srmi.Locate(*srmiDir); err != nil {
+			return err
+		}
+		cfg.SRMIDir = filepath.Clean(*srmiDir)
+		changed = true
+	}
+	switch strings.ToLower(*enableMods) {
+	case "on", "true", "1":
+		if _, err := srmi.Locate(cfg.SRMIDir); err != nil {
+			return fmt.Errorf("开启模型注入前需先设置 SRMI 目录: %w", err)
+		}
+		cfg.EnableMods = true
+		changed = true
+	case "off", "false", "0":
+		cfg.EnableMods = false
+		changed = true
+	case "":
+		// 不改
+	default:
+		return fmt.Errorf("--enable-mods 只接受 on/off，收到 %q", *enableMods)
+	}
 
 	if *save {
 		if err := cfg.Save(); err != nil {
@@ -397,6 +444,15 @@ func cmdConfig(args []string) error {
 		fmt.Printf("UDP 端口  %d\n", cfg.GamePort)
 		fmt.Printf("根证书    %s\n", orDash(cfg.CAPath))
 		fmt.Printf("注入 DLL  %s\n", orDash(cfg.HookDLL))
+		if cfg.SRMIDir == "" {
+			fmt.Printf("SRMI      <未设置>\n")
+		} else if pkg, err := srmi.Locate(cfg.SRMIDir); err != nil {
+			fmt.Printf("SRMI      %s（不可用：%v）\n", cfg.SRMIDir, err)
+		} else {
+			mods, _ := pkg.Mods()
+			fmt.Printf("SRMI      %s（mods %d 个）\n", pkg.Dir, len(mods))
+		}
+		fmt.Printf("模型注入  %s\n", onOff(cfg.EnableMods))
 		fmt.Printf("代理端口  %s\n", func() string {
 			if cfg.ProxyPort == 0 {
 				return "随机"

@@ -5,7 +5,60 @@
 ## [Unreleased]
 
 ### 计划中
-- P3 SRMI 注入整合
+- P4 服务端管理收尾
+- P5 桌面 UI
+
+---
+
+## [0.4.0] - 2026-11-29
+
+**P3：SRMI / 3DMigoto 注入整合。** 顺带解决了挡在 P3 前面的那个前提问题。
+
+### 结论：`[Loader] loader` 不挡自行注入
+
+`SRMI\d3dx.ini` 写着 `loader = XXMI Launcher.exe`，一度怀疑 DLL 会因此拒绝被我们注入。实测**不挡**：
+
+```
+D3D11 DLL starting init - v 1.3.3.0 - Sun Nov 29 22:00:11 2026
+3DMigoto path: D:\06_Game-Lab\XXMI-Launcher\SRMI\d3d11.dll
+> Reloaded config in 0.358s
+```
+
+游戏启动后 2 秒完成初始化，配置与 `Core/SRMI/main.ini` 全部加载，**零告警**。
+原因与该段自己的注释一致：`[Loader]` 是给**外部 3DMigoto Loader 可执行文件**用的约定，直接注入走另一条路径。
+
+**因此不需要改 `d3dx.ini`，也不需要经过 XXMI Launcher。**
+
+### 新增
+- `internal/srmi` —— SRMI 定位、校验、只读枚举
+  - `FromXXMIConfig`：从 XXMI 配置的 `Importers.SRMI.Importer.importer_folder` 解析
+  - `Locate` / `Validate` / `Mods` / `ShaderFixes` / `IniLoader` / `LogSize`
+- 会话：模型注入接入（默认关闭），注入顺序 CyreneHook → d3d11.dll
+- **注入结果自检**：退出时比对 `d3d11_log.txt` 增量，增长才算真的接管了 D3D11
+- 注入失败信息带 DLL 名，能直接看出是哪一步断的
+- `config --srmi DIR` / `--enable-mods on|off`；`status` 展示 SRMI 与 mod 数
+
+### 实测（22:00:07–22:01:10）
+```
+22:00:08 注入 CyreneHook.dll
+22:00:08 注入 SRMI\d3d11.dll
+22:00:11 3DMigoto init（+2s）
+22:00:28 Combo login validated. uid=10002
+22:01:10 统计：redirect 76 / tunnel 5 / 3DMigoto 日志 +936 字节
+```
+
+### 未验证
+`SRMI\Mods` 是空目录，**「装 mod 能看见」本次无法证明**。注入链路的上游环节已全部验证，缺的只是渲染可见性那一步：装任一 mod 到 `Mods\<名字>\` 后重跑即可，不需要改代码。
+
+### 发现的冲突
+XXMI 的 `run_pre_launch` 指向 `hsr-prelaunch.cmd`，而该脚本内部起的是 **March7thHoney-4.6**，与本项目的 4.7.0 不一致。本项目拥有启动权（直接启动 StarRail.exe，不经 XXMI），正常路径下该脚本不会执行；从 XXMI 启动才会拿到 4.6。已在 `docs/P3-ACCEPTANCE.md` 记录，不在代码里强行接管 XXMI 配置。
+
+### 文档
+- 新增 `docs/P3-ACCEPTANCE.md`
+- `ARCHITECTURE.md` §5 重写：注入顺序已验证、`[Loader]` 结论、自检机制、失败上报
+
+### 验证
+`go build` / `go vet` / `go test ./...` 全部 exit 0（9 个包）；`gofmt -l` 为空；新增 8 个用例。
 
 ---
 

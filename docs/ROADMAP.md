@@ -13,8 +13,8 @@
 | **P0** | 资产与技术盘点 | 4–8 h | ✅ 完成，2026-11-29 复核 | docs 六件套 + `P0-REPORT.md` |
 | **P1** | 核心启动引擎（CLI） | 10–16 h | ✅ 完成 `3e2a373` | `silverwolf-cli`，起停/互斥/提权 |
 | **P2** | 网络重定向打通 | 10–18 h | ✅ **产品化完成**（`0.3.1`） | `start --mode private` 一条命令完成登录 |
-| **P3** | SRMI 注入整合 | 8–14 h | ← **下一个** | 注入 + mod 可见 |
-| **P4** | 服务端管理收尾 | 3–5 h | P1 已覆盖主体 | 多版本切换、日志流 |
+| **P3** | SRMI 注入整合 | 8–14 h | ✅ **完成**（`0.4.0`），`[Loader]` 已验证不挡 | 注入 + mod 可见 |
+| **P4** | 服务端管理收尾 | 3–5 h | ← **下一个** | 多版本切换、日志流 |
 | **P5** | 桌面 UI | 16–24 h | 待开始 | 四页面可用 |
 | **P6** | 更新与打包 | 10–16 h | 待开始 | v1.0 可分发 |
 
@@ -148,11 +148,29 @@ Clash 保持 TUN 未动，系统代理一次未碰，未装新证书。
 
 ---
 
-## P3 — SRMI 注入整合
+## P3 — SRMI 注入整合　✅ 完成（`0.4.0`）
 
-**目标**：把已验证的双 DLL 注入接进状态机，并从 XXMI 读取配置。
+**验收结果（2026-11-29 真机）：通过，一项例外。** 详见 `docs/P3-ACCEPTANCE.md`。
 
-**工作项**：
+最大未知「`[Loader] loader = XXMI Launcher.exe` 会不会挡住自行注入」已证实**不挡**：
+游戏启动后 2 秒 3DMigoto 完成初始化，配置 0.358 s 加载完成，零告警。
+不需要改 `d3dx.ini`，也不需要经过 XXMI Launcher。
+
+| 项 | 状态 |
+|---|---|
+| 多 DLL 注入器迁入 `internal/platform/win` | ✅（P2 已完成） |
+| SRMI 定位（XXMI 配置 / 目录直指） | ✅ `srmi.FromXXMIConfig` / `srmi.Locate` |
+| 注入顺序与失败阶段上报 | ✅ 错误信息带 DLL 名 |
+| Mods / ShaderFixes 只读枚举 | ✅ `status` 展示数量 |
+| 环境变量注入 | ✅（P2 已完成） |
+| 游戏内 mod 可见 | ⚠️ **未验证**——`Mods\` 是空目录，无 mod 可看 |
+
+**仍挂着的**
+
+1. 装任一 SRMI mod 到 `Mods\<名字>\` 后重跑，确认渲染可见（不需要改代码）
+2. XXMI 的 `run_pre_launch` 起的是 4.6，与本项目 4.7.0 不一致；本项目拥有启动权，正常路径不受影响
+
+**原始工作项（保留作记录）**
 
 1. 多 DLL 注入器（`dllPaths []string`）迁入 `internal/platform/win`
 2. SRMI 定位：读 `XXMI-Launcher\XXMI Launcher Config.json` 的 `Importers.SRMI.Importer.game_folder` / `importer_folder`
@@ -160,7 +178,7 @@ Clash 保持 TUN 未动，系统代理一次未碰，未装新证书。
 4. MOD 目录、`ShaderFixes`、`ShaderCache` 展示（只读）
 5. 环境变量注入（`CYRENE_PROXY` / `CYRENE_WEB_TARGET`）
 
-**验收**：`d3d11_log.txt` 出现新的 init 记录；游戏内 mod 可见；注入失败能指出是哪一步。
+**原验收标准（保留作记录）**：`d3d11_log.txt` 出现新的 init 记录；游戏内 mod 可见；注入失败能指出是哪一步。
 
 ---
 

@@ -293,19 +293,45 @@ Clash-HSR-20261011\         Script.before-cdn-exclusion.js  Script.before.js
 
 ---
 
-## 5. 注入设计（P3）
+## 5. 注入设计
 
 顺序：`CyreneHook.dll` → `SRMI\d3d11.dll`（网络先于图形，避免早期请求漏网）。
+**2026-11-29 真机验证该顺序可行**，两条链路在同一次运行内同时成立。
 
-环境变量：`CYRENE_PROXY`、`CYRENE_WEB_TARGET`（复用 CyreneHook 的约定）。
+环境变量：`CYRENE_PROXY`、`CYRENE_WEB_TARGET`、`HTTP(S)_PROXY`、`NO_PROXY`。
 
-失败阶段上报：
+### 5.1 `[Loader] loader` 不挡自行注入（已验证）
+
+`SRMI\d3dx.ini` 里有：
+
+```ini
+; Settings used by the external 3DMigoto Loader
+[Loader]
+loader = XXMI Launcher.exe
+```
+
+这曾是 P3 最大的未知：如果 DLL 依赖「由 XXMI Launcher 加载」这个身份，自行注入就会被拒。实测结论是**不挡**——直接注入后 3DMigoto 正常初始化、配置 0.358 s 加载完成、零告警。
+
+原因与注释一致：`[Loader]` 段服务于**外部 3DMigoto Loader 可执行文件**，决定 DLL 能否从游戏目录之外被那个 loader 加载。直接注入进游戏进程走的是另一条路径。
+
+推论：**不改 `d3dx.ini`，不经过 XXMI Launcher**。
+
+### 5.2 注入结果自检
+
+会话结束时比对 `d3d11_log.txt` 的大小增量：
+
+- 增长 → DLL 真的接管了 D3D11
+- 不增长 → `LoadLibraryW` 成功但未接管，日志里打印日志文件路径供排查
+
+这比「注入调用返回成功」可靠：`LoadLibraryW` 只能证明 DLL 被映射，证明不了它工作。
+
+### 5.3 失败阶段上报
 
 | 阶段 | 表现 |
 |---|---|
-| CreateProcess 失败 740 | 目标需要提权 → 提示并走 UAC |
-| 注入 DLL 1 失败 | 报 CyreneHook 路径/权限 |
-| 注入 DLL 2 失败 | 报 3DMigoto 路径（可能是 XXMI 更新后路径变化） |
+| CreateProcess 失败 740 | 目标需要提权 → 整体 UAC 重启（已在 preflight 阶段判断，不再事后回滚） |
+| 注入 DLL 1 失败 | 错误信息带 DLL 名与路径（`注入 CyreneHook.dll 失败: ...`） |
+| 注入 DLL 2 失败 | 同上，指出是 `d3d11.dll`，通常是 XXMI 更新后路径变化 |
 | ResumeThread 失败 | 报系统错误码 |
 
 ---
