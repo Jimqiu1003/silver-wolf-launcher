@@ -93,6 +93,16 @@ func StartPrivate(o PrivateOptions) error {
 			clientVer, declared)
 	}
 
+	// 端口必须与服务端自己的 Config.json 一致，否则下面「等服务端就绪」会一直
+	// 挂到超时，而现象只是「服务端没起来」，极难归因。
+	rt, err := srv.Runtime()
+	if err != nil {
+		return err
+	}
+	if err := rt.CheckPorts(cfg.HTTPPort, cfg.GamePort); err != nil {
+		return err
+	}
+
 	// 互斥：同一份客户端只能有一个实例，且只能由一种模式占用。
 	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
 		return fmt.Errorf("StarRail.exe 已在运行（PID %d），请先退出游戏", g[0].Pid)
@@ -137,7 +147,7 @@ func StartPrivate(o PrivateOptions) error {
 		r.printf("服务端已在运行（PID %d），直接复用", existing[0].Pid)
 		m.Record(fmt.Sprintf("复用服务端 PID %d", existing[0].Pid))
 	} else {
-		logPath := serverLogPath(cfg.ServerPath)
+		logPath := hsr.ServerLogPath(cfg.ServerPath)
 		cmd, err := srv.Start(hsr.StartOptions{LogPath: logPath})
 		if err != nil {
 			_ = m.To(lifecycle.StateFailed)
@@ -290,15 +300,6 @@ func BuildEnv(proxyAddr, target string) map[string]string {
 		"NO_PROXY":          "127.0.0.1,localhost,::1",
 		"no_proxy":          "127.0.0.1,localhost,::1",
 	}
-}
-
-// serverLogPath 把服务端 stdout 落到用户临时目录。
-//
-// 不能写进服务端自己的 Config/Logs：它会给该目录打包归档，两边抢同一个文件
-// 会导致服务端启动即退出（P1 踩过）。
-func serverLogPath(serverDir string) string {
-	base := filepath.Base(serverDir)
-	return filepath.Join(os.TempDir(), "silverwolf-"+base+".out.log")
 }
 
 // runner 负责输出与计数器。代理事件来自多个 goroutine，必须加锁。

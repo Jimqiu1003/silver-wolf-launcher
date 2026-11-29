@@ -14,8 +14,8 @@ Windows 上的《崩坏：星穹铁道》本地私服启动管理器。**一条�
 | P1 | 启动引擎（CLI、状态机、版本闸门、服务端起停） | ✅ 完成 |
 | **P2** | **网络重定向（一条命令跑通登录）** | ✅ **完成，真机验证** |
 | **P3** | **SRMI / 3DMigoto 模型注入** | ✅ **完成，注入已验证** |
-| P4 | 服务端管理收尾 | ← 下一个 |
-| P5 | 桌面 UI（Wails + Svelte） | 待开始 |
+| **P4** | **服务端管理（多版本切换、日志流、端口守卫）** | ✅ **完成** |
+| P5 | 桌面 UI（Wails + Svelte） | ← 下一个 |
 | P6 | 更新与打包 | 待开始 |
 
 实测（2026-11-29，Clash 开着 TUN，全程未改动它、也未改系统代理）：
@@ -42,8 +42,10 @@ cd silver-wolf-launcher
 
 go build -trimpath -o .\bin\silverwolf-cli.exe .\cmd\launcher
 
-.\bin\silverwolf-cli.exe status              # 看客户端/服务端/证书/DLL/网络环境
+.\bin\silverwolf-cli.exe status              # 客户端/服务端/证书/DLL/网络环境
+.\bin\silverwolf-cli.exe server list         # 列服务端版本（server use <版本> 切换）
 .\bin\silverwolf-cli.exe start --mode private
+.\bin\silverwolf-cli.exe logs -f             # 跟随服务端输出
 .\bin\silverwolf-cli.exe stop                # 收尾服务端
 ```
 

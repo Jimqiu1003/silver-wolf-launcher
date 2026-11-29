@@ -49,6 +49,14 @@ func FindServers(sandboxDir string) ([]Server, error) {
 	return out, nil
 }
 
+// ServerLogPath 返回 CLI 捕获服务端 stdout/stderr 的日志路径。
+//
+// 必须避开服务端的 Config/Logs：服务端启动时会把那个目录打包成 zip，
+// 父进程持有其中文件的句柄会导致它 IOException 退出（P1 踩过）。
+func ServerLogPath(serverDir string) string {
+	return filepath.Join(os.TempDir(), "silverwolf-"+filepath.Base(serverDir)+".out.log")
+}
+
 // Exe 返回服务端可执行文件路径。
 func (s Server) Exe() string { return filepath.Join(s.Dir, "March7thHoney.exe") }
 

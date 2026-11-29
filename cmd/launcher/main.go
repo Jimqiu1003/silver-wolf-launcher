@@ -24,7 +24,7 @@ import (
 	"silver-wolf-launcher/internal/srmi"
 )
 
-const version = "0.4.0"
+const version = "0.5.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -42,6 +42,10 @@ func main() {
 		err = cmdStop()
 	case "config":
 		err = cmdConfig(os.Args[2:])
+	case "server":
+		err = cmdServer(os.Args[2:])
+	case "logs":
+		err = cmdLogs(os.Args[2:])
 	case "version", "-v", "--version":
 		fmt.Printf("Silver Wolf Launcher CLI %s\n", version)
 	case "help", "-h", "--help":
@@ -70,6 +74,10 @@ func usage() {
   silverwolf-cli start --mode official  启动官方启动器
   silverwolf-cli start --mode private   起服务端 + 代理 + 注入，并启动游戏
   silverwolf-cli stop                   优雅停止服务端
+  silverwolf-cli server list            列出所有服务端版本
+  silverwolf-cli server use <版本>      切换服务端（4.6 / 4.7.0 / 目录名）
+  silverwolf-cli server info            查看当前服务端的运行配置
+  silverwolf-cli logs [-f] [-n 200]     查看服务端输出，-f 持续跟随
   silverwolf-cli config [选项]          查看或修改配置
   silverwolf-cli version                显示版本
 
@@ -121,15 +129,29 @@ func cmdStatus() error {
 	// 服务端
 	serverOK := config.ValidateServer(cfg.ServerPath) == nil
 	serverVer, declared := "", ""
+	var srvInfo hsr.Server
+	var rtInfo hsr.Runtime
+	var portErr error
 	if serverOK {
-		s := hsr.Server{Dir: cfg.ServerPath, Name: filepath.Base(cfg.ServerPath)}
-		serverVer = s.ProductVersion()
-		declared = s.DeclaredVersion()
+		srvInfo = hsr.Server{Dir: cfg.ServerPath, Name: filepath.Base(cfg.ServerPath)}
+		serverVer = srvInfo.ProductVersion()
+		declared = srvInfo.DeclaredVersion()
+		if rt, err := srvInfo.Runtime(); err == nil {
+			rtInfo = rt
+			portErr = rt.CheckPorts(cfg.HTTPPort, cfg.GamePort)
+		}
 	}
 	fmt.Printf("服务端      %s\n", orDash(cfg.ServerPath))
 	fmt.Printf("  版本      %s\n", orDash(serverVer))
 	fmt.Printf("  声明支持  %s\n", orDash(declared))
 	fmt.Printf("  兼容      %s\n", compatLine(clientVer, declared))
+	if rtInfo.HTTPPort != 0 {
+		fmt.Printf("  监听      %s  游戏端口 %d\n", rtInfo.Address(), rtInfo.GamePort)
+	}
+	if portErr != nil {
+		fmt.Printf("  端口      与服务端 Config.json 不一致\n")
+	}
+	fmt.Printf("  可选版本  %s\n", serverVersionsSummary(cfg))
 
 	// 私服链路组件：缺任何一项，start --mode private 都会在 preflight 拦下
 	caErr := config.ValidateCA(cfg.CAPath)
@@ -189,6 +211,11 @@ func cmdStatus() error {
 	}
 	if caErr != nil || hookErr != nil {
 		fmt.Println("提示: 私服链路组件未就绪，用 `silverwolf-cli config --ca ... --hook ... --save` 指定")
+	}
+	if portErr != nil {
+		fmt.Println()
+		fmt.Println("提示: 端口不一致，启动会挂到超时。")
+		fmt.Printf("      %v\n", portErr)
 	}
 	return nil
 }

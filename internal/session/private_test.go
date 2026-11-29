@@ -1,6 +1,7 @@
 package session
 
 import (
+	"silver-wolf-launcher/internal/hsr"
 	"strings"
 	"testing"
 )
@@ -36,7 +37,7 @@ func TestBuildEnv(t *testing.T) {
 // 服务端 stdout 绝不能写进它自己的 Config/Logs，否则它会因打包该目录而退出。
 func TestServerLogPathAvoidsServerConfigDir(t *testing.T) {
 	serverDir := `D:\06_Game-Lab\PrivateServers\HSR\Sandbox\March7thHoney-4.7.0`
-	got := serverLogPath(serverDir)
+	got := hsr.ServerLogPath(serverDir)
 
 	if strings.Contains(strings.ToLower(got), "config") {
 		t.Fatalf("日志路径不应落在服务端 Config 目录: %s", got)

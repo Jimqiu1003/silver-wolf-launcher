@@ -5,8 +5,55 @@
 ## [Unreleased]
 
 ### 计划中
-- P4 服务端管理收尾
-- P5 桌面 UI
+- P5 桌面 UI（Wails + Svelte）
+
+---
+
+## [0.5.0] - 2026-11-29
+
+**P4：服务端管理收尾。**
+
+### 新增
+- **端口一致性守卫**：启动前读服务端 `Config.json`，比对 `HttpServer.Port` / `GameServer.Port`，
+  不一致直接拒绝并给出带数字的修复命令。
+  价值在于：这类不一致原本的表现是「等就绪挂到 5 分钟超时，然后报服务端没起来」，
+  几乎无法归因。守卫在提权之前就拦下。
+- `silverwolf-cli server list|use|info`
+  - `list`：列出版本、声明支持的客户端版本、端口、数据库类型，标出当前
+  - `use <版本>`：切换并把端口对齐到目标服务端的 `Config.json`（不对齐就会撞上上面的守卫）
+  - `info`：运行配置只读展示，含 `PublicAddress` 是否 loopback
+- `silverwolf-cli logs [-f] [-n N]`：查看服务端输出，`-f` 跟随
+- `internal/hsr/runtime.go`：解析服务端 `Config.json`
+- `hsr.ServerLogPath`：日志路径唯一定义（从 `session` 迁来）
+- `status` 增加监听地址、可选版本、端口不一致提示
+
+### 变更
+- `internal/session` 不再自带 `serverLogPath`，改用 `hsr.ServerLogPath`
+
+### 实测
+```
+$ silverwolf-cli server use 4.6
+已切换到 March7thHoney-4.6
+客户端声明支持 4.6.0
+$ silverwolf-cli status
+  兼容      否（客户端 4.7 vs 服务端 4.6）
+
+$ silverwolf-cli config --http-port 21001 --save
+$ silverwolf-cli start --mode private
+错误: 端口不一致：配置里 dispatch/gateway 是 21001，服务端 Config.json 实际是 21000。
+```
+
+`logs -f` 实测追加两行后 1 秒内出现在输出中。
+
+### 明确没做
+编辑服务端 `Config.json`（服务端退出会回写）、SQLite 浏览、备份还原（`Ops\Scripts` 已有）、
+日志级别过滤（由服务端自身控制）。
+
+### 文档
+新增 `docs/P4-ACCEPTANCE.md`。
+
+### 验证
+`go build` / `go vet` / `go test ./...` 全部 exit 0（10 个包）；`gofmt -l` 为空；新增 5 个用例。
 
 ---
 
