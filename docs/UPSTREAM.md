@@ -1,7 +1,19 @@
 # Silver Wolf Launcher — 上游依赖与许可证（P0）
 
-核对时间：2026-11-28
+核对时间：2026-11-28（初版）／**2026-11-29（复核，全部许可证以 GitHub raw LICENSE 原文逐条重验）**
 数据来源：GitHub API `license.spdx_id` + 各仓库 LICENSE 原文 + 本机实测版本。
+
+### 复核记录（2026-11-29）
+
+| 组件 | 校验方式 | 结果 |
+|---|---|---|
+| CyreneLauncher | 本机 `LICENSE` + raw | MIT（首行 `MIT License`） |
+| XXMI-Launcher | raw `LICENSE` HTTP 200 | **GPL-3.0**（`GNU GENERAL PUBLIC LICENSE / Version 3`） |
+| SRMI-Package | raw `LICENSE` HTTP 200 | **GPL-3.0** |
+| March7thHoney | GitHub API + raw `LICENSE` | **AGPL-3.0**（`GNU AFFERO GENERAL PUBLIC LICENSE / Version 3`） |
+| 3DMigoto | 二进制字符串扫描 | 仅见 `3Dmigoto`，**未见 GPL 标记**；维持 NOASSERTION，分发前须逐条读原作者条款 |
+
+上一版结论全部成立，无需要推翻的条目。
 
 ---
 

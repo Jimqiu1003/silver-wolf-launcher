@@ -1,5 +1,27 @@
 # 银狼 · Silver Wolf Launcher
 
+## 当前状态
+
+| 阶段 | 状态 |
+|---|---|
+| P0 盘点 | 完成（2026-11-29 复核） |
+| P1 启动引擎 CLI | 完成，commit `3e2a373` |
+| P2 网络重定向 | 未开始，最高风险 |
+
+先读 [`docs/P0-REPORT.md`](docs/P0-REPORT.md)：环境、资产、许可证、复用划分、工时与风险都在里面。
+
+CLI 构建（Go 不在 PATH，需先设 `GOROOT`）：
+
+```powershell
+$env:GOROOT='D:\99_Temp\go\sdk\go'
+$env:PATH="$env:GOROOT\bin;$env:PATH"
+go build -trimpath -o .\bin\silverwolf-cli.exe .\cmd\launcher
+.\bin\silverwolf-cli.exe status
+```
+
+> 下面这一段描述的是 P0 之前的旧运维面板，P5 会整体替换。它依赖的 `Launcher/Start-Cyrene.cmd` 已随目录删除而失效。
+
+
 Windows 本地私服面板。桌面入口基于 [CyreneLauncher v1.2.6](https://github.com/Mar7thDev/CyreneLauncher/tree/v1.2.6) 的 Go + Wails 写法，保留原 MIT 许可。客户端流程继续由现有 Cyrene 提供。本项目只接入本地运维任务，不分发客户端、服务端包或游戏素材。
 
 界面沿用 Cyrene 的全屏背景、游戏切换和半透明面板。主题文件仅用于本机，放在忽略提交的 `art/` 目录（`bg-17.jpg`、`bg-columbina.jpg`、`appicon.png`）。未提供本机主题时会显示纯色底图。

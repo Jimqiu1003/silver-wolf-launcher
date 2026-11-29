@@ -10,6 +10,29 @@
 
 ---
 
+## [0.2.1] - 2026-11-29
+
+P0 复核。只改文档，未改一行业务代码。
+
+### 新增
+- `docs/P0-REPORT.md` — 九项交付的完整复核报告：环境、资产、许可证、复用划分、架构、目录、计划、工时、风险
+
+### 更正（上一版记为未验证或已变化的条目）
+- 构建可行性：`go build ./...` / `go test ./...` / `go vet ./...` 全部 exit 0
+- **Cyrene 引入方式定论**：`go.mod` 声明 `module cyrene-launcher` 与仓库路径不符，`go get` 必然失败 → **必须 vendored**。ADR-001 相应改写
+- **`hsr-launcher/proxy` 是 Cyrene 副本**：7 文件中 6 个 SHA-256 相同，仅 `proxy.go` 差 303 B（多了 `fmt.Printf`）
+- **日志缺口具体化**：上游代理缺 `status` / `duration_ms` / `bytes` / `pid` / `process`，不满足任务书六字段要求
+- **SRMI 约束**：`d3dx.ini` 为 `[Loader] loader = XXMI Launcher.exe`，与自行注入存在语义冲突
+- **`hsr-launcher` 不是 git 仓库**，源码无版本保护
+- 许可证全部以 GitHub raw LICENSE 原文重验：XXMI=GPL-3.0、SRMI=GPL-3.0、Cyrene=MIT、M7H=AGPL-3.0
+- `ProxyEnable` 由 11-28 记录的 `1` 变为实测 `0`（`ProxyServer` 仍为 7897）→ P2 需做残留检测
+
+### 未做
+- 未改动任何上游目录、未启动游戏与服务端、未修改系统代理与证书
+- 未开始 P2
+
+---
+
 ## [0.2.0] - 2026-11-28
 
 P1：核心启动引擎（CLI）。不启动游戏本体。

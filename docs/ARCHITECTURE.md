@@ -57,10 +57,11 @@
 
 ### ADR-001 复用 Cyrene 的 patch-proxy，不自研 MITM
 
-- 结论：把 `Mar7thDev/CyreneLauncher` 的 `pkg/patch-proxy` 与 `pkg/injector` 作为 **Go 库**引入（MIT 许可）。
+- 结论：复用 `Mar7thDev/CyreneLauncher v1.3.0` 的 `pkg/patch-proxy`（MIT），**以 vendored 源码方式**纳入 `internal/upstream/cyrene/`。
 - 理由：该实现已包含 MITM、动态签发叶证书、RSA 公钥替换、URL 重写、EC2B 抓取，属于"成熟能力，不重复开发"。
-- 代价：与本项目同语言，直接编译进二进制；需保留 MIT 版权声明。
-- 已实测：2026-11-27 用该库编译出可运行的 `hsr-launcher.exe`（6.91 MB），代理与双注入均工作。
+- **2026-11-29 补充（推翻"作为 Go 依赖引入"的写法）**：上游 `go.mod` 声明 `module cyrene-launcher`，与仓库路径 `Mar7thDev/CyreneLauncher` 不一致，`go get` 会因 module path 不匹配而失败；`replace` 到本机绝对路径不可提交。因此只能是 vendored 源码。MIT 允许，7 文件共 23.6 KB，其中 6 个与本机副本 SHA-256 完全相同，只有 `proxy.go` 需要自写（带结构化日志）。
+- 代价：上游更新需手工合并；须保留版权头并在 `THIRD_PARTY_NOTICES.md` 记录上游 commit。
+- 已实测：2026-11-27 用该库编译出可运行的 `hsr-launcher.exe`（7,246,336 B），代理与双注入均工作。
 
 ### ADR-002 注入器改为支持多 DLL
 
@@ -163,6 +164,47 @@ StarRail.exe ──► 本地 MITM :18xxx ──┬─► 白名单域名 → 12
 time, pid, process, connect_host, sni, redirect(match|tunnel),
 upstream(21000|7897), tls(ok|fail:reason), status, bytes, duration_ms
 ```
+
+**现状与缺口（2026-11-29 核实）**：`hsr-launcher/proxy/proxy.go` 只有 5 条 `fmt.Printf`：
+
+```
+[req   ] <method> <host> redirect=<bool>
+[mitm  ] ok <hostname>   /  handshake FAILED <hostname>: <err>
+[fwd   ] <method> https=<bool> <host> -> <target>
+```
+
+缺 **`status`、`duration_ms`、`bytes`、`pid`、`process`** 五个字段——响应侧的观测完全没有。因此 P2 必须自建日志层，这不是"优化上游"，而是上游没有这个能力。
+
+### 4.5 域名表（来自源码，禁止猜测）
+
+`pkg/patch-proxy/proxy.go` → `redirectDomains`，**后缀匹配，含子域**：
+
+```
+hoyoverse.com   mihoyo.com   yuanshen.com   starrails.com
+bhsr.com        bh3.com      honkaiimpact3.com   zenlesszonezero.com
+```
+
+`pkg/patch-proxy/options.go` → `DefaultWebHosts`，**精确 host**，用于 URL 体重写：
+
+```
+account.hoyoverse.com             user.hoyoverse.com
+sdk.hoyoverse.com                 webstatic.hoyoverse.com
+webstatic-sea.hoyoverse.com       hkrpg-sdk-os-static.hoyoverse.com
+sdk-os-static.hoyoverse.com
+```
+
+私服地址不来自域名表，而来自 `March7thHoney/Config.json`：`HttpServer 127.0.0.1:21000`、`GameServer 127.0.0.1:23301`。**本项目不需要硬编码任何 Dispatch 域名。**
+
+### 4.6 既有 Clash 路由尝试
+
+`...\HSR\Ops\Backups\` 存有两批 Clash 改造备份：
+
+```
+Clash-CDN-20261116-090829\  0-Clash-HSR-Script.js  1-Script.js  2-clash-verge.yaml  3-Clash-HSR-Script.test.cjs
+Clash-HSR-20261011\         Script.before-cdn-exclusion.js  Script.before.js
+```
+
+说明方案 B 曾被实际尝试。P2 开工第一件事是读这几个脚本，先搞清楚上次为什么没成，再决定是否重走。
 
 ---
 

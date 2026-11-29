@@ -153,3 +153,29 @@ git HEAD     59ea765 "Build Silver Wolf local launcher with Cyrene themes"（ori
 2. 真正的核心资产是 **2026-11-27 的自建启动器**（已解决提权、双 DLL 注入、MITM 代理起停），P1/P2 应在此基础上重构，而不是从零。
 3. 三大缺口明确：**双模式状态机、网络重定向打通、服务端版本管理**。
 4. 网络重定向是唯一"未验证能否做成"的部分，其余都是工程排期问题。
+
+---
+
+## 8. 2026-11-29 复核（P1 之后的重新定点）
+
+本节修正上面已被时间改变的事实。详版见 `docs/P0-REPORT.md`。
+
+| 项 | 11-28 记录 | 11-29 实测 |
+|---|---|---|
+| git HEAD | `59ea765` + 5 文件未提交 | `3e2a373`，工作树干净，P1 已提交 |
+| `internal/` 结构 | 计划 `core` / `platform` / `network` | 实际 `config` / `hsr` / `lifecycle` / `proc` |
+| 构建 | 未验证 | `go build` / `go test` / `go vet` 全部 exit 0 |
+| `ProxyEnable` | 1 | **0**（`ProxyServer` 仍为 7897）——需在 P2 做残留检测 |
+| 客户端 | 4.7.0 / 111.504 GiB | 一致（13,724 文件 / 111.50 GiB） |
+| 服务端 4.7 | `1.0.0+d729daba96` | 一致，已核实 |
+
+### 8.1 新增硬结论
+
+1. **Cyrene 无法 `go get` 引入。** 其 `go.mod` 声明 `module cyrene-launcher`，与仓库路径 `Mar7thDev/CyreneLauncher` 不一致，Go 会报 module path 不匹配。结论：**必须 vendored**（MIT 允许，7 文件 23.6 KB）。
+2. **`hsr-launcher/proxy` 是 Cyrene `patch-proxy` 的复制。** 7 个文件中 6 个 SHA-256 完全相同，只有 `proxy.go` 差 303 B（仅增加了 `fmt.Printf`）。历史选择正确，但当时未记录原因。
+3. **`hsr-launcher/injector` 与上游 DIFFERS**，是单 DLL → 多 DLL 的实质改造。ADR-002 成立，只取本地版。
+4. **`CyreneHook.dll` 哈希与 UPSTREAM.md 记录一致**（`C8D7491…37CF7F2`）。
+5. **日志能力缺口具体化**：上游代理只有 5 条 `fmt.Printf`，**无 HTTP 状态码、无耗时、无字节数**，不满足任务书的六字段要求。P2 必须自建日志层。
+6. **SRMI 约束浮现**：`d3dx.ini` 的 `[Loader] loader = XXMI Launcher.exe`，与"自行注入"存在语义冲突，P3 须先验证。
+7. **`hsr-launcher` 目录不是 git 仓库**，源码无版本保护，P2 前需纳管。
+8. **存在 Clash 路由改造的历史备份**（`Ops\Backups\Clash-CDN-20261116-*`、`Clash-HSR-20261011\`），P2 方案 B 应先读这些脚本再动手。
