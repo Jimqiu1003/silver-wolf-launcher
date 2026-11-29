@@ -1,52 +1,131 @@
 # 银狼 · Silver Wolf Launcher
 
-## 当前状态
+Windows 上的《崩坏：星穹铁道》本地私服启动管理器。**一条命令**完成：服务端、本地 MITM 代理、DLL 注入、游戏启动，退出时自动收尾。
 
-| 阶段 | 状态 |
-|---|---|
-| P0 盘点 | 完成（2026-11-29 复核） |
-| P1 启动引擎 CLI | 完成，commit `3e2a373` |
-| P2 网络重定向 | 未开始，最高风险 |
+官方服与私服共用同一份官方客户端，不复制客户端、不修改游戏文件、不分发游戏素材。
 
-先读 [`docs/P0-REPORT.md`](docs/P0-REPORT.md)：环境、资产、许可证、复用划分、工时与风险都在里面。
+---
 
-CLI 构建（Go 不在 PATH，需先设 `GOROOT`）：
+## 状态
+
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| P0 | 资产与技术盘点 | ✅ 完成 |
+| P1 | 启动引擎（CLI、状态机、版本闸门、服务端起停） | ✅ 完成 |
+| **P2** | **网络重定向（一条命令跑通登录）** | ✅ **完成，真机验证** |
+| P3 | SRMI / 3DMigoto 模型注入 | 待开始 |
+| P4 | 服务端管理收尾 | 待开始 |
+| P5 | 桌面 UI（Wails + Svelte） | 待开始 |
+| P6 | 更新与打包 | 待开始 |
+
+实测（2026-11-29，Clash 开着 TUN，全程未改动它、也未改系统代理）：
+
+```
+20:47:41 服务端已启动
+20:47:42 代理监听 127.0.0.1:53808 → http://127.0.0.1:21000
+20:47:43 游戏已启动（注入 CyreneHook.dll）
+20:48:06 [DispatchServer] query_dispatch
+20:48:08 [ComboLoginV2]    Combo login validated. uid=10002
+20:48:09 [GatewayServer]   query_gateway
+20:48:33 游戏已退出，代理已停止。统计：redirect 49 / tunnel 5
+```
+
+---
+
+## 快速开始
+
+需要 Windows + Go 1.26 或更高。
 
 ```powershell
-$env:GOROOT='D:\99_Temp\go\sdk\go'
-$env:PATH="$env:GOROOT\bin;$env:PATH"
+git clone https://github.com/Jimqiu1003/silver-wolf-launcher.git
+cd silver-wolf-launcher
+
 go build -trimpath -o .\bin\silverwolf-cli.exe .\cmd\launcher
-.\bin\silverwolf-cli.exe status
+
+.\bin\silverwolf-cli.exe status              # 看客户端/服务端/证书/DLL/网络环境
+.\bin\silverwolf-cli.exe start --mode private
+.\bin\silverwolf-cli.exe stop                # 收尾服务端
 ```
 
-> 下面这一段描述的是 P0 之前的旧运维面板，P5 会整体替换。它依赖的 `Launcher/Start-Cyrene.cmd` 已随目录删除而失效。
+`start --mode private` 会依次完成：
 
+```
+版本闸门 → 起服务端 → 等 TCP 21000 + UDP 23301
+        → 起本地 MITM 代理 → 注入 CyreneHook.dll
+        → 启动 StarRail.exe → 等游戏退出 → 停代理并打印统计
+```
 
-Windows 本地私服面板。桌面入口基于 [CyreneLauncher v1.2.6](https://github.com/Mar7thDev/CyreneLauncher/tree/v1.2.6) 的 Go + Wails 写法，保留原 MIT 许可。客户端流程继续由现有 Cyrene 提供。本项目只接入本地运维任务，不分发客户端、服务端包或游戏素材。
+需要管理员权限（客户端清单强制），未提权时会自动用 UAC 重新拉起自己。
 
-界面沿用 Cyrene 的全屏背景、游戏切换和半透明面板。主题文件仅用于本机，放在忽略提交的 `art/` 目录（`bg-17.jpg`、`bg-columbina.jpg`、`appicon.png`）。未提供本机主题时会显示纯色底图。
-
-- **崩铁**：打开已有公共 Cyrene，调用现有 Sandbox 启停脚本。21000 可达仅说明有本地 TCP 服务响应。
-- **AstaPS**：检查 MongoDB 健康和两个 Dispatch 的 HTTP 状态，调用既有启停和备份脚本，显示不含账号与原始错误内容的启动日志摘要。客户端接入仍待验证。
-- **配置隔离**：工作根目录保存到当前用户的 SilverWolfLauncher 配置。官方 Cyrene、客户端文件和数据库由原环境管理。
-
-## 运行
-
-打开 `bin/SilverWolf.exe`。面板默认检查与程序同盘的 `06_Game-Lab`，可在「本地路径设置」里改用其他本机绝对目录。工作根目录应包含：
-
-- `Launcher/Start-Cyrene.cmd` 与 `Launcher/Cyrene/cyrene-launcher.exe`，即已有公共启动入口。
-- `PrivateServers/HSR/Ops/Scripts`，原崩铁 Sandbox 运维脚本。
-- `PrivateServers/Genshin/AstaPS-Operations/scripts`，原 AstaPS 运维脚本。
-
-AstaPS 启停与备份需要 Docker 和 PowerShell 7。优先使用与项目同目录的 `tools/PowerShell/pwsh.exe`，也支持系统安装的 PowerShell 7。构建产物、本地工具和运行数据不提交。GitHub 更新与原有代理设置仍由公共 Cyrene 入口管理。
-
-## 构建与回退
-
-在 Windows 上使用 Go 1.26.1 或兼容工具链和 Edge WebView2。源码自带小型前端，无需另装 npm 依赖。
+路径会自动在盘符间探测，也可以显式指定：
 
 ```powershell
-go test ./...
-go build -tags production -trimpath -ldflags '-H=windowsgui' -o .\bin\SilverWolf.exe .
+.\bin\silverwolf-cli.exe config --game "D:\...\Star Rail Game" `
+                               --server "D:\...\March7thHoney-4.7.0" `
+                               --ca "D:\...\Tools\patch" `
+                               --hook "D:\...\Tools\dlls\CyreneHook.dll" --save
 ```
 
-如需回退，关闭银狼并直接使用原 Cyrene 和原运维快捷方式。银狼不需要成为任何服务的唯一启动入口。
+---
+
+## 三条设计约束
+
+实现过程中最贵的教训，都固定在代码里了：
+
+1. **整条私服链路只用 `127.0.0.1` 字面量地址。** 本机 Clash 曾同时开着 TUN + `mode: global` + `dns-hijack: any:53`，网络层抓包，改系统代理 / hosts / WinHTTP 全部无效。loopback 是唯一确定不受影响的通道，而且不随用户切换 Clash 模式失效。
+2. **不读写 Clash 的配置，不跟随系统代理。** 本项目自己的出网显式 `Proxy: nil`（`internal/netenv`），否则 Go 的 `ProxyFromEnvironment` 会读 `HTTP_PROXY`，而私服链路恰好会设它，形成自我代理环。
+3. **不写机器级证书信任。** 代理根 CA 只装 `CurrentUser` 根存储。上游 Cyrene 是先试机器级再退用户级，那会在全体用户范围信任一张私钥就在磁盘上的 CA。
+
+配套的可观测性：每条请求落一行 JSONL，覆盖 Host / SNI / 路由判定 / 上游目标 / TLS 状态 / HTTP 状态 / 字节数 / 耗时。
+
+```
+%AppData%\SilverWolfLauncher\logs\proxy-YYYYMMDD.jsonl    请求级
+%AppData%\SilverWolfLauncher\logs\session-*.log           会话级
+```
+
+---
+
+## 目录
+
+```
+cmd/launcher/              CLI 入口
+internal/
+  config/                  配置、盘符探测、路径校验
+  hsr/                     客户端版本、服务端发现、端口探测、优雅停止
+  lifecycle/               会话状态机
+  proc/                    进程查询
+  netenv/                  网络环境取证 + 无代理出网
+  session/                 私服会话编排（服务端→代理→注入→等待→收尾）
+  platform/win/            多 DLL 注入、UAC 自提权
+  upstream/cyrene/         vendored Cyrene patch-proxy（MIT，见 THIRD_PARTY_NOTICES.md）
+docs/                      设计与验收文档
+main.go, launcher_windows.go, ui/   P0 时期的旧 Wails 面板，P5 会替换
+```
+
+---
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [P0-REPORT](docs/P0-REPORT.md) | 环境、资产、许可证、复用划分、工时、风险 |
+| [ARCHITECTURE](docs/ARCHITECTURE.md) | 分层、ADR、状态机、网络设计 |
+| [TECHNICAL-INVENTORY](docs/TECHNICAL-INVENTORY.md) | 上游能力边界与可复用资产 |
+| [UPSTREAM](docs/UPSTREAM.md) | 上游版本锁定与许可证义务 |
+| [P2-PROBE](docs/P2-PROBE.md) | 可行性探针：被证伪的假设 |
+| [P2-VERIFICATION](docs/P2-VERIFICATION.md) | 真机验证：完整登录证据链 |
+| [P2-ACCEPTANCE](docs/P2-ACCEPTANCE.md) | P2 验收报告 |
+| [ROADMAP](docs/ROADMAP.md) | 阶段计划与工时 |
+| [CHANGELOG](CHANGELOG.md) | 变更记录 |
+
+---
+
+## 许可证
+
+本项目自身代码：[MIT](LICENSE)。
+
+vendored 的 Cyrene `pkg/patch-proxy` 同样为 MIT（`Copyright (c) 2025 Firefly Shelter`），修改点与义务见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+XXMI / SRMI / 3DMigoto（GPL-3.0）与 March7thHoney（AGPL-3.0）**不作为源码或二进制随本项目分发**，只在运行时按用户配置的外部路径调用。发布包不包含它们的任何文件。
+
+游戏客户端、游戏素材、服务端程序均不在本仓库内，也不由本项目分发。
