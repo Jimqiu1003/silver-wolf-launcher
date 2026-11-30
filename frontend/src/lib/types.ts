@@ -93,6 +93,8 @@ export interface ComponentRow {
   status: string
   message: string
   note: string
+  latestVersion: string
+  latestUrl: string
 }
 
 export interface UpdateStatus {
@@ -135,6 +137,7 @@ export interface ProxyRow {
   bytes?: number
   dur_ms?: number
 }
+
 
 
 

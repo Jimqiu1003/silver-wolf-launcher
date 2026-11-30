@@ -239,3 +239,9 @@ func TestRefreshAgainstRealGitHub(t *testing.T) {
 	t.Logf("上游最新=%q 本地=%q 可更新=%v 错误=%q url=%s",
 		st.Latest, st.Current, st.Available, st.Error, st.URL)
 }
+
+// newTestServer 起一个 httptest 服务器，供 latest_test 使用。
+func newTestServer(t *testing.T, handler http.HandlerFunc) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(handler)
+}

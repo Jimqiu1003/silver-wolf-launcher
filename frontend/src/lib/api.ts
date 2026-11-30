@@ -41,6 +41,7 @@ export const api = {
   proxyLog: (n = 200) => call<ProxyRow[] | null>('ProxyLog', n),
   openFolder: (which: string) => call<string>('OpenFolder', which),
   checkUpdate: () => call<import('./types').UpdateStatus>('CheckUpdate'),
+  checkComponents: () => call<import('./types').ComponentRow[]>('CheckComponents'),
 }
 
 export function errText(e: unknown): string {
@@ -48,4 +49,5 @@ export function errText(e: unknown): string {
   if (typeof e === 'string') return e
   return String(e)
 }
+
 

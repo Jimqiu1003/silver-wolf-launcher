@@ -150,16 +150,26 @@ SilverWolf.exe --apply-update <updates目录> <父进程PID>
 
 ## P6-C 外部组件更新检测（只读）
 
-| 组件 | 本地版本来源 | 上游比对 |
+| 组件 | 本地版本来源 | 上游 |
 |---|---|---|
-| March7thHoney | exe 的 `ProductVersion`（含 commit hash） | release 的 `target_commitish` |
-| SRMI | `d3d11.dll` 的文件版本 | XXMI 的 release tag |
+| March7thHoney | exe 的 `ProductVersion`（`1.0.0+<构建哈希>`） | release tag（如 `1.3.2`） |
+| SRMI | `d3d11.dll` 的版本（3DMigoto 自己的号） | XXMI 启动器的 release tag（如 `2.5.0`） |
 
 **只提示，不下载。** 理由：体积大（服务端 77MB）、许可证混杂（AGPL/MIT）、
 且这些属于用户自己的资产，程序代劳替换风险不成比例。
 
-比对方式已验证可行：本机 `1.0.0+d729daba…` 与 release 的 `target_commitish = d729daba…`
-完全对应（见 0.6.x 期间的排查）。
+### 实测修正：这两项做不了自动比对
+
+原计划假设「本地哈希 = release 的 `target_commitish`」。实测**不成立**：
+
+- M7H 的 release `target_commitish` 是 **`main`**，不是 commit hash
+- SRMI 本地读的是 3DMigoto DLL 版本（1.3.3.0），上游 XXMI tag 是启动器版本（2.5.0），**不同源**
+
+强行比对会让两者永远显示「有更新」——全是假阳性。因此最终实现是：
+**展示上游版本号、给出可点击的发布链接、明确说明「未自动判断」并解释原因**，
+状态标 `unknown` 而不是 `update`。宁可说「我不知道」，不说一句让人白忙的「有更新」。
+
+真要比对，可行路径只有一条：下载 release 资产比对哈希——但那已经不是"只读检查"了。
 
 ## P6-D 发布包
 
@@ -220,3 +230,4 @@ SilverWolfLauncher-<ver>-win-x64.zip
 - 回退能把上一版恢复并启动
 - 外部组件显示本地版本与上游最新版本，且**没有下载入口**
 - 发布包能解压即用，`checksums.txt` 与实际文件一致
+

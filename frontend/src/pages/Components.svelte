@@ -31,14 +31,31 @@
 
   const statusLabel: Record<string, string> = {
     ok: '正常',
+    update: '可更新',
+    unknown: '未比对',
     warning: '需注意',
     missing: '缺失',
   }
 
   function tone(status: string): string {
     if (status === 'ok') return 'ok'
-    if (status === 'warning') return 'warn'
+    if (status === 'update') return 'warn'
+    if (status === 'unknown' || status === 'warning') return 'warn'
     return 'bad'
+  }
+
+  let checkingComps = false
+
+  async function checkComponents() {
+    if (checkingComps) return
+    checkingComps = true
+    try {
+      await api.checkComponents()
+    } catch (e) {
+      checkMsg = errText(e)
+    } finally {
+      checkingComps = false
+    }
   }
 
   $: rows = state.components ?? []
@@ -51,9 +68,14 @@
       启动器由哪些东西组成、各自本地是什么版本。外部程序只做登记，不代为下载。
     </p>
   </div>
-  <button class="quiet" on:click={checkUpdate} disabled={checking}>
-    {checking ? '查询中…' : '检查更新'}
-  </button>
+  <div class="actions">
+    <button class="quiet" on:click={checkUpdate} disabled={checking}>
+      {checking ? '查询中…' : '检查本程序更新'}
+    </button>
+    <button class="quiet" on:click={checkComponents} disabled={checkingComps}>
+      {checkingComps ? '查询中…' : '检查外部组件'}
+    </button>
+  </div>
 </header>
 
 <div class="update-bar" data-tone={up?.error ? 'bad' : up?.available ? 'accent' : 'ok'}>
@@ -83,6 +105,7 @@
           <th>组件</th>
           <th>类型</th>
           <th>本地版本</th>
+          <th>上游最新</th>
           <th>状态</th>
           <th>来源</th>
         </tr>
@@ -96,6 +119,17 @@
             </td>
             <td class="mono dim">{kindLabel[r.kind] ?? r.kind}</td>
             <td class="mono ver">{r.localVersion || '—'}</td>
+            <td class="mono ver">
+              {#if r.latestVersion}
+                {#if r.latestUrl}
+                  <a href={r.latestUrl} target="_blank" rel="noreferrer">{r.latestVersion}</a>
+                {:else}
+                  {r.latestVersion}
+                {/if}
+              {:else}
+                <span class="dim">—</span>
+              {/if}
+            </td>
             <td>
               <span class="tag" data-tone={tone(r.status)}>{statusLabel[r.status] ?? r.status}</span>
               {#if r.message}<div class="note msg">{r.message}</div>{/if}
@@ -104,7 +138,7 @@
           </tr>
         {/each}
         {#if rows.length === 0}
-          <tr><td colspan="5" class="empty">没有读到组件登记表。</td></tr>
+          <tr><td colspan="6" class="empty">没有读到组件登记表。</td></tr>
         {/if}
       </tbody>
     </table>
@@ -116,6 +150,7 @@
 </p>
 
 <style>
+  .actions { display: flex; gap: 8px; flex: none; }
   .head {
     display: flex;
     align-items: flex-start;
@@ -148,6 +183,8 @@
   .empty { color: var(--dim); text-align: center; padding: 26px; }
 
   .foot { margin-top: 16px; font-size: 12px; color: var(--dim); }
+  .ver a { color: var(--accent); text-decoration: none; }
+  .ver a:hover { text-decoration: underline; }
 
   .update-bar {
     display: flex;
@@ -167,5 +204,6 @@
   .update-bar a:hover { text-decoration: underline; }
   .update-bar b { color: var(--text); font-weight: 600; }
 </style>
+
 
 

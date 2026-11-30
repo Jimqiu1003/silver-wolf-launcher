@@ -27,9 +27,13 @@ type ComponentRow struct {
 	Check        string `json:"check"`
 	LocalVersion string `json:"localVersion"`
 	LocalPath    string `json:"localPath"`
-	Status       string `json:"status"` // ok / missing / warning
+	Status       string `json:"status"` // ok / update / unknown / warning / missing
 	Message      string `json:"message"`
 	Note         string `json:"note"`
+
+	// 上游信息只在「检查组件更新」之后才有值；快照本身不发网络请求。
+	LatestVersion string `json:"latestVersion"`
+	LatestURL     string `json:"latestUrl"`
 }
 
 // resolveComponents 把登记表变成界面能直接渲染的行。
@@ -110,6 +114,10 @@ func (l *Launcher) resolveComponents(cfg config.Config) []ComponentRow {
 		}
 		rows = append(rows, row)
 	}
+
+	// 合并上一次「检查组件更新」的结果（只读缓存，不发请求）
+	repoByID, _ := componentRepos()
+	applyComponentLatest(rows, repoByID, l.updateChecker().ReadComponentCache())
 	return rows
 }
 
