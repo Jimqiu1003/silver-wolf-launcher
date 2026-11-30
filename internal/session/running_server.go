@@ -27,3 +27,19 @@ func RunningServer() (pid int, exe string, ok bool) {
 	}
 	return p.Pid, path, true
 }
+
+// Active 返回当前活跃会话：状态文件存在**且**其中记录的进程还活着。
+//
+// 界面与 CLI 必须用同一套判断。只信文件不行——会话进程被强杀会留下陈旧状态，
+// 那会把两边都锁死在「有会话」。陈旧状态在这里顺手清掉。
+func Active() (Status, bool) {
+	st, ok, err := ReadStatus()
+	if err != nil || !ok {
+		return Status{}, false
+	}
+	if st.PID <= 0 || !proc.Alive(st.PID) {
+		_ = ClearStatus()
+		return Status{}, false
+	}
+	return st, true
+}

@@ -449,15 +449,7 @@ func (l *Launcher) spawnSession(mode, okMsg string) (string, error) {
 // 判据是「状态文件存在，且其中记录的进程还活着」。只信文件不行——
 // 会话进程被强杀会留下陈旧状态，那会把界面永久锁死在「有会话」。
 func (l *Launcher) activeSession() (session.Status, bool) {
-	st, ok, err := session.ReadStatus()
-	if err != nil || !ok {
-		return session.Status{}, false
-	}
-	if st.PID <= 0 || !proc.Alive(st.PID) {
-		_ = session.ClearStatus()
-		return session.Status{}, false
-	}
-	return st, true
+	return session.Active()
 }
 
 func modeLabel(mode string) string {

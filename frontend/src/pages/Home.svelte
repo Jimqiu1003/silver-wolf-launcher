@@ -2,6 +2,12 @@
   import { onMount, onDestroy } from 'svelte'
   import { api, errText } from '../lib/api'
   import type { State } from '../lib/types'
+  import {
+    canStart as canStartSession,
+    modeLabel,
+    phaseLabel,
+    phaseTone,
+  } from '../lib/session'
 
   export let state: State
   export let onRefresh: () => Promise<void>
@@ -47,17 +53,11 @@
 
   // 会话状态来自会话进程写的共享文件，不是进程名猜测。
   $: sessionActive = state.running.session
-  $: canStart = blockers.length === 0 && !state.running.game && !sessionActive
+  $: canStart = canStartSession({ session: sessionActive, game: state.running.game, blockers })
 
-  const phaseLabel: Record<string, string> = {
-    starting: '正在启动',
-    running: '运行中',
-    cleaning: '正在收尾',
-    failed: '启动失败',
-    holding: '已占用',
-  }
-  $: phaseText = phaseLabel[state.running.sessionPhase] ?? state.running.sessionPhase
-  $: modeText = state.running.sessionMode === 'official' ? '官方服' : '私服'
+  $: phaseText = phaseLabel(state.running.sessionPhase)
+  $: modeText = modeLabel(state.running.sessionMode)
+  $: tone = phaseTone(state.running.sessionPhase)
 </script>
 
 <header class="head">
@@ -80,7 +80,7 @@
 
 {#if sessionActive}
   <div class="session-bar">
-    <span class="dot" data-tone={state.running.sessionPhase === 'failed' ? 'bad' : 'ok'} />
+    <span class="dot" data-tone={tone} />
     <span class="session-mode">{modeText}</span>
     <span class="session-phase">{phaseText}</span>
     {#if state.running.sessionMsg}<span class="session-msg">{state.running.sessionMsg}</span>{/if}
@@ -217,4 +217,5 @@
   .log-panel { display: flex; flex-direction: column; min-height: 0; }
   pre.log { max-height: calc(100vh - 520px); min-height: 180px; }
 </style>
+
 

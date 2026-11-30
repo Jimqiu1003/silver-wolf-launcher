@@ -5,4 +5,4 @@
 package version
 
 // Version 是当前发布版本，与 git tag 一致。
-const Version = "0.6.4"
+const Version = "0.7.0"

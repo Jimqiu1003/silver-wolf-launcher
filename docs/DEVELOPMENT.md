@@ -103,6 +103,43 @@ Windows 会把旧映像重命名为 `SilverWolf.exe~` 并锁住——先关掉�
 
 ## 3. 测试
 
+### 3.1 后端
+
+```powershell
+go test ./...
+```
+
+Windows 专属用例需要真实环境，其中两个用环境变量开启：
+
+| 变量 | 用途 |
+|---|---|
+| `SW_CA_DIR` | 用真实证书目录跑 `TestLoadRealCA` / `TestDiagnoseRealCA` |
+
+### 3.2 前端
+
+```powershell
+cd frontend
+npm test          # vitest，纯函数单测
+npm run check     # svelte-check 类型检查
+```
+
+前端测试只覆盖 `src/lib/session.ts` 这类纯函数（会话判定与展示映射）。
+组件渲染与 Wails 绑定调用不在覆盖范围内——那需要 jsdom 与 `/wails/runtime.js` 的 mock。
+
+### 3.3 CI
+
+`.github/workflows/ci.yml`，Windows runner，顺序是：
+
+```
+npm ci → check → test → build   （桌面端 embed 前端产物，必须先构建）
+  → gofmt → vet → test → build  → 产出两个二进制
+```
+
+gofmt 未通过会直接失败，不接受「格式问题下次再说」。
+
+---
+
+
 ```powershell
 go test ./...
 go vet ./...
@@ -192,6 +229,9 @@ main.go, launcher_windows.go, ui/  P0 遗留面板，P5 替换
 
 ## 7. Git
 
+分支策略：功能与修复走 `stabilization/*` 或 `feat/*` 分支，通过 PR 合入 `main`。
+CI 在 push 与 PR 上都会跑，gofmt 与测试任一失败即红。
+
 ```
 main          稳定分支，唯一长期分支
 tag v0.3.1    P2 完成（一条命令跑通登录）
@@ -228,3 +268,6 @@ remote        https://github.com/Jimqiu1003/silver-wolf-launcher.git（私有）
 
 **Q：XXMI 配置被改回去了？**
 XXMI Launcher 退出时会用内存配置覆盖磁盘。改之前先确认它没在运行。
+
+
+

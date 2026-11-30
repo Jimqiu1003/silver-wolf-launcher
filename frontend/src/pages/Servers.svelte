@@ -73,7 +73,7 @@
               {#if r.current}
                 <span class="tag" data-tone="ok">当前</span>
               {:else}
-                <button class="quiet small" disabled={busy} on:click={() => use(r.name)}>切换</button>
+                <button class="quiet small" disabled={busy || state.running.server || state.running.game || state.running.session} on:click={() => use(r.name)}>切换</button>
               {/if}
             </td>
           </tr>
@@ -162,4 +162,5 @@
   .ellipsis { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .warn { color: var(--warn); font-size: 12px; }
 </style>
+
 
