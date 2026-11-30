@@ -201,17 +201,77 @@
 
 组件版本登记表、GitHub Release 比对、下载校验、回退、发布包，全部未实现。这是唯一整块未落地的阶段。
 
-### 缺口 2：mod 渲染可见性未验证
+### 缺口 2：mod 渲染可见性 —— 部分验证
 
-`SRMI\Mods` 是空目录，注入链路的上游全部验证过，但「装一个 mod 能看见」这一步没有证据。装任一 mod 后重跑即可确认，不需要改代码。
+`SRMI\Mods` 原本是空目录。2026-11-30 用 GameBanana 的
+`More Pictures For WelcometoTheCosmicCity`（SHA256 `222F0E73…`，6 个 `.dds` + 1 个 `.ini`，
+无可执行文件）做了一次真实加载测试。
+
+**已验证（强证据）** —— 3DMigoto 日志（`log_level=info`）：
+
+```
+Searching  "...\SRMI\Mods\WelcometoTheCosmicCity\*"
+Processing "...\WelcometoTheCosmicCity.ini"
+global $\mods\...\swapvar=0.000000     ← mod 变量被实例化
+Hash=000000006d15aa95                   ← mod 声明的目标哈希被命中
+```
+
+即：`Mods` 被递归扫描、`include_recursive=Mods` 生效、mod 的 ini 被解析、
+变量被建立、目标纹理哈希被 3DMigoto 看到。
+
+**未验证** —— 画面上的可见变化。该 mod 默认 `$swapvar=0` 显示 `original.dds`（原版纹理），
+需在纹理绘制期间按 `h` 才会切换；而这次运行卡在了缺口 5 的黑屏上，画面无法用于对比。
+
+现场已还原：`d3dx.ini` 恢复 `log_level=warning`（备份删除）、`Mods` 清空、无残留进程。
+提取的 mod 副本保留在 `%TEMP%\sw-mod-probe\WelcometoTheCosmicCity`，需要时可直接复装。
 
 ### 缺口 3：浅色模式未做
 
 原计划即标注为「可选，不阻塞 v1.0」。
 
-### 缺口 4：CA 残留未清理
+### 缺口 4：CA 残留 —— 已处理（2026-11-30，方案 A「缩权」）
 
-根证书存储里有两张 `CN=Cyrene Launcher Proxy`（含 2026-10-10 的旧证书），同时存在于用户级与机器级。私钥在 `Tools\patch\cyrene-ca-key.pem`。机器级信任一张私钥可控的 CA 属可滥用状态。**改系统信任存储需要你单独授权，我没有动。**
+处理前：机器级 2 条 + 用户级 3 条（含 1 条重复），且私钥
+`Tools\patch\cyrene-ca-key.pem` 的 ACL 是 `Authenticated Users: Modify` +
+`BUILTIN\Users: ReadAndExecute` —— 本机任何用户都能读。
+
+处理后：
+
+| 项 | 前 | 后 |
+|---|---|---|
+| 机器级信任 | 2 条 | **0 条** |
+| 用户级信任 | 3 条（含重复 + 2026-10-10 旧证） | **1 条**（`53BFFA96…`，当前在用） |
+| 旧证 `29399877…` | 两处存在 | **0 残留** |
+| 私钥 ACL | `Authenticated Users` 可改、`BUILTIN\Users` 可读 | **仅 `Jim-DESTIN\Jim`** |
+
+- 备份：`%TEMP%\ca-backup-20261130-082159\`（5 个 `.cer`）
+- 恢复：双击备份里的 `.cer`，或 `certutil -addstore -user Root <pem>`
+- 验证：`TestLoadRealCA` 用真实证书目录跑了一次 `getCA`，证书与私钥均能加载 → MITM 未受影响
+- 残余风险：私钥仍在 `Tools\patch`（Cyrene 上游目录），只是不再被机器级信任、不再全员可读
+
+### 缺口 5：私服登录后画面全黑 —— **新发现，未解决**
+
+2026-11-30 08:36 验证 mod 时发现：登录成功（服务端 `PlayerGetToken accepted`、
+`key exchange successful`，3DMigoto 覆盖层显示 `UID:10002`），但游戏画面一直是黑的。
+
+证据链：
+
+```
+客户端 Player.log:
+  [Network] Deserialize CCNGMFEFNKG meet exception
+    Google.Protobuf.InvalidProtocolBufferException:
+    Protocol message contained a tag with an invalid wire type
+  RPG.Client.AdventurePhase:_OnLoadingFinish()   ← 该阶段抛 NullReferenceException
+
+服务端日志（同一时刻）:
+  [08:36:26][<OnHandle>d__0] FiveDim response: cmd=2254, payload=0805
+```
+
+- 定位：游戏数据通道（UDP/KCP → 127.0.0.1:23301），**不经过 HTTP 代理**，
+  因此与启动器、与 MITM、与 mod 都无关
+- 影响：这是私服模式能否真正可玩的前提。此前 P1–P4 的验收只到「登录成功」，
+  没有人确认过画面能渲染出来 —— 这一条此前是盲区
+- 待查：cmd 2254 的响应与服务端 handler 是否匹配；M7H 是否有更新的 4.7.0 修复版本
 
 ---
 

@@ -9,6 +9,56 @@
 
 ---
 
+## [0.6.2] - 2026-11-30
+
+安全清理 + 一次真实 mod 加载验证，并发现一个此前未被发现的私服可用性问题。
+
+### 安全：CA 信任残留清理（任务书偏差 5）
+
+| 项 | 前 | 后 |
+|---|---|---|
+| 机器级根证书 | 2 条 | **0 条** |
+| 用户级根证书 | 3 条（含重复 + 2026-10-10 旧证） | **1 条**（当前在用） |
+| 私钥 ACL | `Authenticated Users` 可改 + `BUILTIN\Users` 可读 | 仅当前用户 |
+
+备份在 `%TEMP%\ca-backup-20261130-082159\`。新增 `TestLoadRealCA`（默认跳过，
+`SW_CA_DIR` 启用）用真实证书目录验证 MITM 仍能加载证书与私钥。
+
+过程中踩到：提权进程里 `X509Store.Remove()` 会挂住（CryptoAPI 缺少消息泵），
+改用 `certutil -delstore` 才走通。
+
+### 验证：mod 加载链路
+
+用 GameBanana 的 `More Pictures For WelcometoTheCosmicCity` 做真实加载测试
+（SHA256 `222F0E73…`，只有 dds + ini，无可执行文件）。3DMigoto 日志确认：
+
+```
+Searching  "...\Mods\WelcometoTheCosmicCity\*"
+Processing "...\WelcometoTheCosmicCity.ini"
+global $\mods\...\swapvar=0.000000
+Hash=000000006d15aa95          ← mod 的目标哈希被命中
+```
+
+渲染可见性仍待验证——被下面这个问题挡住了。现场已完全还原。
+
+### 发现：私服登录后画面全黑（未解决）
+
+登录成功、`key exchange successful`、覆盖层显示 `UID:10002`，但画面一直是黑的：
+
+```
+[Network] Deserialize CCNGMFEFNKG meet exception
+  InvalidProtocolBufferException: tag with an invalid wire type
+RPG.Client.AdventurePhase:_OnLoadingFinish()   → NullReferenceException
+```
+
+同一时刻服务端发出 `FiveDim response: cmd=2254, payload=0805`。这是游戏数据通道
+（UDP/KCP → 127.0.0.1:23301）上的协议问题，**不经过 HTTP 代理**，与启动器、MITM、mod 均无关。
+
+此前 P1–P4 的验收只到「登录成功」，没有人确认过画面能渲染——这一条是盲区，已记入
+`docs/COMPLIANCE.md` 缺口 5。
+
+---
+
 ## [0.6.1] - 2026-11-30
 
 优化 + 任务书逐条对照。
