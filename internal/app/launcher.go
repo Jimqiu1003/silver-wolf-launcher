@@ -360,7 +360,13 @@ func (l *Launcher) Snapshot() (State, error) {
 	// 更新状态：只读缓存，不在这里发网络请求
 	st.Update = l.updateStatus()
 
-	// 会话状态：以会话进程写的共享状态为准
+	// 会话状态：以会话进程写的共享状态为准。
+	// 同时把「读不出来」如实标成 unknown —— 不能让它显示成「空闲」，
+	// 否则界面会告诉用户「没有会话」，而实际状态未知。
+	if _, state, probeErr := session.Probe(); probeErr != nil || state == session.StateUnknown {
+		st.Running.SessionPhase = "unknown"
+		st.Running.SessionMsg = "会话状态读取失败：" + probeErrText(probeErr)
+	}
 	if s, ok := l.activeSession(); ok {
 		st.Running.Session = true
 		st.Running.SessionMode = s.Mode
@@ -464,10 +470,16 @@ func (l *Launcher) spawnSession(mode, okMsg string) (string, error) {
 	if err := cmd.Start(); err != nil {
 		return "", fmt.Errorf("拉起%s会话失败: %w", mode, err)
 	}
-	_ = session.WriteStatus(session.Status{
-		Mode: mode, Phase: "starting", PID: cmd.Process.Pid,
-		Message: "等待会话进程接管",
-	})
+	// 只在「还没有状态文件」时写占位。
+	//
+	// 子进程可能在本行之前就已经写下更准确的 running 状态；无条件写占位
+	// 会把那份真实状态覆盖成 starting（R6-07 的占位/真实状态竞争）。
+	if _, ok, err := session.ReadStatus(); err != nil || !ok {
+		_ = session.WriteStatus(session.Status{
+			Mode: mode, Phase: "starting", PID: cmd.Process.Pid,
+			Message: "等待会话进程接管",
+		})
+	}
 	go func() { _, _ = cmd.Process.Wait() }()
 	return okMsg, nil
 }
@@ -745,4 +757,12 @@ func (l *Launcher) OpenFolder(which string) (string, error) {
 		return "", fmt.Errorf("打开目录失败: %w", err)
 	}
 	return "已打开 " + target, nil
+}
+
+// probeErrText 把可能为 nil 的错误转成可展示文本。
+func probeErrText(err error) string {
+	if err == nil {
+		return "状态未知"
+	}
+	return err.Error()
 }
