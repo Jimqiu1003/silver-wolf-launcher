@@ -19,7 +19,7 @@
 | 项 | 值 |
 |---|---|
 | 分支 | `stabilization/r6-release-hardening` |
-| 最终 SHA | 见 PR（8 个提交，见 §6） |
+| 最终 SHA | `f52125760f47beea7141970285c36a2bbc24979d`（9 个提交，见 §6） |
 | 版本 | **0.8.1** |
 | 净变更 | 47 个文件，+4028 / −306 |
 
@@ -178,9 +178,22 @@ fba70b75...  SilverWolfLauncher-0.8.1-win-x64.zip
 | 关闭条件 | 结论 |
 |---|---|
 | 所有 R6 项有代码/文档证据、回归测试、对应提交 | 11 项 PASS，2 项 PARTIAL，均已列出 |
-| CI 对最终 PR HEAD 全绿，真实 ZIP 与外置清单一致 | 待 CI 结果确认（见 PR） |
+| CI 对最终 PR HEAD 全绿，真实 ZIP 与外置清单一致 | **是**：PR #5，verify 连续两轮 pass |
 | 未修改真实游戏、系统代理、证书信任、安全设置 | 是 |
 | 提交 `docs/R6-ACCEPTANCE.md` | 本文件 |
 | PR 使用 `Closes` 仅当全部满足 | **使用 `Refs #4`**：R6-08 与 R6-11 仍为 PARTIAL |
 
 **结论：不满足全部关闭条件。** 因此 PR 用 `Refs #4`，Issue #4 保持 OPEN。
+
+
+## 14. CI 结果
+
+| 项 | 值 |
+|---|---|
+| PR | https://github.com/Jimqiu1003/silver-wolf-launcher/pull/5 |
+| 工作流 | `.github/workflows/ci.yml`（windows-latest） |
+| 结果 | `verify` 连续两轮 **pass**（2m16s / 2m10s） |
+| 覆盖 | 前端 ci/check/test/build → 构建 → 打包 → 契约自检 → `go test`（含真实产物集成测试） |
+
+CI 顺序刻意是「打包在 go test 之前」：那六项真实产物集成测试在没有 `dist/` 时会 skip，
+顺序反了就会变成「CI 绿但其实没测」。
