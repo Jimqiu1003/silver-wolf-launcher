@@ -181,7 +181,10 @@ type State struct {
 	ServerRun  ServerRun      `json:"serverRun"`
 	Components []ComponentRow `json:"components"`
 	Update     update.Status  `json:"update"`
-	Config     config.Config  `json:"config"`
+	// UpdateTrustConfigured 报告是否配置了发布签名公钥。
+	// 未配置时界面必须禁用「应用更新」（后端也只认这一条）。
+	UpdateTrustConfigured bool          `json:"updateTrustConfigured"`
+	Config                config.Config `json:"config"`
 }
 
 // ServerRun 描述**正在运行**的那个服务端进程的身份。
@@ -359,6 +362,7 @@ func (l *Launcher) Snapshot() (State, error) {
 	st.Components = l.resolveComponents(cfg)
 	// 更新状态：只读缓存，不在这里发网络请求
 	st.Update = l.updateStatus()
+	st.UpdateTrustConfigured = l.updateChecker().Trust.Configured()
 
 	// 会话状态：以会话进程写的共享状态为准。
 	// 同时把「读不出来」如实标成 unknown —— 不能让它显示成「空闲」，

@@ -105,6 +105,7 @@ export interface UpdateProgress {
 
 export interface UpdateStatus {
   checkedAt: string
+  channel: string
   current: string
   latest: string
   available: boolean
@@ -128,6 +129,7 @@ export interface State {
   serverRun: ServerRun
   components: ComponentRow[]
   update: UpdateStatus
+  updateTrustConfigured: boolean
   config: Settings
 }
 
@@ -143,6 +145,7 @@ export interface ProxyRow {
   bytes?: number
   dur_ms?: number
 }
+
 
 
 
