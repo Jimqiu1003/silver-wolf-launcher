@@ -101,6 +101,31 @@ Windows 会把旧映像重命名为 `SilverWolf.exe~` 并锁住——先关掉�
 
 ---
 
+## 2.4 发布包
+
+```powershell
+pwsh -File .\scripts\package.ps1            # 含构建
+pwsh -File .\scripts\package.ps1 -SkipBuild # 复用 bin/
+```
+
+产物 `dist\SilverWolfLauncher-<ver>-win-x64.zip`，内含：
+
+```
+SilverWolf.exe
+LICENSE
+THIRD_PARTY_NOTICES.md
+README.md
+checksums.txt        ← 每个文件的 sha256
+```
+
+三条约定：
+
+1. **不打第三方二进制**。XXMI / SRMI / 3DMigoto / March7thHoney 都是外部程序。
+2. **版本号只从 `internal/version` 读**，不在脚本里另写一份。
+3. **checksums.txt 是自更新的校验依据**，发布时必须一并上传；缺失会被拒绝下载替换。
+
+---
+
 ## 3. 测试
 
 ### 3.1 后端
@@ -268,6 +293,7 @@ remote        https://github.com/Jimqiu1003/silver-wolf-launcher.git（私有）
 
 **Q：XXMI 配置被改回去了？**
 XXMI Launcher 退出时会用内存配置覆盖磁盘。改之前先确认它没在运行。
+
 
 
 

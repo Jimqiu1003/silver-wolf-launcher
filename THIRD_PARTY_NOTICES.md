@@ -1,44 +1,61 @@
-# 第三方声明
+# 第三方组件声明
 
-本项目自身代码以 MIT 许可发布（见 `LICENSE`）。下列第三方代码或二进制被**引入或调用**，各自的许可与义务记录在此。
+Silver Wolf Launcher 自身以 MIT 许可发布（见 `LICENSE`）。
+本文件列出它使用、依赖或调用到的第三方组件，以及**哪些会随发布包一起分发**。
 
----
-
-## 1. CyreneLauncher `pkg/patch-proxy`（MIT）— 已 vendored 进源码
-
-- 来源：<https://github.com/Mar7thDev/CyreneLauncher>，锁定 **v1.3.0**
-- 许可：MIT，`Copyright (c) 2025 Firefly Shelter`
-- 位置：`internal/upstream/cyrene/patchproxy/`
-- 引入方式：**复制源码**。原因：上游 `go.mod` 声明 `module cyrene-launcher`，与仓库路径不一致，`go get` 会因 module path 不匹配而失败；`replace` 到本机路径会破坏可复现性。MIT 允许复制。
-
-| 文件 | 与本项目的关系 |
-|---|---|
-| `cert.go` | 已修改：根证书目录由写死的 `./patch` 改为可配置（`SetCADir`） |
-| `proxy.go` | 已修改：`fmt.Printf` 换成结构化事件（`event.go`），补齐状态码/字节数/耗时 |
-| `trust_windows.go` | 已修改：只写 `CurrentUser` 根存储，不再写机器级 |
-| `event.go` | **新增**，非上游代码 |
-| `ec2b.go` `options.go` `redirect.go` `rsa.go` | 与上游逐字节相同 |
-
-**义务**：保留上述版权声明；修改过的文件在文件头注明改动点。上游升级时按本表逐项合并。
+关键区别：**发布包里只有本程序自己的二进制**。XXMI / SRMI / 3DMigoto / March7thHoney
+都是外部程序，由用户自行安装、各自按原许可分发，本项目不分发也不代为下载。
 
 ---
 
-## 2. CyreneHook.dll（随 CyreneLauncher 分发）
+## 一、随发布包分发（编译进二进制）
 
-- 位置：外部路径 `...\HSR\Tools\dlls\CyreneHook.dll`，sha256 `C8D749150F0D15208611A8CD18519B14D61F89BE824B062678E9431B137CF7F2`
-- 本项目**不打包、不分发**该 DLL，只在运行时按用户配置的路径注入。
+这些以 Go 模块或前端依赖的形式被编译/打包进 `SilverWolf.exe`，属于分发行为。
 
-## 3. XXMI Launcher / SRMI / 3DMigoto（GPL-3.0）
+| 组件 | 版本 | 许可 |
+|---|---|---|
+| [Wails](https://github.com/wailsapp/wails) | v3.0.0-alpha.74 | MIT |
+| [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys) | v0.40.0 | BSD-3-Clause |
+| [Svelte](https://svelte.dev) | 4.2.19 | MIT |
+| [Vite](https://vitejs.dev) | 5.4.10 | MIT |
+| [TypeScript](https://www.typescriptlang.org) | 5.6.3 | Apache-2.0 |
 
-- XXMI Launcher：<https://github.com/SpectrumQT/XXMI-Launcher>，GPL-3.0
-- SRMI：<https://github.com/SpectrumQT/SRMI-Package>，GPL-3.0
-- 本项目**不链接、不复制其源码，发布包不含其二进制**。P3 若接入，只作为外部资产被注入，由用户自行安装。
+Wails 的间接依赖（`go.mod` 中标记为 indirect 的 40 余个模块，含 `go-git`、
+`go-webview2`、`golang.org/x/crypto` 等）随二进制一同分发，其许可以各自仓库为准。
+完整清单见 `go.mod`；构建时可用 `go list -m all` 复核。
 
-## 4. March7thHoney（AGPL-3.0）
+## 二、被调用但不分发
 
-- <https://github.com/Mar7thDev/March7thHoney>
-- 本项目只把它当外部进程启停、读配置与日志，**不链接、不修改、不分发**。
+本程序会启动或与之交互，但**不包含、不重新分发**它们的任何文件。
 
-## 5. Wails v3（MIT）与 Go 标准库依赖
+| 组件 | 许可 | 说明 |
+|---|---|---|
+| [XXMI Launcher](https://github.com/SpectrumQT/XXMI-Launcher) | 见其仓库 | 模型 MOD 注入宿主，用户自行安装 |
+| SRMI（XXMI 的 HSR 变体，含 3DMigoto） | 见其仓库 | 同上 |
+| [March7thHoney](https://github.com/Mar7thDev/March7thHoney) | 见其仓库 | 私服服务端，用户自行安装 |
+| Honkai: Star Rail 客户端 | 米哈游所有 | 本程序不修改、不包含任何客户端文件 |
 
-见 `go.mod` / `go.sum`。
+## 三、代码派生
+
+| 来源 | 许可 | 范围 |
+|---|---|---|
+| [CyreneLauncher](https://github.com/Firefly-Shelter/CyreneLauncher) | MIT | `internal/upstream/cyrene/patchproxy`（HTTPS MITM 代理）派生自其 `pkg/patch-proxy`；本项目的改动在文件内以 `SILVER-WOLF` 注释标出 |
+| [hsr-launcher](https://github.com/Firefly-Shelter) 系列 | MIT | `internal/platform/win/inject_windows.go` 的挂起启动 + DLL 注入骨架，改造为多 DLL 注入 |
+
+派生部分的原始版权声明保留在 `LICENSE` 中。
+
+## 四、证书
+
+本程序在本地生成一张自签根证书用于 HTTPS 中间人转发，仅用于把游戏流量重定向到
+本地回环地址上的私服。该证书：
+
+- 由本程序生成，不来自任何第三方
+- 只安装到**当前用户**的根证书存储（不写机器级存储）
+- 可在「组件」页看到指纹、有效期与信任状态
+
+---
+
+## 更新这份声明
+
+新增 Go 模块或前端依赖时，如果它会被编译进二进制，需要在第一节补一行。
+只用于开发（构建脚本、测试框架）的依赖不需要列入——它们不进发布包。

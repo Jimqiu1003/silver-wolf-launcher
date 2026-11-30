@@ -70,3 +70,17 @@ jobs:
           go build -trimpath -o .\bin\silverwolf-cli.exe .\cmd\launcher
           go build -tags production -trimpath -ldflags '-H=windowsgui' -o .\bin\SilverWolf.exe .
           Get-ChildItem .\bin | Select-Object Name, Length
+
+      # 打包脚本本身也要验证：校验和算错的话，自更新会拒绝每一个下载
+      - name: 发布包
+        shell: pwsh
+        run: .\scripts\package.ps1 -SkipBuild
+
+      - name: 上传发布包
+        uses: actions/upload-artifact@v4
+        with:
+          name: SilverWolfLauncher-win-x64
+          path: |
+            dist/*.zip
+          if-no-files-found: error
+

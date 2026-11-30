@@ -57,6 +57,16 @@ go build -tags production -trimpath -ldflags '-H=windowsgui' -o .\bin\SilverWolf
 
 不构建前端时 `go build` 仍能通过，界面会显示「前端尚未构建」的提示页——CLI 不受影响。
 
+### 一键构建与打包
+
+```powershell
+pwsh -File .\build.ps1            # 前端 + CLI + 桌面端
+pwsh -File .\scripts\package.ps1  # 额外产出 dist\SilverWolfLauncher-<ver>-win-x64.zip
+```
+
+发布包含桌面端、LICENSE、`THIRD_PARTY_NOTICES.md`、README 与 `checksums.txt`。
+**不含** XXMI / SRMI / 3DMigoto / 服务端——那些是外部程序，由各自主渠道分发。
+
 `start --mode private` 会依次完成：
 
 ```
@@ -140,4 +150,6 @@ vendored 的 Cyrene `pkg/patch-proxy` 同样为 MIT（`Copyright (c) 2025 Firefl
 XXMI / SRMI / 3DMigoto（GPL-3.0）与 March7thHoney（AGPL-3.0）**不作为源码或二进制随本项目分发**，只在运行时按用户配置的外部路径调用。发布包不包含它们的任何文件。
 
 游戏客户端、游戏素材、服务端程序均不在本仓库内，也不由本项目分发。
+
+
 

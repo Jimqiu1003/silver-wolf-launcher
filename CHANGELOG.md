@@ -2,6 +2,42 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的结构，版本号按阶段推进。
 
+## [0.8.0] - 2026-11-30
+
+更新器与发布系统。分六步，逐步提交。
+
+### 1 组件登记表
+`internal/components` 声明启动器由哪些东西组成、各自怎么检查（release / self / none）。
+嵌入二进制，打包后不会出现「程序更新了但登记表还是旧的」。
+新「组件」页显示每项的本地真实版本：启动器、根证书（指纹+到期+信任）、
+CyreneHook、SRMI、服务端（在跑时显示 PID）。**外部程序只登记，不代为下载。**
+
+### 2 自更新检测
+查 GitHub Releases，与 `internal/version` 比对，结论缓存 6 小时。
+界面轮询的快照只读缓存，不在轮询路径上发网络请求。
+没有 Release 时退到 tags 取版本号；两处都 404 则明确报「仓库无法匿名访问」——
+不静默当成「没有新版」，否则用户会以为一个从未成功的检查在正常工作。
+
+### 5 外部组件检测（只读）
+展示 M7H 与 XXMI 的上游最新版本，并给出发布链接。**不做版本比对判断。**
+
+原计划假设本地版本与上游可比对，实测不成立：M7H 的 `target_commitish` 是 `main`
+而非哈希；SRMI 本地是 3DMigoto DLL 版本、上游 tag 是 XXMI 启动器版本，两者不同源。
+强行比对会让两者永远显示「有更新」。所以状态标 `unknown` 并说明原因——
+宁可说「没自动判断」，不给假阳性。
+
+### 6 发布包
+`scripts/package.ps1` 产出 `dist\SilverWolfLauncher-<ver>-win-x64.zip`：
+桌面端 + LICENSE + THIRD_PARTY_NOTICES + README + `checksums.txt`。
+CHECKSUM 自检通过。CI 也跑打包并上传 artifact。
+新增 `THIRD_PARTY_NOTICES.md`，区分「编译进二进制」与「被调用但不分发」。
+
+### 3、4 未完成（等发布渠道确定）
+下载 → 校验 → 替换、以及回退。**阻塞点**：仓库是 PRIVATE，
+匿名 API 无法访问 release 资产，自更新链路缺一个可达的发布源。
+三条路：仓库转公开 / 另开公开的更新通道仓 / 不做自更新。
+
+---
 ## [0.7.1] - 2026-11-30
 
 补完 R2.3：端口归属 PID。这是 R1–R5 里唯一挂着的未完成项。
@@ -637,6 +673,8 @@ P0：资产与技术盘点。**只产出文档，不改任何现有源码。**
 
 ### 2026-11-19 — `59ea765` Build Silver Wolf local launcher with Cyrene themes
 基于 CyreneLauncher v1.2.6 的 Go + Wails 写法建立桌面壳：崩铁/原神两张状态卡、路径设置、AstaPS 日志摘要、主题背景切换。
+
+
 
 
 
