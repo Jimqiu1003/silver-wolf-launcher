@@ -22,7 +22,8 @@ type Asset struct {
 //   - 校验和清单必须存在，名字固定为 checksums.txt
 //
 // 缺任何一样都返回错误。**不提供「没有校验和也继续」的路径**——
-// 没有代码签名时，校验和是唯一能确认「下载到的就是我们发布的」的手段。
+// 校验和只提供完整性（与某个摘要一致），不提供真实性。摘要是随产物一起下载的，
+// 两者可以同时被替换。真实性依赖签名清单，见 signature.go。
 func PlanFrom(rel Release, version string) (Plan, error) {
 	var zipAsset, sumsAsset, manifestAsset, sigAsset *Asset
 	for i := range rel.Assets {

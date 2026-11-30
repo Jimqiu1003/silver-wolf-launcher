@@ -332,3 +332,28 @@ Deserialize CCNGMFEFNKG ... invalid wire type
 | P6 更新与打包 | 未开始 |
 
 
+
+---
+
+## 14. R6 — Release & Runtime Hardening（0.8.1）
+
+针对 Issue #4 的 13 项整改。整改矩阵见 `docs/R6-IMPLEMENTATION-PLAN.md`，
+验收报告见 `docs/R6-ACCEPTANCE.md`。
+
+### 安全判断的修正
+
+| 位置 | 改前 | 改后 |
+|---|---|---|
+| 更新产物校验 | 文档称 SHA-256 可证明发布者身份 | 区分完整性 / 真实性 / 授权；真实性由签名清单负责 |
+| 应用更新 | 无条件可应用 | 未配置生产签名公钥时整体禁用 |
+| 私钥 DACL | NULL DACL 判为「默认拒绝、安全」 | NULL DACL = 所有人完全控制，判为 broad |
+| ACL 判定 | 两态（private / 非 private） | 三态（private / broad / unknown），unknown 不算安全 |
+| 会话状态读取 | 读失败 = 空闲 | 三态（idle / active / unknown），unknown 阻止危险操作 |
+| 服务端身份 | 多个同名进程取第一个 | 拒绝选择并报错 |
+| 监听地址 | 接受 localhost / ::1 | 只接受 IPv4 回环（程序真能连的地址） |
+
+### 仍然受限制的部分
+
+- **生产签名密钥未生成**：应用更新处于禁用状态。启用需要所有者授权，见 #3。
+- **真实私有渠道下载未验证**：仓库私有，集成测试用本地 HTTP + 实际打包产物。
+- 以上两条不因本 Issue 关闭而消失，继续由 #3 跟踪。

@@ -188,6 +188,42 @@ gofmt -l cmd internal      # 输出为空即合规
 
 ---
 
+
+### 3.5 更新失败的人工恢复
+
+替换与回退都在程序内做了事务保护，但文件系统层面的意外仍可能留下需要人工处理的状态。
+按下面的顺序处理，**不要**先删文件：
+
+1. 看日志
+   - 替换：`%LocalAppData%\SilverWolfLauncher\apply.log`
+   - 回退：`%LocalAppData%\SilverWolfLauncher\rollback.log`
+2. 看事务记录：程序目录下的 `selfupdate.txn.json`，`state` 与 `detail` 会写明停在哪一步
+3. 常见情形
+
+| 现象 | 文件状态 | 处理 |
+|---|---|---|
+| 新版本起不来 | `SilverWolf.exe` 是新版，`SilverWolf.exe.old` 是旧版 | 删掉 `SilverWolf.exe`，把 `.old` 改名回 `SilverWolf.exe` |
+| 替换到一半中断 | 只有 `.old`，`SilverWolf.exe` 不在 | 把 `.old` 改名回 `SilverWolf.exe` |
+| 回退后仍异常 | `SilverWolf.exe` 与 `.bad` 同时存在 | `.bad` 是刚被换下的版本，可改名回去再试 |
+| 记录状态不明 | 记录里 `state=failed` 且 `detail` 提到哈希不符 | 备份仍在，按上表恢复；不要直接删 `.old` |
+
+4. 恢复后删掉 `selfupdate.txn.json`，下次启动就不会再按旧记录判断。
+
+### 3.6 发布签名流程（当前未启用）
+
+真实性依赖 Ed25519 签名清单。**仓库里没有生产私钥，也不应该放**。
+
+```powershell
+# 1. 生成签名密钥（所有者本人执行，私钥离机保管）
+go run ./cmd/sign-release -key <私钥文件> -asset dist/SilverWolfLauncher-<ver>-win-x64.zip -out dist
+# 2. 工具会打印公钥，把它填进 internal/update/signature.go 的 productionPublicKeyHex
+# 3. 重新构建——公钥在编译期固定，不随下载内容变化
+```
+
+公钥为空时 `update.DefaultTrust().Configured()` 为 false，应用更新被拒绝，
+这是刻意的 fail-closed。测试用的密钥只在测试进程内生成，不得写进仓库。
+---
+
 ## 4. 目录与包约定
 
 ```
@@ -293,6 +329,7 @@ remote        https://github.com/Jimqiu1003/silver-wolf-launcher.git（私有）
 
 **Q：XXMI 配置被改回去了？**
 XXMI Launcher 退出时会用内存配置覆盖磁盘。改之前先确认它没在运行。
+
 
 
 

@@ -72,6 +72,18 @@ $inner = foreach ($f in (Get-ChildItem $stage -File | Sort-Object Name)) {
 $inner | Set-Content (Join-Path $stage 'MANIFEST.txt') -Encoding utf8
 
 New-Item -ItemType Directory -Force -Path (Join-Path $root $OutDir) | Out-Null
+
+# 清掉输出目录里**其他版本**的产物。
+# 留着它们会让「发布里到底该上传哪个」变得含糊，也会让校验和契约的核对
+# 遇到多个候选。当前版本的旧副本由下面单独覆盖。
+$outPath = Join-Path $root $OutDir
+Get-ChildItem $outPath -Filter 'SilverWolfLauncher-*-win-x64.zip' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -ne $zipName } |
+    ForEach-Object {
+        Write-Host "清理旧版本产物 $($_.Name)"
+        Remove-Item $_.FullName -Force
+    }
+
 $zip = Join-Path $root (Join-Path $OutDir $zipName)
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
@@ -105,3 +117,4 @@ Write-Host "包内文件（MANIFEST.txt，仅供人工核对）："
 foreach ($l in $inner) { Write-Host "  $l" }
 Write-Host ""
 Write-Host "发布时需同时上传 ZIP 与 dist/checksums.txt；缺一即视为产物不完整。"
+

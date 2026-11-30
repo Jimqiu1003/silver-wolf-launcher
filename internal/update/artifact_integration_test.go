@@ -230,15 +230,30 @@ func TestRealArtifactPrefersCurrentVersion(t *testing.T) {
 	_, rel, done := serveArtifacts(t, a, nil)
 	defer done()
 
+	// 版本号从真实产物名解析，避免把某一版的数字写死在测试里
+	version := versionFromAssetName(a.zipName)
+	if version == "" {
+		t.Fatalf("无法从 %q 解析版本", a.zipName)
+	}
+
 	rel.Assets = append([]Asset{
-		{Name: "SilverWolfLauncher-0.7.1-win-x64.zip", URL: "http://example.invalid/old.zip"},
+		{Name: "SilverWolfLauncher-0.0.1-win-x64.zip", URL: "http://example.invalid/old.zip"},
 	}, rel.Assets...)
 
-	plan, err := PlanFrom(*rel, "0.8.0")
+	plan, err := PlanFrom(*rel, version)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if plan.AssetName != a.zipName {
-		t.Fatalf("混入旧版本后挑错包: %q", plan.AssetName)
+		t.Fatalf("混入旧版本后挑错包: %q，期望 %q", plan.AssetName, a.zipName)
 	}
+}
+
+// versionFromAssetName 从 SilverWolfLauncher-<ver>-win-x64.zip 里取版本。
+func versionFromAssetName(name string) string {
+	parts := strings.Split(strings.TrimSuffix(name, ".zip"), "-")
+	if len(parts) < 2 {
+		return ""
+	}
+	return parts[1]
 }
