@@ -249,29 +249,46 @@ Hash=000000006d15aa95                   ← mod 声明的目标哈希被命中
 - 验证：`TestLoadRealCA` 用真实证书目录跑了一次 `getCA`，证书与私钥均能加载 → MITM 未受影响
 - 残余风险：私钥仍在 `Tools\patch`（Cyrene 上游目录），只是不再被机器级信任、不再全员可读
 
-### 缺口 5：私服登录后画面全黑 —— **新发现，未解决**
+### 缺口 5：~~私服登录后画面全黑~~ —— **结论错误，已撤销**
 
-2026-11-30 08:36 验证 mod 时发现：登录成功（服务端 `PlayerGetToken accepted`、
-`key exchange successful`，3DMigoto 覆盖层显示 `UID:10002`），但游戏画面一直是黑的。
+**2026-11-30 更正。** 我曾据此判断「私服登录后画面全黑」，并写进 0.6.2 的提交说明。
+该结论不成立，原因在我的测量方法。
 
-证据链：
+**当时的误判依据**：用窗口截图（`PrintWindow`）抓 D3D 窗口，得到全黑画面，
+画面上只有 3DMigoto 自己绘制的覆盖层文字（`> Reloaded config in 0.457s`、版本号）。
+
+**推翻它的是两组证据**：
+
+1. 同一次运行的屏幕区域采样（`CopyFromScreen`，每 10 秒一次，共 4 分钟）：
+
+   ```
+   t+ 20s  平均亮度= 46.9      t+ 60s  平均亮度= 23.1
+   t+ 30s  平均亮度=130.6      t+ 90s  平均亮度= 67.0
+   t+ 50s  平均亮度=132.9      t+240s  平均亮度= 30.2
+   ```
+
+   亮度持续变化 → 画面一直在渲染，不是黑屏。
+
+2. 游戏内截图：场景、HUD、四人队伍、水印 `Trailblazer | Jim HSR 4.7 Sandbox`、
+   `CNPRODWin4.7.0 | UID 10002` 全部正常。
+
+**根因**：`PrintWindow` 抓 D3D 窗口、且窗口不在前台时会返回全黑；3DMigoto 的覆盖层
+是独立绘制路径，所以出现「只有覆盖层、其余全黑」的假象。
+
+**教训**：判定「画面是否渲染」不能依赖单一窗口截图。可用屏幕区域采样算亮度，
+或先把窗口切前台再截。同一结论至少用两种独立方法交叉验证。
+
+**保留一条真实但非阻塞的观察**：客户端日志里两个模块的解包异常确实存在——
 
 ```
-客户端 Player.log:
-  [Network] Deserialize CCNGMFEFNKG meet exception
-    Google.Protobuf.InvalidProtocolBufferException:
-    Protocol message contained a tag with an invalid wire type
-  RPG.Client.AdventurePhase:_OnLoadingFinish()   ← 该阶段抛 NullReferenceException
-
-服务端日志（同一时刻）:
-  [08:36:26][<OnHandle>d__0] FiveDim response: cmd=2254, payload=0805
+[Fate] proto null, FateLevelInfo
+  → FateModule._OnFateQueryScrRsp → FateAreaInfo.Sync  NullReferenceException
+Deserialize CCNGMFEFNKG ... invalid wire type
+  → OnlinePlayRoomModule._CompareOnlineRoomPlayerBriefDisplayData
 ```
 
-- 定位：游戏数据通道（UDP/KCP → 127.0.0.1:23301），**不经过 HTTP 代理**，
-  因此与启动器、与 MITM、与 mod 都无关
-- 影响：这是私服模式能否真正可玩的前提。此前 P1–P4 的验收只到「登录成功」，
-  没有人确认过画面能渲染出来 —— 这一条此前是盲区
-- 待查：cmd 2254 的响应与服务端 handler 是否匹配；M7H 是否有更新的 4.7.0 修复版本
+它们被捕获后只打日志，游戏继续正常运行（已由实际进入场景证实）。属噪声，
+可在 M7H 上游后续版本中改善，不影响本项目。
 
 ---
 
