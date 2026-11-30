@@ -37,15 +37,37 @@ var assets embed.FS
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "--apply-update":
+			runApplyUpdate(os.Args[2:])
+			return
+		case "--rollback":
+			runRollback(os.Args[2:])
+			return
 		case "--private":
 			os.Exit(runPrivate())
 		case "--official":
 			os.Exit(runOfficial())
+		default:
+			// 未知参数不能静默落到「打开界面」：那样一个拼错的开关会
+			// 变成一个正常运行的窗口，没有任何提示，极难排查。
+			fmt.Fprintf(os.Stderr, "未知参数：%s\n\n", os.Args[1])
+			printUsage()
+			os.Exit(2)
 		}
 	}
 	if err := runGUI(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func printUsage() {
+	fmt.Fprint(os.Stderr, `用法：
+  SilverWolf.exe                          打开界面
+  SilverWolf.exe --private                无界面跑一次私服会话
+  SilverWolf.exe --official               无界面跑一次官方服会话
+  SilverWolf.exe --apply-update <新exe> <目标exe> <父PID>   应用更新（由更新流程调用）
+  SilverWolf.exe --rollback <目标exe> <父PID>              回退上一版
+`)
 }
 
 // runOfficial 以会话进程形式跑官方模式，返回进程退出码。

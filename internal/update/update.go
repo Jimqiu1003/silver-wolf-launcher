@@ -35,6 +35,7 @@ type Release struct {
 	HTMLURL     string    `json:"html_url"`
 	Body        string    `json:"body"`
 	PublishedAt time.Time `json:"published_at"`
+	Assets      []Asset   `json:"assets"`
 }
 
 // Checker 按需查询上游版本，并把结论缓存在磁盘上。

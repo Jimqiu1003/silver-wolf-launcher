@@ -2,8 +2,13 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"path/filepath"
+	"strconv"
 	"time"
+
+	"silver-wolf-launcher/internal/platform/win"
 
 	"silver-wolf-launcher/internal/components"
 	"silver-wolf-launcher/internal/config"
@@ -54,4 +59,128 @@ func (l *Launcher) CheckUpdate() (update.Status, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	return l.updateChecker().Refresh(ctx), nil
+}
+
+// UpdateProgress 是一次下载/替换的结果，供界面展示。
+type UpdateProgress struct {
+	Version string `json:"version"`
+	Stage   string `json:"stage"` // downloaded / applying / error
+	Message string `json:"message"`
+}
+
+// updatesDir 是暂存目录。
+func updatesDir() (string, error) {
+	dir, err := config.Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "updates"), nil
+}
+
+// DownloadUpdate 下载并校验最新版本，解压到暂存目录。
+//
+// 只做「取到本地并验证」这一步，不替换任何东西。
+// 校验和不符、清单缺失、包里没有可执行文件，都会在这里失败。
+func (l *Launcher) DownloadUpdate() (UpdateProgress, error) {
+	c := l.updateChecker()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
+	st := c.Status(ctx)
+	if st.Error != "" {
+		return UpdateProgress{Stage: "error", Message: st.Error}, nil
+	}
+	if !st.Available || st.Latest == "" {
+		return UpdateProgress{Stage: "error", Message: "当前已是最新版本"}, nil
+	}
+
+	rel, err := c.ReleaseDetail(ctx, st.Latest)
+	if err != nil {
+		return UpdateProgress{}, err
+	}
+	plan, err := update.PlanFrom(rel, st.Latest)
+	if err != nil {
+		return UpdateProgress{}, err
+	}
+
+	dir, err := updatesDir()
+	if err != nil {
+		return UpdateProgress{}, err
+	}
+	staged, err := update.Fetch(ctx, c, plan, dir)
+	if err != nil {
+		return UpdateProgress{}, err
+	}
+	return UpdateProgress{
+		Version: staged.Version,
+		Stage:   "downloaded",
+		Message: "已下载并校验通过：" + staged.Exe,
+	}, nil
+}
+
+// ApplyUpdate 用已下载的版本替换当前程序，然后退出。
+//
+// 替换不可能在本进程内完成（Windows 不允许覆盖运行中的 exe），
+// 所以拉起暂存目录里的新版本，由它的 --apply-update 分支在老进程退出后动手。
+func (l *Launcher) ApplyUpdate() (UpdateProgress, error) {
+	dir, err := updatesDir()
+	if err != nil {
+		return UpdateProgress{}, err
+	}
+	target, err := win.ExePath()
+	if err != nil {
+		return UpdateProgress{}, err
+	}
+
+	// 找暂存目录里最新的那一个版本
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return UpdateProgress{}, fmt.Errorf("没有已下载的更新，先执行下载")
+	}
+	var version string
+	for _, e := range entries {
+		if e.IsDir() && (version == "" || e.Name() > version) {
+			version = e.Name()
+		}
+	}
+	if version == "" {
+		return UpdateProgress{}, fmt.Errorf("没有已下载的更新，先执行下载")
+	}
+
+	newExe := filepath.Join(dir, version, "SilverWolf.exe")
+	if _, err := os.Stat(newExe); err != nil {
+		return UpdateProgress{}, fmt.Errorf("暂存的新程序不见了: %w", err)
+	}
+
+	if err := win.LaunchDetached(newExe, "--apply-update", newExe, target, strconv.Itoa(os.Getpid())); err != nil {
+		return UpdateProgress{}, fmt.Errorf("拉起更新程序失败: %w", err)
+	}
+
+	// 给界面一点时间收到返回，然后退出——更新程序在等我们退出。
+	go func() {
+		time.Sleep(1500 * time.Millisecond)
+		os.Exit(0)
+	}()
+
+	return UpdateProgress{Version: version, Stage: "applying", Message: "程序即将退出并完成更新"}, nil
+}
+
+// RollbackUpdate 用上一版的备份恢复，然后退出。
+func (l *Launcher) RollbackUpdate() (UpdateProgress, error) {
+	target, err := win.ExePath()
+	if err != nil {
+		return UpdateProgress{}, err
+	}
+	newExe := target + ".old"
+	if _, err := os.Stat(newExe); err != nil {
+		return UpdateProgress{}, fmt.Errorf("没有可回退的旧版本")
+	}
+	if err := win.LaunchDetached(newExe, "--rollback", target, strconv.Itoa(os.Getpid())); err != nil {
+		return UpdateProgress{}, fmt.Errorf("拉起回退程序失败: %w", err)
+	}
+	go func() {
+		time.Sleep(1500 * time.Millisecond)
+		os.Exit(0)
+	}()
+	return UpdateProgress{Stage: "applying", Message: "程序即将退出并回退上一版"}, nil
 }
