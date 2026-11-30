@@ -82,6 +82,19 @@ export interface ServerRun {
   message: string
 }
 
+export interface ComponentRow {
+  id: string
+  name: string
+  kind: string
+  source: string
+  check: string
+  localVersion: string
+  localPath: string
+  status: string
+  message: string
+  note: string
+}
+
 export interface State {
   version: string
   client: Component
@@ -95,6 +108,7 @@ export interface State {
   net: Net
   running: Running
   serverRun: ServerRun
+  components: ComponentRow[]
   config: Settings
 }
 
@@ -110,6 +124,7 @@ export interface ProxyRow {
   bytes?: number
   dur_ms?: number
 }
+
 
 
 

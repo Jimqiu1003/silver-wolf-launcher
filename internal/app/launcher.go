@@ -166,19 +166,20 @@ type Running struct {
 
 // State 是首页/各页共用的完整快照。
 type State struct {
-	Version    string        `json:"version"`
-	Client     Component     `json:"client"`
-	Server     Component     `json:"server"`
-	Declared   string        `json:"declared"`
-	Compatible bool          `json:"compatible"`
-	CompatMsg  string        `json:"compatMsg"`
-	Servers    []ServerRow   `json:"servers"`
-	Chain      Chain         `json:"chain"`
-	Ports      Ports         `json:"ports"`
-	Net        Net           `json:"net"`
-	Running    Running       `json:"running"`
-	ServerRun  ServerRun     `json:"serverRun"`
-	Config     config.Config `json:"config"`
+	Version    string         `json:"version"`
+	Client     Component      `json:"client"`
+	Server     Component      `json:"server"`
+	Declared   string         `json:"declared"`
+	Compatible bool           `json:"compatible"`
+	CompatMsg  string         `json:"compatMsg"`
+	Servers    []ServerRow    `json:"servers"`
+	Chain      Chain          `json:"chain"`
+	Ports      Ports          `json:"ports"`
+	Net        Net            `json:"net"`
+	Running    Running        `json:"running"`
+	ServerRun  ServerRun      `json:"serverRun"`
+	Components []ComponentRow `json:"components"`
+	Config     config.Config  `json:"config"`
 }
 
 // ServerRun 描述**正在运行**的那个服务端进程的身份。
@@ -351,6 +352,9 @@ func (l *Launcher) Snapshot() (State, error) {
 			st.Ports.OwnerMsg = "端口在监听，但持有者不是正在运行的服务端"
 		}
 	}
+
+	// 组件清单：登记表 + 各自的本地版本
+	st.Components = l.resolveComponents(cfg)
 
 	// 会话状态：以会话进程写的共享状态为准
 	if s, ok := l.activeSession(); ok {
