@@ -95,6 +95,16 @@ export interface ComponentRow {
   note: string
 }
 
+export interface UpdateStatus {
+  checkedAt: string
+  current: string
+  latest: string
+  available: boolean
+  url: string
+  notes: string
+  error: string
+}
+
 export interface State {
   version: string
   client: Component
@@ -109,6 +119,7 @@ export interface State {
   running: Running
   serverRun: ServerRun
   components: ComponentRow[]
+  update: UpdateStatus
   config: Settings
 }
 
@@ -124,6 +135,7 @@ export interface ProxyRow {
   bytes?: number
   dur_ms?: number
 }
+
 
 
 

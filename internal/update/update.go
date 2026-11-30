@@ -1,0 +1,303 @@
+// Package update 负责「有没有新版本」这件事。
+//
+// 本阶段只做检测：查询 GitHub Releases，和当前版本比对，把结论缓存下来。
+// 下载、校验、替换属于下一阶段，刻意分开——检测是可以随时关闭的功能，
+// 替换二进制则不可逆。
+package update
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Status 是一次检查的结论，也是缓存的内容。
+type Status struct {
+	CheckedAt time.Time `json:"checkedAt"`
+	Current   string    `json:"current"`
+	Latest    string    `json:"latest"`
+	Available bool      `json:"available"`
+	URL       string    `json:"url"`
+	Notes     string    `json:"notes"`
+	Error     string    `json:"error"`
+}
+
+// Release 是从 GitHub Releases API 里取出的最小子集。
+type Release struct {
+	TagName     string    `json:"tag_name"`
+	HTMLURL     string    `json:"html_url"`
+	Body        string    `json:"body"`
+	PublishedAt time.Time `json:"published_at"`
+}
+
+// Checker 按需查询上游版本，并把结论缓存在磁盘上。
+//
+// 缓存是必需的：GitHub 匿名 API 每小时只有 60 次额度，
+// 而界面会反复问「现在是什么状态」。
+type Checker struct {
+	Repo    string        // owner/repo
+	Current string        // 本程序版本，如 0.7.1
+	Cache   string        // 缓存文件路径
+	TTL     time.Duration // 缓存有效期
+	Client  *http.Client
+	APIBase string // 便于测试替换，默认 https://api.github.com
+}
+
+const defaultTTL = 6 * time.Hour
+
+func (c *Checker) ttl() time.Duration {
+	if c.TTL > 0 {
+		return c.TTL
+	}
+	return defaultTTL
+}
+
+func (c *Checker) client() *http.Client {
+	if c.Client != nil {
+		return c.Client
+	}
+	return &http.Client{Timeout: 10 * time.Second}
+}
+
+func (c *Checker) apiBase() string {
+	if c.APIBase != "" {
+		return c.APIBase
+	}
+	return "https://api.github.com"
+}
+
+// Cached 只读缓存，绝不发起网络请求。
+//
+// 界面每两秒刷新一次快照，走的必须是这条路——否则就是在轮询路径上做网络 I/O。
+func (c *Checker) Cached() Status {
+	st, err := c.readCache()
+	if err != nil {
+		return Status{Current: c.Current}
+	}
+	st.Current = c.Current
+	return st
+}
+
+// Refresh 无视缓存直接查询，失败时把错误写进 Status 而不是丢弃缓存。
+func (c *Checker) Refresh(ctx context.Context) Status {
+	st, err := c.fetch(ctx)
+	if err != nil {
+		// 保留上一次的成功结论，只更新错误，避免「网络抖一下就说没新版」
+		prev, cacheErr := c.readCache()
+		if cacheErr != nil {
+			prev = Status{Current: c.Current}
+		}
+		prev.Error = err.Error()
+		prev.CheckedAt = time.Now()
+		return prev
+	}
+	_ = c.writeCache(st)
+	return st
+}
+
+// Status 返回缓存；缓存过期时顺手刷新一次。
+func (c *Checker) Status(ctx context.Context) Status {
+	st, err := c.readCache()
+	if err == nil && time.Since(st.CheckedAt) < c.ttl() {
+		st.Current = c.Current
+		return st
+	}
+	return c.Refresh(ctx)
+}
+
+func (c *Checker) fetch(ctx context.Context) (Status, error) {
+	if c.Repo == "" {
+		return Status{}, errors.New("未配置上游仓库")
+	}
+	url := fmt.Sprintf("%s/repos/%s/releases/latest", c.apiBase(), c.Repo)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return Status{}, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "silver-wolf-launcher/"+c.Current)
+
+	resp, err := c.client().Do(req)
+	if err != nil {
+		return Status{}, fmt.Errorf("查询上游版本失败: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		// 两种可能：仓库还没发过 Release，或者仓库是私有的。
+		// 前者退到 tags 还能拿到版本号；后者 tags 也会 404 —— 那时必须明确报错，
+		// 不能静默当作「没有新版」，否则用户永远看不到「检查根本用不了」。
+		return c.fetchFromTags(ctx)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return Status{}, fmt.Errorf("查询上游版本失败: HTTP %d", resp.StatusCode)
+	}
+
+	var rel Release
+	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+		return Status{}, fmt.Errorf("解析上游版本失败: %w", err)
+	}
+
+	latest := strings.TrimPrefix(rel.TagName, "v")
+	return Status{
+		CheckedAt: time.Now(),
+		Current:   c.Current,
+		Latest:    latest,
+		Available: Compare(latest, c.Current) > 0,
+		URL:       rel.HTMLURL,
+		Notes:     firstLines(rel.Body, 6),
+	}, nil
+}
+
+// fetchFromTags 在没有 Release 时退到 git tag 列表取最高版本。
+//
+// 这条路径只解决「版本号是多少」，解决不了「下载哪个文件」：
+// tag 没有资产。真正的发版仍然需要创建 GitHub Release。
+func (c *Checker) fetchFromTags(ctx context.Context) (Status, error) {
+	url := fmt.Sprintf("%s/repos/%s/tags?per_page=100", c.apiBase(), c.Repo)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return Status{}, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "silver-wolf-launcher/"+c.Current)
+
+	resp, err := c.client().Do(req)
+	if err != nil {
+		return Status{}, fmt.Errorf("查询上游 tag 失败: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return Status{}, fmt.Errorf(
+			"上游仓库无法匿名访问（可能是私有仓库）：%s。\n"+
+				"  更新检查需要仓库公开，或改用其他发布渠道", c.Repo)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return Status{}, fmt.Errorf("查询上游 tag 失败: HTTP %d", resp.StatusCode)
+	}
+
+	var tags []struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&tags); err != nil {
+		return Status{}, fmt.Errorf("解析上游 tag 失败: %w", err)
+	}
+
+	best := ""
+	for _, t := range tags {
+		v := strings.TrimPrefix(t.Name, "v")
+		if best == "" || Compare(v, best) > 0 {
+			best = v
+		}
+	}
+	return Status{
+		CheckedAt: time.Now(),
+		Current:   c.Current,
+		Latest:    best,
+		Available: Compare(best, c.Current) > 0,
+		URL:       fmt.Sprintf("https://github.com/%s/tags", c.Repo),
+	}, nil
+}
+
+func (c *Checker) readCache() (Status, error) {
+	if c.Cache == "" {
+		return Status{}, errors.New("未配置缓存路径")
+	}
+	data, err := os.ReadFile(c.Cache)
+	if err != nil {
+		return Status{}, err
+	}
+	var st Status
+	if err := json.Unmarshal(data, &st); err != nil {
+		return Status{}, err
+	}
+	return st, nil
+}
+
+func (c *Checker) writeCache(st Status) error {
+	if c.Cache == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(c.Cache), 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := c.Cache + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	_ = os.Remove(c.Cache)
+	return os.Rename(tmp, c.Cache)
+}
+
+// Compare 比较两个版本号：a > b 返回 1，a < b 返回 -1，相等返回 0。
+//
+// 只按点分段做数值比较，不处理预发布后缀（-rc1 之类会被忽略）。
+// 本项目的 tag 一直是纯 x.y.z，够用；真需要时再换完整实现。
+func Compare(a, b string) int {
+	as := splitVersion(a)
+	bs := splitVersion(b)
+	n := len(as)
+	if len(bs) > n {
+		n = len(bs)
+	}
+	for i := 0; i < n; i++ {
+		var av, bv int
+		if i < len(as) {
+			av = as[i]
+		}
+		if i < len(bs) {
+			bv = bs[i]
+		}
+		if av != bv {
+			if av > bv {
+				return 1
+			}
+			return -1
+		}
+	}
+	return 0
+}
+
+func splitVersion(v string) []int {
+	v = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(v), "v"))
+	// 丢掉预发布/构建后缀
+	if i := strings.IndexAny(v, "-+"); i >= 0 {
+		v = v[:i]
+	}
+	parts := strings.Split(v, ".")
+	out := make([]int, 0, len(parts))
+	for _, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			// 非数字段按 0 处理，避免把 "1.2.beta" 判成比 "1.2.0" 大
+			out = append(out, 0)
+			continue
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+func firstLines(s string, n int) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	if len(lines) > n {
+		lines = lines[:n]
+	}
+	// 去掉 markdown 标题符号，界面上不需要
+	for i := range lines {
+		lines[i] = strings.TrimSpace(strings.TrimLeft(lines[i], "#"))
+	}
+	return strings.Join(lines, "\n")
+}

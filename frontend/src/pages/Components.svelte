@@ -1,7 +1,27 @@
 <script lang="ts">
+  import { api, errText } from '../lib/api'
   import type { State } from '../lib/types'
 
   export let state: State
+
+  let checking = false
+  let checkMsg = ''
+
+  async function checkUpdate() {
+    if (checking) return
+    checking = true
+    checkMsg = '正在查询上游…'
+    try {
+      const st = await api.checkUpdate()
+      checkMsg = st.error ? `检查失败：${st.error}` : ''
+    } catch (e) {
+      checkMsg = errText(e)
+    } finally {
+      checking = false
+    }
+  }
+
+  $: up = state.update
 
   const kindLabel: Record<string, string> = {
     self: '本程序',
@@ -31,7 +51,25 @@
       启动器由哪些东西组成、各自本地是什么版本。外部程序只做登记，不代为下载。
     </p>
   </div>
+  <button class="quiet" on:click={checkUpdate} disabled={checking}>
+    {checking ? '查询中…' : '检查更新'}
+  </button>
 </header>
+
+<div class="update-bar" data-tone={up?.error ? 'bad' : up?.available ? 'accent' : 'ok'}>
+  <span class="dot" data-tone={up?.error ? 'bad' : up?.available ? 'warn' : 'ok'} />
+  {#if up?.error}
+    <span>更新检查失败：{up.error}</span>
+  {:else if up?.available}
+    <span>发现新版本 <b class="mono">{up.latest}</b>，当前 {up.current}</span>
+    {#if up.url}<a href={up.url} target="_blank" rel="noreferrer">查看发布说明</a>{/if}
+  {:else if up?.latest}
+    <span>已是最新（上游 <span class="mono">{up.latest}</span>，本地 <span class="mono">{up.current}</span>）</span>
+  {:else}
+    <span>尚未检查过上游版本</span>
+  {/if}
+  {#if checkMsg}<span class="dim">{checkMsg}</span>{/if}
+</div>
 
 <section class="panel">
   <div class="panel-title">
@@ -78,7 +116,13 @@
 </p>
 
 <style>
-  .head { margin-bottom: 24px; }
+  .head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    margin-bottom: 24px;
+  }
   h1 { font-size: 26px; font-weight: 600; }
   .sub { margin-top: 5px; font-size: 13px; }
 
@@ -104,5 +148,24 @@
   .empty { color: var(--dim); text-align: center; padding: 26px; }
 
   .foot { margin-top: 16px; font-size: 12px; color: var(--dim); }
+
+  .update-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: var(--panel);
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .update-bar[data-tone='bad'] { border-color: #3d2429; }
+  .update-bar[data-tone='accent'] { border-color: #2a2547; }
+  .update-bar a { color: var(--accent); text-decoration: none; }
+  .update-bar a:hover { text-decoration: underline; }
+  .update-bar b { color: var(--text); font-weight: 600; }
 </style>
+
 

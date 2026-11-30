@@ -22,6 +22,7 @@ import (
 	"silver-wolf-launcher/internal/proc"
 	"silver-wolf-launcher/internal/session"
 	"silver-wolf-launcher/internal/srmi"
+	"silver-wolf-launcher/internal/update"
 	"silver-wolf-launcher/internal/version"
 )
 
@@ -179,6 +180,7 @@ type State struct {
 	Running    Running        `json:"running"`
 	ServerRun  ServerRun      `json:"serverRun"`
 	Components []ComponentRow `json:"components"`
+	Update     update.Status  `json:"update"`
 	Config     config.Config  `json:"config"`
 }
 
@@ -355,6 +357,8 @@ func (l *Launcher) Snapshot() (State, error) {
 
 	// 组件清单：登记表 + 各自的本地版本
 	st.Components = l.resolveComponents(cfg)
+	// 更新状态：只读缓存，不在这里发网络请求
+	st.Update = l.updateStatus()
 
 	// 会话状态：以会话进程写的共享状态为准
 	if s, ok := l.activeSession(); ok {
