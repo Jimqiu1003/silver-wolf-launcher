@@ -64,3 +64,25 @@ func Alive(pid int) bool {
 	const stillActive = 259
 	return code == stillActive
 }
+
+// ImagePath 返回进程映像的完整路径。
+//
+// 用于确认「正在跑的那个进程到底是哪一个文件」——只看进程名无法区分
+// March7thHoney-4.6 和 March7thHoney-4.7.0，而静默复用错版本正是要避免的事故。
+//
+// 权限：PROCESS_QUERY_LIMITED_INFORMATION 对同用户进程通常可用；
+// 目标是更高完整性级别的进程时可能被拒，调用方必须处理错误而不是当作空路径。
+func ImagePath(pid int) (string, error) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return "", err
+	}
+	defer windows.CloseHandle(h)
+
+	buf := make([]uint16, windows.MAX_PATH)
+	size := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &size); err != nil {
+		return "", err
+	}
+	return windows.UTF16ToString(buf[:size]), nil
+}

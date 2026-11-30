@@ -69,31 +69,58 @@ func (s Server) ProductVersion() string {
 	return win.FileProductVersion(s.Exe())
 }
 
-// DeclaredVersion 返回服务端声称支持的游戏版本。
+// MatchesExe 报告某个可执行文件是否就是本服务端的可执行文件。
 //
-// 优先读运行期生成的 Config/Hotfix.json：其中的版本键形如 CNPRODWin4.7.0，
-// 是服务端自己认的客户端版本。读不到时退回目录名解析（March7thHoney-4.7.0）。
+// 用来回答「正在跑的那个 March7thHoney 到底是哪一个目录里的」。
+// 只比进程名无法区分 4.6 与 4.7.0，而那正是「静默复用错版本」的入口。
+func (s Server) MatchesExe(exePath string) bool {
+	if strings.TrimSpace(exePath) == "" {
+		return false
+	}
+	runDir := filepath.Clean(filepath.Dir(exePath))
+	return strings.EqualFold(runDir, filepath.Clean(s.Dir))
+}
+
+// DeclaredVersion 返回服务端声称支持的游戏版本，读不到时退回目录名。
+//
+// **只用于展示。** 启动闸门必须用 DeclaredVersionStrict：拿目录名顶替会让一个
+// 版本不明的服务端静默通过检查。
 func (s Server) DeclaredVersion() string {
-	hotfix := filepath.Join(s.Dir, "Config", "Hotfix.json")
-	if data, err := os.ReadFile(hotfix); err == nil {
-		var raw struct {
-			HotfixData map[string]json.RawMessage `json:"HotfixData"`
-		}
-		if json.Unmarshal(data, &raw) == nil {
-			var versions []string
-			for key := range raw.HotfixData {
-				v, ok := parseProdVersion(key)
-				if ok {
-					versions = append(versions, v)
-				}
-			}
-			if len(versions) > 0 {
-				sort.Slice(versions, func(i, j int) bool { return compareVersion(versions[i], versions[j]) > 0 })
-				return versions[0]
-			}
-		}
+	if v, err := s.DeclaredVersionStrict(); err == nil {
+		return v
 	}
 	return strings.TrimPrefix(s.Name, "March7thHoney-")
+}
+
+// DeclaredVersionStrict 从运行期生成的 Config/Hotfix.json 读取声明版本。
+//
+// 其中的版本键形如 CNPRODWin4.7.0，是服务端自己认的客户端版本。
+// 读不到、解析不了、或者里面没有可识别的版本号，一律返回错误。
+func (s Server) DeclaredVersionStrict() (string, error) {
+	hotfix := filepath.Join(s.Dir, "Config", "Hotfix.json")
+	data, err := os.ReadFile(hotfix)
+	if err != nil {
+		return "", fmt.Errorf("读取服务端版本声明失败（%s）: %w", hotfix, err)
+	}
+
+	var raw struct {
+		HotfixData map[string]json.RawMessage `json:"HotfixData"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return "", fmt.Errorf("服务端版本声明不是合法 JSON（%s）: %w", hotfix, err)
+	}
+
+	var versions []string
+	for key := range raw.HotfixData {
+		if v, ok := parseProdVersion(key); ok {
+			versions = append(versions, v)
+		}
+	}
+	if len(versions) == 0 {
+		return "", fmt.Errorf("服务端版本声明里没有可识别的版本号（%s）", hotfix)
+	}
+	sort.Slice(versions, func(i, j int) bool { return compareVersion(versions[i], versions[j]) > 0 })
+	return versions[0], nil
 }
 
 // parseProdVersion 从 CNPRODWin4.7.0 这类键里取出 4.7.0。

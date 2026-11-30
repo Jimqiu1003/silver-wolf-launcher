@@ -66,7 +66,7 @@
     <p class="muted sub">官方客户端与本地私服共用同一份安装。</p>
   </div>
   <div class="actions">
-    <button class="quiet" on:click={() => act(() => api.stopServer())} disabled={busy || !state.running.server}>
+    <button class="quiet" on:click={() => act(() => api.stopServer())} disabled={busy || !state.running.server || state.running.game}>
       停止服务端
     </button>
     <button on:click={() => act(() => api.startOfficial())} disabled={busy || state.running.game || sessionActive}>
@@ -217,3 +217,4 @@
   .log-panel { display: flex; flex-direction: column; min-height: 0; }
   pre.log { max-height: calc(100vh - 520px); min-height: 180px; }
 </style>
+

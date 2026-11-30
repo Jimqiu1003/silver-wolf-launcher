@@ -171,7 +171,22 @@ type State struct {
 	Ports      Ports         `json:"ports"`
 	Net        Net           `json:"net"`
 	Running    Running       `json:"running"`
+	ServerRun  ServerRun     `json:"serverRun"`
 	Config     config.Config `json:"config"`
+}
+
+// ServerRun 描述**正在运行**的那个服务端进程的身份。
+//
+// 与 State.Server 的区别：Server 是配置指向的目录，ServerRun 是实际在跑的进程。
+// 两者不一致时必须显式告诉用户——这正是「静默复用错版本」的现场。
+type ServerRun struct {
+	Running  bool   `json:"running"`
+	PID      int    `json:"pid"`
+	Exe      string `json:"exe"`
+	Dir      string `json:"dir"`
+	Version  string `json:"version"`
+	Mismatch bool   `json:"mismatch"`
+	Message  string `json:"message"`
 }
 
 // Snapshot 汇总当前状态。只读，不改任何东西。
@@ -282,6 +297,25 @@ func (l *Launcher) Snapshot() (State, error) {
 			}
 		}
 	}
+	// 正在运行的服务端身份：配置说一套、进程可能是另一套
+	if pid, exe, running := session.RunningServer(); running {
+		run := ServerRun{Running: true, PID: pid, Exe: exe}
+		if exe == "" {
+			run.Message = "读不到该进程的可执行文件路径，无法确认版本"
+			run.Mismatch = true
+		} else {
+			run.Dir = filepath.Dir(exe)
+			run.Version = l.cached(exe, func() string {
+				return hsr.Server{Dir: run.Dir, Name: filepath.Base(run.Dir)}.ProductVersion()
+			})
+			if !strings.EqualFold(filepath.Clean(run.Dir), filepath.Clean(cfg.ServerPath)) {
+				run.Mismatch = true
+				run.Message = "运行中的服务端与配置指向的目录不一致"
+			}
+		}
+		st.ServerRun = run
+	}
+
 	// 会话状态：以会话进程写的共享状态为准
 	if s, ok := l.activeSession(); ok {
 		st.Running.Session = true
@@ -418,18 +452,21 @@ func modeLabel(mode string) string {
 }
 
 // StopServer 优雅停止服务端。
+//
+// 游戏运行期间禁止停服：服务端一停，游戏侧只会表现为断线或卡死，
+// 玩家多半已经进了场景，损失的是存档而不是时间。
 func (l *Launcher) StopServer() (string, error) {
-	list, err := proc.FindByName("March7thHoney")
-	if err != nil {
-		return "", err
+	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
+		return "", fmt.Errorf("游戏正在运行（PID %d），请先从游戏内正常退出，再停止服务端", g[0].Pid)
 	}
-	if len(list) == 0 {
+	pid, exe, running := session.RunningServer()
+	if !running {
 		return "服务端未在运行。", nil
 	}
-	if err := hsr.StopGraceful(list[0].Pid, 20*time.Second); err != nil {
+	if err := hsr.StopGraceful(pid, 20*time.Second); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("服务端 PID %d 已退出。", list[0].Pid), nil
+	return fmt.Sprintf("服务端 PID %d（%s）已退出。", pid, filepath.Dir(exe)), nil
 }
 
 // ServerUse 切换服务端版本，并对齐端口。
@@ -440,6 +477,17 @@ func (l *Launcher) ServerUse(target string) (string, error) {
 	}
 	if strings.TrimSpace(target) == "" {
 		return "", errors.New("未指定版本")
+	}
+	// 运行时禁止切换：配置一改，正在跑的进程与配置就不再对应，
+	// 之后所有版本判断都会对着错误的对象做。
+	if s, ok := l.activeSession(); ok {
+		return "", fmt.Errorf("会话进行中（%s · %s），不能切换服务端版本", modeLabel(s.Mode), s.Phase)
+	}
+	if pid, exe, running := session.RunningServer(); running {
+		return "", fmt.Errorf("服务端正在运行（PID %d，%s），先停止再切换版本", pid, filepath.Dir(exe))
+	}
+	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
+		return "", fmt.Errorf("游戏正在运行（PID %d），不能切换服务端版本", g[0].Pid)
 	}
 	sandbox := filepath.Dir(cfg.ServerPath)
 	servers, err := hsr.FindServers(sandbox)

@@ -80,3 +80,23 @@ func baseName(path string) string {
 	}
 	return path
 }
+
+// ImagePath 必须返回真实存在的 exe 路径——R2 靠它判断「跑的是哪个版本的服务端」。
+func TestImagePath(t *testing.T) {
+	p, err := ImagePath(os.Getpid())
+	if err != nil {
+		t.Fatalf("读取自身路径失败: %v", err)
+	}
+	if !strings.HasSuffix(strings.ToLower(p), ".exe") {
+		t.Fatalf("路径不像可执行文件: %q", p)
+	}
+	if _, err := os.Stat(p); err != nil {
+		t.Fatalf("返回的路径不存在: %v", err)
+	}
+}
+
+func TestImagePathInvalidPID(t *testing.T) {
+	if _, err := ImagePath(0); err == nil {
+		t.Fatal("pid 0 应报错")
+	}
+}

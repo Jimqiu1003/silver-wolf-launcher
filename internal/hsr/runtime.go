@@ -88,6 +88,20 @@ func (s Server) Runtime() (Runtime, error) {
 	return rt, nil
 }
 
+// Validate 检查服务端配置里必须有效的字段。
+//
+// 端口为 0 或越界时不能继续：后续「等 TCP/UDP 就绪」会挂到超时，
+// 而现象只是「服务端没起来」，极难归因。
+func (rt Runtime) Validate() error {
+	if rt.HTTPPort < 1 || rt.HTTPPort > 65535 {
+		return fmt.Errorf("服务端 Config.json 的 HttpServer.Port 无效（%d），拒绝启动", rt.HTTPPort)
+	}
+	if rt.GamePort < 1 || rt.GamePort > 65535 {
+		return fmt.Errorf("服务端 Config.json 的 GameServer.Port 无效（%d），拒绝启动", rt.GamePort)
+	}
+	return nil
+}
+
 // CheckPorts 比较本项目配置的端口与服务端实际绑定的端口。
 //
 // 为什么必须查：私服会话会「等 TCP <配置端口> 就绪」。如果两者不一致，等待

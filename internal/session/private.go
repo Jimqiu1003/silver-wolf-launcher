@@ -85,10 +85,41 @@ func StartPrivate(o PrivateOptions) (err error) {
 		modPkg = pkg
 	}
 
-	clientVer, _ := hsr.ClientVersion(cfg.GamePath)
+	// ---------------- 服务端身份与版本闸门 ----------------
+	//
+	// 顺序很重要：先确定「到底用哪一个服务端目录」，再谈版本。
+	// 以前是直接信 cfg.ServerPath，而服务端可能已经在跑——那个进程完全
+	// 可能是另一个版本目录里的，于是版本检查查的和实际跑的不是同一个东西。
+
+	clientVer, err := hsr.ClientVersion(cfg.GamePath)
+	if err != nil || clientVer == "" {
+		return fmt.Errorf("读取客户端版本失败（%s），拒绝启动：无法确认与服务端版本匹配", cfg.GamePath)
+	}
+
 	srv := hsr.Server{Dir: cfg.ServerPath, Name: filepath.Base(cfg.ServerPath)}
-	declared := srv.DeclaredVersion()
-	if clientVer != "" && declared != "" && !hsr.Compatible(clientVer, declared) {
+	if pid, exe, running := RunningServer(); running {
+		if exe == "" {
+			return fmt.Errorf("检测到服务端进程（PID %d），但读不到它的可执行文件路径，无法确认版本，拒绝启动", pid)
+		}
+		if !srv.MatchesExe(exe) {
+			return fmt.Errorf(
+				"正在运行的服务端是 %s（PID %d），与配置指向的 %s 不一致，拒绝复用。\n"+
+					"  先执行 `silverwolf-cli stop` 停掉它，或用 `silverwolf-cli server use <版本>` 把配置对齐",
+				filepath.Dir(exe), pid, cfg.ServerPath)
+		}
+		// 以**正在运行的进程**所在的目录为准，而不是配置里的路径。
+		srv = hsr.Server{Dir: filepath.Dir(exe), Name: filepath.Base(filepath.Dir(exe))}
+	}
+
+	// 版本读取失败一律拒绝启动：拿目录名顶替会让版本不明的服务端静默通过。
+	declared, err := srv.DeclaredVersionStrict()
+	if err != nil {
+		return fmt.Errorf("%w\n  服务端从未成功启动过时不会有这个文件，先单独启动一次服务端", err)
+	}
+	if prodVer := srv.ProductVersion(); prodVer == "" {
+		return fmt.Errorf("读不到服务端程序版本（%s），拒绝启动", srv.Exe())
+	}
+	if !hsr.Compatible(clientVer, declared) {
 		return fmt.Errorf("版本不匹配：客户端 %s，服务端声明 %s。请先对齐版本再启动",
 			clientVer, declared)
 	}
@@ -97,6 +128,9 @@ func StartPrivate(o PrivateOptions) (err error) {
 	// 挂到超时，而现象只是「服务端没起来」，极难归因。
 	rt, err := srv.Runtime()
 	if err != nil {
+		return err
+	}
+	if err := rt.Validate(); err != nil {
 		return err
 	}
 	if err := rt.CheckPorts(cfg.HTTPPort, cfg.GamePort); err != nil {
@@ -170,9 +204,10 @@ func StartPrivate(o PrivateOptions) (err error) {
 
 	// ---------------- 服务端 ----------------
 	serverStarted := false
-	if existing, _ := proc.FindByName("March7thHoney"); len(existing) > 0 {
-		r.printf("服务端已在运行（PID %d），直接复用", existing[0].Pid)
-		m.Record(fmt.Sprintf("复用服务端 PID %d", existing[0].Pid))
+	if pid, exe, running := RunningServer(); running {
+		// 到这里身份已经校验过（目录与配置一致），直接复用。
+		r.printf("服务端已在运行（PID %d，%s），直接复用", pid, exe)
+		m.Record(fmt.Sprintf("复用服务端 PID %d", pid))
 	} else {
 		logPath := hsr.ServerLogPath(cfg.ServerPath)
 		cmd, err := srv.Start(hsr.StartOptions{LogPath: logPath})
