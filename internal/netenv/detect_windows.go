@@ -21,6 +21,9 @@ func Detect() Report {
 }
 
 // snapshotInterfaces 抓取所有网卡的名称、Up 状态与地址。
+//
+// 只对 Up 的网卡取地址：每块网卡取地址都是一次额外的系统调用，
+// 而判定隧道只关心 Up 的那些。这个函数在界面里每两秒跑一次，省下来的是真金白银。
 func snapshotInterfaces() []iface {
 	list, err := net.Interfaces()
 	if err != nil {
@@ -31,6 +34,10 @@ func snapshotInterfaces() []iface {
 		in := iface{
 			Name: ni.Name,
 			Up:   ni.Flags&net.FlagUp != 0 && ni.Flags&net.FlagLoopback == 0,
+		}
+		if !in.Up {
+			out = append(out, in)
+			continue
 		}
 		if addrs, err := ni.Addrs(); err == nil {
 			for _, a := range addrs {

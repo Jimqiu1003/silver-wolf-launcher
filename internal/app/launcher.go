@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"silver-wolf-launcher/internal/config"
@@ -23,9 +25,70 @@ import (
 
 // Launcher 是绑定给前端的服务对象。
 //
-// 前端通过 Call.ByName("main.Launcher.<方法>") 调用，方法签名必须可 JSON 序列化。
+// 前端通过 Call.ByName("<包路径>.Launcher.<方法>") 调用，方法签名必须可 JSON 序列化。
 // 约束：不要在这里阻塞超过几百毫秒——Wails 的调用是同步的，卡住就是界面卡住。
-type Launcher struct{}
+//
+// cache 用于按「文件路径 + 修改时间」缓存版本号之类的只读派生值。
+// 界面每两秒刷新一次，这些值本身几乎不变，没必要每轮都重新解析。
+type Launcher struct {
+	mu    sync.Mutex
+	cache map[string]cachedValue
+
+	// 网络环境单独按时间缓存：netenv.Detect 要枚举全部网卡（实测 27 ms，
+	// 是整次快照的主要开销），而网卡状态的变化远慢于 2 秒一次的刷新。
+	netMu     sync.Mutex
+	netAt     time.Time
+	netReport netenv.Report
+}
+
+// 网络环境的缓存有效期。切 Wi-Fi / 开关代理客户端后最多延迟这么久才反映出来。
+const netTTL = 5 * time.Second
+
+// networkReport 返回网络环境结论，5 秒内复用上一次的结果。
+func (l *Launcher) networkReport() netenv.Report {
+	l.netMu.Lock()
+	defer l.netMu.Unlock()
+	if !l.netAt.IsZero() && time.Since(l.netAt) < netTTL {
+		return l.netReport
+	}
+	l.netReport = netenv.Detect()
+	l.netAt = time.Now()
+	return l.netReport
+}
+
+type cachedValue struct {
+	mtime int64
+	size  int64
+	value string
+}
+
+// cached 读取 path 的派生值，命中缓存则直接返回。
+//
+// 键里带 mtime 与大小：文件被替换（换客户端、换服务端版本）时会自动失效，
+// 不需要任何显式清理，也不会有「缓存过期但看不出来」的问题。
+func (l *Launcher) cached(path string, load func() string) string {
+	st, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+
+	l.mu.Lock()
+	if l.cache == nil {
+		l.cache = make(map[string]cachedValue)
+	}
+	if v, ok := l.cache[path]; ok && v.mtime == st.ModTime().UnixNano() && v.size == st.Size() {
+		l.mu.Unlock()
+		return v.value
+	}
+	l.mu.Unlock()
+
+	value := load()
+
+	l.mu.Lock()
+	l.cache[path] = cachedValue{mtime: st.ModTime().UnixNano(), size: st.Size(), value: value}
+	l.mu.Unlock()
+	return value
+}
 
 // ---------------------------------------------------------------- 快照
 
@@ -113,7 +176,11 @@ func (l *Launcher) Snapshot() (State, error) {
 	// 客户端
 	st.Client = Component{Path: cfg.GamePath}
 	if config.ValidateGame(cfg.GamePath) == nil {
-		st.Client.Version, _ = hsr.ClientVersion(cfg.GamePath)
+		ini := filepath.Join(cfg.GamePath, "config.ini")
+		st.Client.Version = l.cached(ini, func() string {
+			v, _ := hsr.ClientVersion(cfg.GamePath)
+			return v
+		})
 		st.Client.Ready = st.Client.Version != ""
 	}
 
@@ -121,8 +188,12 @@ func (l *Launcher) Snapshot() (State, error) {
 	srv := hsr.Server{Dir: cfg.ServerPath, Name: filepath.Base(cfg.ServerPath)}
 	st.Server = Component{Path: cfg.ServerPath}
 	if config.ValidateServer(cfg.ServerPath) == nil {
-		st.Server.Version = srv.ProductVersion()
-		st.Declared = srv.DeclaredVersion()
+		st.Server.Version = l.cached(srv.Exe(), srv.ProductVersion)
+		st.Declared = l.cached(filepath.Join(cfg.ServerPath, "Config", "Hotfix.json"), srv.DeclaredVersion)
+		if st.Declared == "" {
+			// Hotfix.json 还没生成（服务端从未启动过）时退回目录名
+			st.Declared = srv.DeclaredVersion()
+		}
 		st.Server.Ready = true
 		if rt, err := srv.Runtime(); err == nil {
 			st.Ports.HTTPPort = rt.HTTPPort
@@ -175,26 +246,32 @@ func (l *Launcher) Snapshot() (State, error) {
 	// 私服链路
 	st.Chain = buildChain(cfg)
 
-	// 端口占用
-	st.Ports.HTTPOpen = hsr.TCPOpen(cfg.HTTPPort, 300*time.Millisecond)
+	// 端口占用：查监听表，不发起连接。拨号探测在对端未监听时要等超时，
+	// 而这个函数每两秒跑一次。
+	st.Ports.HTTPOpen = hsr.TCPListening(cfg.HTTPPort)
 	st.Ports.GameOpen = hsr.UDPListening(cfg.GamePort)
 
-	// 网络
-	r := netenv.Detect()
+	// 网络：枚举网卡是这次快照里最贵的一步，按 TTL 缓存
+	r := l.networkReport()
 	st.Net = Net{
 		Notes: r.Notes(), TunnelUp: r.TunnelUp(),
 		ProxyOn: r.ProxyOn, ProxyAddr: r.ProxyAddr,
 		LoopbackOnly: true,
 	}
 
-	// 进程
-	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
-		st.Running.Game = true
-		st.Running.GamePID = g[0].Pid
-	}
-	if s, _ := proc.FindByName("March7thHoney"); len(s) > 0 {
-		st.Running.Server = true
-		st.Running.SrvPID = s[0].Pid
+	// 进程：一次全表扫描同时找两个目标，不做两轮。
+	procs, _ := proc.FindByName("StarRail", "March7thHoney")
+	for _, p := range procs {
+		switch p.Name {
+		case "starrail":
+			if !st.Running.Game {
+				st.Running.Game, st.Running.GamePID = true, p.Pid
+			}
+		case "march7thhoney":
+			if !st.Running.Server {
+				st.Running.Server, st.Running.SrvPID = true, p.Pid
+			}
+		}
 	}
 	return st, nil
 }
@@ -257,6 +334,37 @@ func (l *Launcher) StartPrivate() (string, error) {
 	}
 	go func() { _, _ = cmd.Process.Wait() }()
 	return "已请求启动私服会话，确认 UAC 后游戏会自动拉起。", nil
+}
+
+// StartOfficial 打开官方启动器。
+//
+// 官方模式不注入、不改代理、不装证书——只把 miHoYo Launcher 拉起来。
+// 与私服模式互斥：同一份客户端只允许一个 StarRail.exe。
+func (l *Launcher) StartOfficial() (string, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return "", err
+	}
+	if err := config.ValidateGame(cfg.GamePath); err != nil {
+		return "", fmt.Errorf("客户端未就绪: %w", err)
+	}
+	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
+		return "", fmt.Errorf("StarRail.exe 已在运行（PID %d），先退出游戏", g[0].Pid)
+	}
+
+	// 客户端在 miHoYo Launcher\games\Star Rail Game，启动器在上两级。
+	launcher := filepath.Join(filepath.Dir(filepath.Dir(cfg.GamePath)), "launcher.exe")
+	if _, err := os.Stat(launcher); err != nil {
+		return "", fmt.Errorf("找不到官方启动器: %s", launcher)
+	}
+
+	cmd := exec.Command(launcher)
+	cmd.Dir = filepath.Dir(launcher)
+	if err := cmd.Start(); err != nil {
+		return "", fmt.Errorf("启动官方启动器失败: %w", err)
+	}
+	go func() { _, _ = cmd.Process.Wait() }()
+	return "已打开 miHoYo Launcher。官方模式不做任何代理或注入改动，请在窗口里点「开始游戏」。", nil
 }
 
 // StopServer 优雅停止服务端。
@@ -417,21 +525,61 @@ func (l *Launcher) ProxyLog(lines int) ([]map[string]any, error) {
 
 // tailFile 返回文件最后 n 行。
 //
-// 日志单次运行不过几百 KB，整份读进来再切行比维护环形缓冲更省事，
-// 也不需要处理多进程同时追加时的写入撕裂。
+// 从文件尾部按块往前读，而不是整份读入：会话日志会随运行时长增长，
+// 界面每 1.5–2 秒读一次，整读等于把越来越大的文件反复搬进内存。
+// 块大小不够时继续往前扩，直到凑够 n 行或到达文件头。
 func tailFile(path string, n int) (string, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
-	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
-	if len(lines) > 0 && lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
+	defer f.Close()
+
+	st, err := f.Stat()
+	if err != nil {
+		return "", err
 	}
-	if n > 0 && len(lines) > n {
-		lines = lines[len(lines)-n:]
+	size := st.Size()
+	if size == 0 {
+		return "", nil
 	}
-	return strings.Join(lines, "\n"), nil
+
+	const chunk = 32 << 10
+	window := int64(chunk)
+	for {
+		if window > size {
+			window = size
+		}
+		start := size - window
+		buf := make([]byte, window)
+		if _, err := f.ReadAt(buf, start); err != nil && err != io.EOF {
+			return "", err
+		}
+
+		text := strings.ReplaceAll(string(buf), "\r\n", "\n")
+
+		// 从文件中间开始读时，第一行是残缺的，丢掉。
+		if start > 0 {
+			if i := strings.IndexByte(text, '\n'); i >= 0 {
+				text = text[i+1:]
+			} else {
+				text = ""
+			}
+		}
+
+		lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+		if text == "" {
+			lines = nil
+		}
+
+		if len(lines) >= n || start == 0 {
+			if n > 0 && len(lines) > n {
+				lines = lines[len(lines)-n:]
+			}
+			return strings.Join(lines, "\n"), nil
+		}
+		window *= 4
+	}
 }
 
 // OpenFolder 在资源管理器里打开一个已知目录。

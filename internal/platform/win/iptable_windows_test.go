@@ -49,3 +49,40 @@ func TestUDPProbeSpawnsNothing(t *testing.T) {
 		t.Fatalf("探测期间出现了新的控制台类进程: %d -> %d", before, after)
 	}
 }
+
+// 自己绑一个 TCP 监听再查，和 UDP 那条对称。
+func TestIsTCPListening(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	if !IsTCPListening(port) {
+		ln.Close()
+		t.Fatalf("已监听的 TCP 端口 %d 应判定为监听中", port)
+	}
+	ln.Close()
+
+	if IsTCPListening(port) {
+		if IsTCPListening(port) {
+			t.Fatalf("已关闭的 TCP 端口 %d 仍被判定为监听中", port)
+		}
+	}
+}
+
+func TestIsTCPListeningInvalid(t *testing.T) {
+	for _, p := range []int{0, -1, 70000} {
+		if IsTCPListening(p) {
+			t.Errorf("非法端口 %d 不应判定为监听中", p)
+		}
+	}
+}
+
+// 查表与拨号的成本差异，是「每两秒刷新一次」能否接受的关键。
+// 端口关闭时拨号要等到超时，查表是常数时间。
+func BenchmarkIsTCPListeningClosed(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		IsTCPListening(1) // 端口 1 不会有监听
+	}
+}

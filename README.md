@@ -117,6 +117,7 @@ main.go, launcher_windows.go, ui/   P0 时期的旧 Wails 面板，P5 会替换
 
 | 文档 | 内容 |
 |---|---|
+| [COMPLIANCE](docs/COMPLIANCE.md) | **任务书逐条对照、偏差与缺口、完成度** |
 | [P0-REPORT](docs/P0-REPORT.md) | 环境、资产、许可证、复用划分、工时、风险 |
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | 分层、ADR、状态机、网络设计 |
 | [TECHNICAL-INVENTORY](docs/TECHNICAL-INVENTORY.md) | 上游能力边界与可复用资产 |

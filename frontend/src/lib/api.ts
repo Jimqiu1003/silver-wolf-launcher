@@ -27,6 +27,7 @@ async function call<T>(method: string, ...args: unknown[]): Promise<T> {
 export const api = {
   snapshot: () => call<State>('Snapshot'),
   startPrivate: () => call<string>('StartPrivate'),
+  startOfficial: () => call<string>('StartOfficial'),
   stopServer: () => call<string>('StopServer'),
   serverUse: (v: string) => call<string>('ServerUse', v),
   saveSettings: (s: Settings) => call<string>('SaveSettings', s),

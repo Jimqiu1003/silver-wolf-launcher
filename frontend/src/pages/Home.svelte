@@ -57,11 +57,19 @@
     <button class="quiet" on:click={() => act(() => api.stopServer())} disabled={busy || !state.running.server}>
       停止服务端
     </button>
+    <button on:click={() => act(() => api.startOfficial())} disabled={busy || state.running.game}>
+      官方服
+    </button>
     <button class="primary" on:click={() => act(() => api.startPrivate())} disabled={busy || !canStart}>
       {state.running.game ? '游戏运行中' : '启动私服'}
     </button>
   </div>
 </header>
+
+<p class="modes">
+  <span class="mode"><b>官方服</b> 只打开 miHoYo Launcher，不注入、不改代理、不装证书。</span>
+  <span class="mode"><b>私服</b> 起服务端 + 本地代理 + 注入，共用同一份客户端。两者互斥。</span>
+</p>
 
 {#if blockers.length}
   <div class="banner">
@@ -123,6 +131,16 @@
   h1 { font-size: 26px; font-weight: 600; letter-spacing: 0.01em; }
   .sub { margin-top: 5px; font-size: 13px; }
   .actions { display: flex; gap: 10px; flex: none; }
+
+  .modes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 28px;
+    margin: -8px 0 22px;
+    font-size: 12.5px;
+    color: var(--dim);
+  }
+  .mode b { color: var(--muted); font-weight: 500; margin-right: 4px; }
 
   .banner {
     margin-bottom: 20px;

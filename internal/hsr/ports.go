@@ -20,6 +20,15 @@ func TCPOpen(port int, timeout time.Duration) bool {
 	return true
 }
 
+// TCPListening 判断端口是否被监听，**不发起连接**。
+//
+// 与 TCPOpen 的区别：TCPOpen 会真的连一次，用于「等服务端就绪」——那时需要
+// 确认 accept 路径也通。状态展示每两秒查一次，用表查询即可，既不必等超时，
+// 也不会在服务端日志里刷出一串无意义连接。
+func TCPListening(port int) bool {
+	return win.IsTCPListening(port)
+}
+
 // UDPListening 判断本机某个 UDP 端口是否被监听。
 //
 // 标准库无法探测「别人端口的监听状态」，走内核的 UDP 端点表。

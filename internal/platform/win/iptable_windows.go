@@ -1,0 +1,126 @@
+//go:build windows
+
+package win
+
+import (
+	"encoding/binary"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// IP 端点表（TCP / UDP）的统一读取。
+//
+// 为什么不用 netstat：界面每两秒刷新一次状态，netstat 每次调用都会创建一个
+// 控制台进程，在 GUI 里就是每两秒弹一个黑框。这些表是内核里的数据结构，
+// 读它们不产生进程，也不发起任何网络连接。
+//
+// 为什么不用「拨号探测」：对端没在监听时，connect 要等到超时才返回；
+// 而查监听表是常数时间，也不会在服务端日志里留下无意义的连接记录。
+
+var (
+	modIphlpapi             = windows.NewLazySystemDLL("iphlpapi.dll")
+	procGetExtendedTcpTable = modIphlpapi.NewProc("GetExtendedTcpTable")
+	procGetExtendedUdpTable = modIphlpapi.NewProc("GetExtendedUdpTable")
+)
+
+const (
+	afInet = 2
+
+	// 这两组枚举值不同，容易搞混：
+	//   TCP_TABLE_OWNER_PID_LISTENER = 3
+	//   UDP_TABLE_OWNER_PID          = 1
+	tcpTableOwnerPIDListener = 3
+	udpTableOwnerPID         = 1
+
+	// MIB_TCPROW_OWNER_PID：dwState 在最前，所以 dwLocalPort 在偏移 8。
+	tcpRowSize = 24
+	tcpPortOff = 8
+	// MIB_UDPROW_OWNER_PID：没有 dwState，dwLocalPort 在偏移 4。
+	udpRowSize = 12
+	udpPortOff = 4
+)
+
+// IsTCPListening 判断本机是否有进程在监听某个 TCP 端口。
+func IsTCPListening(port int) bool {
+	if port <= 0 || port > 65535 {
+		return false
+	}
+	ports, err := listenPorts(procGetExtendedTcpTable, tcpTableOwnerPIDListener, tcpRowSize, tcpPortOff)
+	if err != nil {
+		return false
+	}
+	return ports[uint16(port)]
+}
+
+// IsUDPListening 判断本机是否有进程在监听某个 UDP 端口。
+func IsUDPListening(port int) bool {
+	if port <= 0 || port > 65535 {
+		return false
+	}
+	ports, err := listenPorts(procGetExtendedUdpTable, udpTableOwnerPID, udpRowSize, udpPortOff)
+	if err != nil {
+		return false
+	}
+	return ports[uint16(port)]
+}
+
+// listenPorts 读取端点表并返回端口集合。
+//
+// 布局：DWORD dwNumEntries，随后是连续的定长行；
+// TCP 与 UDP 的行结构不同：TCP 多一个 dwState 在最前，所以端口偏移不一样
+// （TCP 8、UDP 4）。写错偏移的后果是「永远查不到」，而不是报错。
+// dwLocalPort 的低两字节按网络字节序存放端口。
+func listenPorts(proc *windows.LazyProc, class uintptr, rowSize, portOff int) (map[uint16]bool, error) {
+	buf, err := extendedTable(proc, class)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make(map[uint16]bool)
+	if len(buf) < 4 {
+		return out, nil
+	}
+	count := binary.LittleEndian.Uint32(buf[0:4])
+	for i := uint32(0); i < count; i++ {
+		off := 4 + int(i)*rowSize
+		if off+rowSize > len(buf) {
+			break
+		}
+		out[binary.BigEndian.Uint16(buf[off+portOff:off+portOff+2])] = true
+	}
+	return out, nil
+}
+
+// extendedTable 完成「先问大小、再取数据」的两段式调用。
+func extendedTable(proc *windows.LazyProc, class uintptr) ([]byte, error) {
+	var size uint32
+	r, _, _ := proc.Call(
+		0,
+		uintptr(unsafe.Pointer(&size)),
+		0,
+		afInet,
+		class,
+		0,
+	)
+	if r == 0 && size == 0 {
+		return nil, nil // 没有端点
+	}
+	if size == 0 {
+		return nil, windows.ERROR_INSUFFICIENT_BUFFER
+	}
+
+	buf := make([]byte, size)
+	r, _, e := proc.Call(
+		uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(unsafe.Pointer(&size)),
+		0,
+		afInet,
+		class,
+		0,
+	)
+	if r != 0 {
+		return nil, e
+	}
+	return buf[:size], nil
+}
