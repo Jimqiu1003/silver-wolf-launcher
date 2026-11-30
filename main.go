@@ -25,6 +25,7 @@ import (
 
 	"silver-wolf-launcher/internal/app"
 	"silver-wolf-launcher/internal/config"
+	"silver-wolf-launcher/internal/platform/win"
 	"silver-wolf-launcher/internal/session"
 )
 
@@ -55,6 +56,16 @@ func main() {
 			os.Exit(2)
 		}
 	}
+	// 上次更新若中断（替换到一半、或新版本没确认启动），在这里处置。
+	// 判定依据是「当前 exe 是哪一版」，见 win.CommitOnStart。
+	if dir, err := win.DirOfExe(); err == nil {
+		if msg, err := win.CommitOnStart(dir); err != nil {
+			log.Printf("更新状态检查失败: %v", err)
+		} else if msg != "" {
+			log.Print(msg)
+		}
+	}
+
 	if err := runGUI(); err != nil {
 		log.Fatal(err)
 	}

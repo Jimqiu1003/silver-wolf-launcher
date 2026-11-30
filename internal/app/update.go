@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"silver-wolf-launcher/internal/platform/win"
+	"silver-wolf-launcher/internal/session"
 
 	"silver-wolf-launcher/internal/components"
 	"silver-wolf-launcher/internal/config"
@@ -133,6 +134,17 @@ func (l *Launcher) ApplyUpdate() (UpdateProgress, error) {
 	if err != nil {
 		return UpdateProgress{}, err
 	}
+	if err := guardDangerousFileOp(); err != nil {
+		return UpdateProgress{}, err
+	}
+
+	// 拿跨进程更新锁：两个窗口同时点「应用」时只允许一个继续
+	lock, err := win.AcquireUpdateLock(dir)
+	if err != nil {
+		return UpdateProgress{}, err
+	}
+	defer lock.Release()
+
 	target, err := win.ExePath()
 	if err != nil {
 		return UpdateProgress{}, err
@@ -182,6 +194,19 @@ func (l *Launcher) ApplyUpdate() (UpdateProgress, error) {
 
 // RollbackUpdate 用上一版的备份恢复，然后退出。
 func (l *Launcher) RollbackUpdate() (UpdateProgress, error) {
+	dir, err := updatesDir()
+	if err != nil {
+		return UpdateProgress{}, err
+	}
+	if err := guardDangerousFileOp(); err != nil {
+		return UpdateProgress{}, err
+	}
+	lock, lockErr := win.AcquireUpdateLock(dir)
+	if lockErr != nil {
+		return UpdateProgress{}, lockErr
+	}
+	defer lock.Release()
+
 	target, err := win.ExePath()
 	if err != nil {
 		return UpdateProgress{}, err
@@ -198,4 +223,58 @@ func (l *Launcher) RollbackUpdate() (UpdateProgress, error) {
 		os.Exit(0)
 	}()
 	return UpdateProgress{Stage: "applying", Message: "程序即将退出并回退上一版"}, nil
+}
+
+// guardDangerousFileOp 是替换 / 回滚前的统一闸门。
+//
+// 三条独立理由，任一成立即拒绝：
+//  1. 有活动会话（游戏或服务端在跑）
+//  2. 会话状态读不出来（未知 → 保守拒绝，不当成空闲）
+//  3. 另一次更新正在进行（跨进程锁）
+//
+// 这里是**后端**执行，不只是界面把按钮禁掉——按钮禁用只是提示，
+// 真正拦住危险操作的是这段代码。
+func guardDangerousFileOp() error {
+	st, state, err := session.Probe()
+	return decideUpdateGate(state, st, err)
+}
+
+// decideUpdateGate 是闸门的纯判定，便于单测覆盖三种状态。
+func decideUpdateGate(state session.State, st session.Status, stateErr error) error {
+	switch state {
+	case session.StateActive:
+		return fmt.Errorf(
+			"有会话正在运行（%s · %s，PID %d），请先结束会话再替换程序",
+			st.Mode, st.Phase, st.PID)
+	case session.StateUnknown:
+		// 读不出来就说读不出来，不猜成「没有会话」
+		if stateErr != nil {
+			return fmt.Errorf("无法确定当前会话状态，为安全起见拒绝替换程序: %w", stateErr)
+		}
+		return fmt.Errorf("当前会话状态未知，为安全起见拒绝替换程序")
+	}
+	return nil
+}
+
+// copyExecutable 复制自身到另一个位置（用于准备回退进程）。
+func copyExecutable(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	if _, err := out.ReadFrom(in); err != nil {
+		out.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }
