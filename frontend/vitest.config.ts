@@ -1,10 +1,17 @@
+import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { defineConfig } from 'vitest/config'
 
-// 与 vite.config.ts 分开：构建配置里 external 掉了 /wails/runtime.js，
-// 而测试只覆盖纯函数，不需要那份配置。
+// 组件测试需要 jsdom 与 Svelte 编译插件；
+// 纯函数测试在 jsdom 下同样能跑，所以这里统一用 jsdom，不再分两套配置。
 export default defineConfig({
+  plugins: [svelte({ hot: false })],
+  resolve: {
+    // @testing-library/svelte 依赖 browser 条件解析
+    conditions: ['browser'],
+  },
   test: {
     include: ['src/**/*.test.ts'],
-    environment: 'node',
+    environment: 'jsdom',
+    globals: true,
   },
 })
