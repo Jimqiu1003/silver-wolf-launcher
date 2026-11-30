@@ -42,6 +42,9 @@ export const api = {
   openFolder: (which: string) => call<string>('OpenFolder', which),
   checkUpdate: () => call<import('./types').UpdateStatus>('CheckUpdate'),
   checkComponents: () => call<import('./types').ComponentRow[]>('CheckComponents'),
+  downloadUpdate: () => call<import('./types').UpdateProgress>('DownloadUpdate'),
+  applyUpdate: () => call<import('./types').UpdateProgress>('ApplyUpdate'),
+  rollbackUpdate: () => call<import('./types').UpdateProgress>('RollbackUpdate'),
 }
 
 export function errText(e: unknown): string {
@@ -49,5 +52,6 @@ export function errText(e: unknown): string {
   if (typeof e === 'string') return e
   return String(e)
 }
+
 
 

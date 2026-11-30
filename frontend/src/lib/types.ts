@@ -97,6 +97,12 @@ export interface ComponentRow {
   latestUrl: string
 }
 
+export interface UpdateProgress {
+  version: string
+  stage: string
+  message: string
+}
+
 export interface UpdateStatus {
   checkedAt: string
   current: string
@@ -137,6 +143,7 @@ export interface ProxyRow {
   bytes?: number
   dur_ms?: number
 }
+
 
 
 

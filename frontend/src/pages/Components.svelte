@@ -45,6 +45,27 @@
   }
 
   let checkingComps = false
+  let busy = ''
+  let actionMsg = ''
+
+  async function run(action: 'download' | 'apply' | 'rollback') {
+    if (busy) return
+    busy = action
+    actionMsg = ''
+    try {
+      const p =
+        action === 'download'
+          ? await api.downloadUpdate()
+          : action === 'apply'
+            ? await api.applyUpdate()
+            : await api.rollbackUpdate()
+      actionMsg = p.message || p.stage
+    } catch (e) {
+      actionMsg = errText(e)
+    } finally {
+      busy = ''
+    }
+  }
 
   async function checkComponents() {
     if (checkingComps) return
@@ -92,6 +113,35 @@
   {/if}
   {#if checkMsg}<span class="dim">{checkMsg}</span>{/if}
 </div>
+
+<section class="panel">
+  <div class="panel-title">更新</div>
+  <div class="body update-body">
+    {#if up?.available}
+      <p class="line">
+        可更新到 <b class="mono">{up.latest}</b>。下载后会先用 <span class="mono">checksums.txt</span>
+        校验，不符即丢弃；替换由新版本自己完成，旧文件保留为 <span class="mono">.old</span>。
+      </p>
+      <div class="row-btns">
+        <button class="quiet" disabled={!!busy} on:click={() => run('download')}>
+          {busy === 'download' ? '下载中…' : '下载并校验'}
+        </button>
+        <button disabled={!!busy} on:click={() => run('apply')}>
+          {busy === 'apply' ? '应用更新…' : '应用并重启'}
+        </button>
+        <button class="quiet" disabled={!!busy} on:click={() => run('rollback')}>回退上一版</button>
+      </div>
+    {:else}
+      <p class="line dim">
+        当前没有可用更新。仍可回退到上一版（如果存在 <span class="mono">.old</span> 备份）。
+      </p>
+      <div class="row-btns">
+        <button class="quiet" disabled={!!busy} on:click={() => run('rollback')}>回退上一版</button>
+      </div>
+    {/if}
+    {#if actionMsg}<p class="line msg">{actionMsg}</p>{/if}
+  </div>
+</section>
 
 <section class="panel">
   <div class="panel-title">
@@ -201,9 +251,14 @@
   .update-bar[data-tone='bad'] { border-color: #3d2429; }
   .update-bar[data-tone='accent'] { border-color: #2a2547; }
   .update-bar a { color: var(--accent); text-decoration: none; }
+  .body { padding: 14px 16px; }
+  .line { font-size: 12.5px; color: var(--muted); line-height: 1.7; margin-bottom: 12px; }
+  .line.msg { color: var(--warn); margin: 12px 0 0; }
+  .row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
   .update-bar a:hover { text-decoration: underline; }
   .update-bar b { color: var(--text); font-weight: 600; }
 </style>
+
 
 
 
