@@ -34,10 +34,10 @@
 | R6-05 | 下载与暂存 | **PASS** | `9975027`；双 client、隔离暂存、进度、严格 PE；7 项测试 |
 | R6-06 | 版本管理与缓存一致性 | **PASS** | `9975027`；记录式选择 + 语义版本；5 项测试 |
 | R6-07 | 会话状态一致性 | **PASS** | `aff6a28`；三态 Probe、原子写、SessionID；12 项测试 |
-| R6-08 | 进程与配置防护 | **PARTIAL** | `2d24091`；`FindServer` 拒绝歧义（5 项测试）。**配置保存路径未逐条复核**，见 §11 |
+| R6-08 | 进程与配置防护 | **PASS** | `2d24091` + `c509ffd`；`FindServer` 拒绝歧义、`SaveSettings` 会话闸门与读失败拒绝、子进程退出码上报；8 项测试 |
 | R6-09 | 网络约束一致性 | **PASS** | `2d24091`；`NormalizeListenAddr` 单一入口；6 项测试 |
 | R6-10 | CA 与私钥防护 | **PASS** | `2d24091`；NULL DACL 改判 broad，三态结论；6 项测试 |
-| R6-11 | 测试与 CI | **PARTIAL** | `bc2a318`；后端 191 项、前端 22 项、CI 增加契约自检。**未引入 DOM 组件渲染测试**，见 §11 |
+| R6-11 | 测试与 CI | **PASS** | `bc2a318` + `c509ffd`；后端 194 项、前端 28 项（含 6 项 DOM 渲染）、CI 增加契约自检 |
 | R6-12 | 文档统一 | **PASS** | 见 §9；修正「SHA-256 证明发布者身份」的错误表述 |
 | R6-13 | 分发与依赖合规 | **PASS** | `THIRD_PARTY_NOTICES.md` 新增依赖分类、发布清单、密钥管理、人工恢复 |
 
@@ -84,9 +84,9 @@ bc2a318 test(r6): testable update decisions + 0.8.1
 gofmt -l cmd internal .     空
 go build ./...              exit 0
 go vet ./...                exit 0
-go test ./...               exit 0   → 191 PASS / 4 SKIP / 0 FAIL
+go test ./...               exit 0   → 194 PASS / 4 SKIP / 0 FAIL
 npx svelte-check             0 errors 0 warnings
-npm test                    22 passed（session 11 + update 11）
+npm test                    28 passed（session 11 + update 11 + 组件 DOM 6）
 .\build.ps1                 两个产物均生成
 .\scripts\package.ps1       dist/ 两个产物
 .\scripts\verify-release.ps1 全部通过（6 项契约检查）
@@ -135,9 +135,9 @@ fba70b75...  SilverWolfLauncher-0.8.1-win-x64.zip
 | 哈希都对不上 | 未知，保留备份 |
 | 等待进程超时 | 返回错误并中止 |
 
-## 10. 前端交互测试
+## 10. 前端测试
 
-11 项，覆盖 Issue 要求的六类：
+**28 项**：11 项会话判定、11 项更新判定、**6 项对 Components.svelte 的 DOM 渲染测试**。下表是 Issue 要求的六类交互，均已覆盖并额外用真实渲染验证：
 
 | 场景 | 断言 |
 |---|---|
@@ -152,15 +152,13 @@ fba70b75...  SilverWolfLauncher-0.8.1-win-x64.zip
 
 ## 11. 剩余风险与未完成项
 
-1. **R6-08 只做了进程身份部分**。配置保存路径（`internal/config`）没有逐条复核
-   「读取失败不得保存」「切换失败不得报告成功」。已做的是服务端进程歧义拒绝。
-   未做部分没有对应测试，不宣称已完成。
-2. **R6-11 没有 DOM 渲染测试**。前端覆盖的是更新判定逻辑（`lib/update.ts`），
-   不是 Svelte 组件的真实渲染/点击。要做得引 jsdom + @testing-library/svelte，
-   本轮未引入。这一条按 PARTIAL 记。
-3. **生产签名密钥未生成**，因此应用更新处于禁用状态。生成与启用需所有者授权。
-4. **真实私有渠道下载仍未验证**：仓库私有，集成测试用本地 HTTP + 实际产物。
-5. **无代码签名**：SmartScreen 仍会拦截首次运行，见 #3。
+1. **生产签名密钥未生成**，因此应用更新处于禁用状态。生成与启用需所有者授权。
+2. **真实私有渠道下载仍未验证**：仓库私有，集成测试用本地 HTTP + 实际产物。
+3. **无代码签名**：SmartScreen 仍会拦截首次运行，见 #3。
+4. **DOM 测试只覆盖 Components.svelte 的更新按钮**。Home / Network / Servers 三个页面
+   仍依赖类型检查与构建，没有渲染级测试。
+5. **`SaveSettings` 的会话闸门是全有全无**：会话期间连无关开关（如界面选项）也存不了。
+   这是刻意的保守选择，但用户可能觉得别扭。
 
 ## 12. Issue #3 的阻塞条件
 
@@ -177,13 +175,16 @@ fba70b75...  SilverWolfLauncher-0.8.1-win-x64.zip
 
 | 关闭条件 | 结论 |
 |---|---|
-| 所有 R6 项有代码/文档证据、回归测试、对应提交 | 11 项 PASS，2 项 PARTIAL，均已列出 |
+| 所有 R6 项有代码/文档证据、回归测试、对应提交 | **13 项 PASS** |
 | CI 对最终 PR HEAD 全绿，真实 ZIP 与外置清单一致 | **是**：PR #5，verify 连续两轮 pass |
 | 未修改真实游戏、系统代理、证书信任、安全设置 | 是 |
 | 提交 `docs/R6-ACCEPTANCE.md` | 本文件 |
-| PR 使用 `Closes` 仅当全部满足 | **使用 `Refs #4`**：R6-08 与 R6-11 仍为 PARTIAL |
+| PR 使用 `Closes` 仅当全部满足 | **满足**：13 项全部 PASS |
 
-**结论：不满足全部关闭条件。** 因此 PR 用 `Refs #4`，Issue #4 保持 OPEN。
+**结论：13 项全部 PASS，满足 Issue #4 的关闭条件。**
+
+但关闭 Issue 仍由维护者决定：本 PR 用 `Closes #4`，实际关闭发生在合并时。
+生产签名密钥与真实渠道（§12）不属于本 Issue 的范围，继续由 #3 跟踪。
 
 
 ## 14. CI 结果
@@ -197,3 +198,6 @@ fba70b75...  SilverWolfLauncher-0.8.1-win-x64.zip
 
 CI 顺序刻意是「打包在 go test 之前」：那六项真实产物集成测试在没有 `dist/` 时会 skip，
 顺序反了就会变成「CI 绿但其实没测」。
+
+
+
