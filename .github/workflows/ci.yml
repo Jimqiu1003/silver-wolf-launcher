@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'stabilization/**'
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  verify:
+    # 这个项目只支持 Windows：注入、UAC、注册表、证书存储都是 Windows 专属。
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 前端依赖
+        working-directory: frontend
+        run: npm ci
+
+      - name: 前端类型检查
+        working-directory: frontend
+        run: npm run check
+
+      - name: 前端单测
+        working-directory: frontend
+        run: npm test
+
+      # 桌面端用 //go:embed all:frontend/dist 嵌入界面，必须先构建前端
+      - name: 前端构建
+        working-directory: frontend
+        run: npm run build
+
+      - name: gofmt
+        shell: pwsh
+        run: |
+          $out = gofmt -l cmd internal .
+          if ($out) {
+            Write-Error "以下文件未格式化：`n$out"
+            exit 1
+          }
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test ./...
+
+      - name: go build
+        run: go build ./...
+
+      - name: 构建产物
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          go build -trimpath -o .\bin\silverwolf-cli.exe .\cmd\launcher
+          go build -tags production -trimpath -ldflags '-H=windowsgui' -o .\bin\SilverWolf.exe .
+          Get-ChildItem .\bin | Select-Object Name, Length

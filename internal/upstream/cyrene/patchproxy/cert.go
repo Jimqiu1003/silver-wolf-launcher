@@ -14,6 +14,8 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -56,27 +58,64 @@ type caState struct {
 	leaves map[string]tls.Certificate
 }
 
-// getCA loads the proxy root CA from disk, or generates and persists a new one
-// when none exists or the existing cert is about to expire.
+// getCA 加载根证书；**只有证书目录为空时才生成新的**。
+//
+// 改自上游：上游在「证书存在但解析失败 / 即将过期」时会静默生成一张新 CA 并覆盖文件。
+// 那样做 MITM 会全线 TLS 失败——新证书不在任何信任库里，而调用方毫不知情。
+// 现在只有 ErrCANotFound（首次运行）才允许生成，其余一律报错。
 func getCA() (*caState, error) {
-	ca := &caState{leaves: make(map[string]tls.Certificate)}
+	ca, err := loadCA()
+	if err == nil {
+		return ca, nil
+	}
+	if !errors.Is(err, ErrCANotFound) {
+		return nil, err
+	}
+	return generateCA()
+}
 
+// loadCA 从磁盘读取并校验既有 CA，不写任何文件。
+func loadCA() (*caState, error) {
 	certPEM, certErr := os.ReadFile(caCertPath())
 	keyPEM, keyErr := os.ReadFile(caKeyPath())
-	if certErr == nil && keyErr == nil {
-		if tlsCert, err := tls.X509KeyPair(certPEM, keyPEM); err == nil {
-			if cert, err := x509.ParseCertificate(tlsCert.Certificate[0]); err == nil {
-				if time.Now().Before(cert.NotAfter.Add(-48 * time.Hour)) {
-					ca.cert = cert
-					ca.certPEM = certPEM
-					ca.key = tlsCert.PrivateKey.(*ecdsa.PrivateKey)
-					return ca, nil
-				}
-			}
-		}
+
+	// 两个文件都不存在才是首次运行
+	if certErr != nil && keyErr != nil {
+		return nil, fmt.Errorf("%w: %s", ErrCANotFound, caDir)
+	}
+	if certErr != nil {
+		return nil, fmt.Errorf("私钥存在但证书缺失（%s），拒绝自动生成新证书", caCertPath())
+	}
+	if keyErr != nil {
+		return nil, fmt.Errorf("证书存在但私钥缺失（%s），拒绝自动生成新证书", caKeyPath())
 	}
 
-	// Generate a new root CA.
+	tlsCert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		return nil, fmt.Errorf("证书与私钥不匹配，拒绝自动生成新证书: %w", err)
+	}
+	cert, err := x509.ParseCertificate(tlsCert.Certificate[0])
+	if err != nil {
+		return nil, fmt.Errorf("证书解析失败，拒绝自动生成新证书: %w", err)
+	}
+	if !time.Now().Before(cert.NotAfter.Add(-48 * time.Hour)) {
+		return nil, fmt.Errorf("根证书即将过期或已过期（%s），拒绝自动生成新证书",
+			cert.NotAfter.Format("2006-01-02"))
+	}
+	key, ok := tlsCert.PrivateKey.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, errors.New("根证书私钥不是 ECDSA，拒绝使用")
+	}
+	return &caState{
+		cert:    cert,
+		certPEM: certPEM,
+		key:     key,
+		leaves:  make(map[string]tls.Certificate),
+	}, nil
+}
+
+// generateCA 生成一张新的根证书并落盘。仅在证书目录为空时由 getCA 调用。
+func generateCA() (*caState, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -103,7 +142,7 @@ func getCA() (*caState, error) {
 		return nil, err
 	}
 
-	certPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
 	keyDER, err := x509.MarshalECPrivateKey(key)
 	if err != nil {
 		return nil, err
@@ -113,10 +152,12 @@ func getCA() (*caState, error) {
 	_ = os.WriteFile(caCertPath(), certPEM, 0644)
 	_ = os.WriteFile(caKeyPath(), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0600)
 
-	ca.cert = cert
-	ca.certPEM = certPEM
-	ca.key = key
-	return ca, nil
+	return &caState{
+		cert:    cert,
+		certPEM: certPEM,
+		key:     key,
+		leaves:  make(map[string]tls.Certificate),
+	}, nil
 }
 
 // leafCert returns a cached (or freshly-generated) TLS leaf certificate for

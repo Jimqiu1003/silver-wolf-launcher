@@ -2,6 +2,12 @@
   import { onMount, onDestroy } from 'svelte'
   import { api, errText } from '../lib/api'
   import type { State } from '../lib/types'
+  import {
+    canStart as canStartSession,
+    modeLabel,
+    phaseLabel,
+    phaseTone,
+  } from '../lib/session'
 
   export let state: State
   export let onRefresh: () => Promise<void>
@@ -45,7 +51,13 @@
     !state.compatible ? `客户端与服务端版本不一致：${state.compatMsg}` : '',
   ].filter(Boolean)
 
-  $: canStart = blockers.length === 0 && !state.running.game
+  // 会话状态来自会话进程写的共享文件，不是进程名猜测。
+  $: sessionActive = state.running.session
+  $: canStart = canStartSession({ session: sessionActive, game: state.running.game, blockers })
+
+  $: phaseText = phaseLabel(state.running.sessionPhase)
+  $: modeText = modeLabel(state.running.sessionMode)
+  $: tone = phaseTone(state.running.sessionPhase)
 </script>
 
 <header class="head">
@@ -54,17 +66,27 @@
     <p class="muted sub">官方客户端与本地私服共用同一份安装。</p>
   </div>
   <div class="actions">
-    <button class="quiet" on:click={() => act(() => api.stopServer())} disabled={busy || !state.running.server}>
+    <button class="quiet" on:click={() => act(() => api.stopServer())} disabled={busy || !state.running.server || state.running.game}>
       停止服务端
     </button>
-    <button on:click={() => act(() => api.startOfficial())} disabled={busy || state.running.game}>
+    <button on:click={() => act(() => api.startOfficial())} disabled={busy || state.running.game || sessionActive}>
       官方服
     </button>
     <button class="primary" on:click={() => act(() => api.startPrivate())} disabled={busy || !canStart}>
-      {state.running.game ? '游戏运行中' : '启动私服'}
+      {state.running.game ? '游戏运行中' : sessionActive ? '会话进行中' : '启动私服'}
     </button>
   </div>
 </header>
+
+{#if sessionActive}
+  <div class="session-bar">
+    <span class="dot" data-tone={tone} />
+    <span class="session-mode">{modeText}</span>
+    <span class="session-phase">{phaseText}</span>
+    {#if state.running.sessionMsg}<span class="session-msg">{state.running.sessionMsg}</span>{/if}
+    <span class="session-pid mono">PID {state.running.sessionPid}</span>
+  </div>
+{/if}
 
 <p class="modes">
   <span class="mode"><b>官方服</b> 只打开 miHoYo Launcher，不注入、不改代理、不装证书。</span>
@@ -132,6 +154,23 @@
   .sub { margin-top: 5px; font-size: 13px; }
   .actions { display: flex; gap: 10px; flex: none; }
 
+  .session-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 18px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: var(--panel);
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .session-mode { color: var(--text); font-weight: 500; }
+  .session-phase { color: var(--accent); }
+  .session-msg { color: var(--dim); }
+  .session-pid { margin-left: auto; color: var(--dim); font-size: 11px; }
+
   .modes {
     display: flex;
     flex-wrap: wrap;
@@ -178,3 +217,5 @@
   .log-panel { display: flex; flex-direction: column; min-height: 0; }
   pre.log { max-height: calc(100vh - 520px); min-height: 180px; }
 </style>
+
+

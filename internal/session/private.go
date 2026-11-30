@@ -49,7 +49,7 @@ type PrivateOptions struct {
 }
 
 // StartPrivate 按既定顺序编排私服会话，阻塞直到游戏退出。
-func StartPrivate(o PrivateOptions) error {
+func StartPrivate(o PrivateOptions) (err error) {
 	out := o.Out
 	if out == nil {
 		out = os.Stdout
@@ -70,6 +70,18 @@ func StartPrivate(o PrivateOptions) error {
 	if err := config.ValidateCA(cfg.CAPath); err != nil {
 		return fmt.Errorf("根证书未就绪: %w", err)
 	}
+	// 证书必须在启动前确认「可用且已被信任」：失效时游戏侧只表现为 TLS 握手失败，
+	// 现象是「卡在登录」，从日志里几乎看不出是证书问题。
+	caStatus, err := patchproxy.DiagnoseCA(cfg.CAPath)
+	if err != nil {
+		return fmt.Errorf("根证书不可用: %w", err)
+	}
+	if !caStatus.TrustedUser {
+		return fmt.Errorf(
+			"根证书未被当前用户信任（%s，到期 %s），MITM 会因证书不受信任而失败。\n"+
+				"  把 %s 安装到「当前用户 → 受信任的根证书颁发机构」后重试",
+			caStatus.Thumbprint, caStatus.NotAfter, caStatus.Path)
+	}
 	if err := config.ValidateHookDLL(cfg.HookDLL); err != nil {
 		return fmt.Errorf("注入 DLL 未就绪: %w", err)
 	}
@@ -85,10 +97,41 @@ func StartPrivate(o PrivateOptions) error {
 		modPkg = pkg
 	}
 
-	clientVer, _ := hsr.ClientVersion(cfg.GamePath)
+	// ---------------- 服务端身份与版本闸门 ----------------
+	//
+	// 顺序很重要：先确定「到底用哪一个服务端目录」，再谈版本。
+	// 以前是直接信 cfg.ServerPath，而服务端可能已经在跑——那个进程完全
+	// 可能是另一个版本目录里的，于是版本检查查的和实际跑的不是同一个东西。
+
+	clientVer, err := hsr.ClientVersion(cfg.GamePath)
+	if err != nil || clientVer == "" {
+		return fmt.Errorf("读取客户端版本失败（%s），拒绝启动：无法确认与服务端版本匹配", cfg.GamePath)
+	}
+
 	srv := hsr.Server{Dir: cfg.ServerPath, Name: filepath.Base(cfg.ServerPath)}
-	declared := srv.DeclaredVersion()
-	if clientVer != "" && declared != "" && !hsr.Compatible(clientVer, declared) {
+	if pid, exe, running := RunningServer(); running {
+		if exe == "" {
+			return fmt.Errorf("检测到服务端进程（PID %d），但读不到它的可执行文件路径，无法确认版本，拒绝启动", pid)
+		}
+		if !srv.MatchesExe(exe) {
+			return fmt.Errorf(
+				"正在运行的服务端是 %s（PID %d），与配置指向的 %s 不一致，拒绝复用。\n"+
+					"  先执行 `silverwolf-cli stop` 停掉它，或用 `silverwolf-cli server use <版本>` 把配置对齐",
+				filepath.Dir(exe), pid, cfg.ServerPath)
+		}
+		// 以**正在运行的进程**所在的目录为准，而不是配置里的路径。
+		srv = hsr.Server{Dir: filepath.Dir(exe), Name: filepath.Base(filepath.Dir(exe))}
+	}
+
+	// 版本读取失败一律拒绝启动：拿目录名顶替会让版本不明的服务端静默通过。
+	declared, err := srv.DeclaredVersionStrict()
+	if err != nil {
+		return fmt.Errorf("%w\n  服务端从未成功启动过时不会有这个文件，先单独启动一次服务端", err)
+	}
+	if prodVer := srv.ProductVersion(); prodVer == "" {
+		return fmt.Errorf("读不到服务端程序版本（%s），拒绝启动", srv.Exe())
+	}
+	if !hsr.Compatible(clientVer, declared) {
 		return fmt.Errorf("版本不匹配：客户端 %s，服务端声明 %s。请先对齐版本再启动",
 			clientVer, declared)
 	}
@@ -97,6 +140,14 @@ func StartPrivate(o PrivateOptions) error {
 	// 挂到超时，而现象只是「服务端没起来」，极难归因。
 	rt, err := srv.Runtime()
 	if err != nil {
+		return err
+	}
+	if err := rt.Validate(); err != nil {
+		return err
+	}
+	// ADR-006：整条链路只用 loopback 字面量。配成 LAN IP 时客户端会被指到
+	// 那个地址，本地代理不在路径上，链路设计直接失效——必须在启动前拦住。
+	if err := rt.ValidateLoopback(); err != nil {
 		return err
 	}
 	if err := rt.CheckPorts(cfg.HTTPPort, cfg.GamePort); err != nil {
@@ -117,6 +168,32 @@ func StartPrivate(o PrivateOptions) error {
 		}
 		return ErrRelaunching
 	}
+
+	// 跨进程会话互斥。放在提权之后：提权前的进程会把工作交出去并立即退出，
+	// 那时拿锁没有意义，反而会和真正干活的进程抢。
+	lock, err := AcquireLock()
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+
+	self := os.Getpid()
+	report := func(phase, msg string, gamePID int) {
+		_ = WriteStatus(Status{
+			Mode: string(lifecycle.ModePrivate), Phase: phase,
+			PID: self, Message: msg, GamePID: gamePID,
+		})
+	}
+	// 无论正常结束、失败还是 panic 收尾，都不能把状态文件留给下一个进程误读。
+	defer func() {
+		if err != nil && !errors.Is(err, ErrRelaunching) {
+			report("failed", err.Error(), 0)
+			return
+		}
+		_ = ClearStatus()
+	}()
+
+	report("starting", "已取得会话独占锁", 0)
 
 	r := &runner{out: out}
 	sessPath, err := r.openSessionLog(o.LogDir)
@@ -140,12 +217,14 @@ func StartPrivate(o PrivateOptions) error {
 	if err := m.To(lifecycle.StateStarting); err != nil {
 		return err
 	}
+	report("starting", "正在启动服务端", 0)
 
 	// ---------------- 服务端 ----------------
 	serverStarted := false
-	if existing, _ := proc.FindByName("March7thHoney"); len(existing) > 0 {
-		r.printf("服务端已在运行（PID %d），直接复用", existing[0].Pid)
-		m.Record(fmt.Sprintf("复用服务端 PID %d", existing[0].Pid))
+	if pid, exe, running := RunningServer(); running {
+		// 到这里身份已经校验过（目录与配置一致），直接复用。
+		r.printf("服务端已在运行（PID %d，%s），直接复用", pid, exe)
+		m.Record(fmt.Sprintf("复用服务端 PID %d", pid))
 	} else {
 		logPath := hsr.ServerLogPath(cfg.ServerPath)
 		cmd, err := srv.Start(hsr.StartOptions{LogPath: logPath})
@@ -160,25 +239,25 @@ func StartPrivate(o PrivateOptions) error {
 	}
 
 	ctx := context.Background()
-	r.printf("等待服务端就绪（最多 %s）...", timeout)
-	if err := hsr.WaitTCP(ctx, cfg.HTTPPort, timeout); err != nil {
+	r.printf("等待服务端就绪（TCP+UDP 共用 %s 截止）...", timeout)
+	if err := hsr.WaitPorts(ctx, cfg.HTTPPort, cfg.GamePort, timeout); err != nil {
 		_ = m.To(lifecycle.StateFailed)
 		if serverStarted {
 			r.printf("提示：服务端已启动但端口未就绪，可用 `silverwolf-cli stop` 收尾")
 		}
 		return err
 	}
-	m.Record(fmt.Sprintf("TCP %d 就绪", cfg.HTTPPort))
-	if err := hsr.WaitUDP(ctx, cfg.GamePort, timeout); err != nil {
-		_ = m.To(lifecycle.StateFailed)
-		return err
-	}
-	m.Record(fmt.Sprintf("UDP %d 就绪", cfg.GamePort))
+	m.Record(fmt.Sprintf("TCP %d / UDP %d 就绪", cfg.HTTPPort, cfg.GamePort))
 
 	// ---------------- 代理 ----------------
 	if err := patchproxy.SetCADir(cfg.CAPath); err != nil {
 		_ = m.To(lifecycle.StateFailed)
 		return fmt.Errorf("加载根证书失败: %w", err)
+	}
+	// 私钥若可被其他用户读取，等于本机任何进程都能伪造任意域名的证书。
+	// 只警告不自动改：改系统 ACL 属于需要用户授权的操作。
+	if ok, detail, aclErr := patchproxy.KeyFileACLIsPrivate(caStatus.KeyPath); aclErr == nil && !ok {
+		r.printf("警告：私钥权限过宽（%s）——建议限制为仅当前用户可读：%s", detail, caStatus.KeyPath)
 	}
 	target := fmt.Sprintf("http://127.0.0.1:%d", cfg.HTTPPort)
 	p, err := patchproxy.New(target, patchproxy.DefaultPatchOptions())
@@ -233,7 +312,16 @@ func StartPrivate(o PrivateOptions) error {
 		r.printf("注入 %s", d)
 	}
 	game := filepath.Join(cfg.GamePath, "StarRail.exe")
-	gameProc, err := win.Launch(game, dlls, env)
+	gameProc, injections, err := win.Launch(game, dlls, env)
+	// 无论成败都先逐条报告：CyreneHook 与 SRMI 的失败含义完全不同，
+	// 混成一句「注入失败」就没法归因。
+	for _, res := range injections {
+		if res.OK {
+			r.printf("  注入成功 %s", res.DLL)
+		} else {
+			r.printf("  注入失败 %s：%s", res.DLL, res.Err)
+		}
+	}
 	if err != nil {
 		p.Stop()
 		_ = m.To(lifecycle.StateFailed)
@@ -245,6 +333,7 @@ func StartPrivate(o PrivateOptions) error {
 	if err := m.To(lifecycle.StateRunning); err != nil {
 		return err
 	}
+	report("running", "游戏已启动，私服链路就绪", int(gameProc.Pid()))
 
 	r.printf("")
 	r.printf("私服模式已就绪。游戏退出后本进程会自动收尾。")
@@ -263,6 +352,7 @@ func StartPrivate(o PrivateOptions) error {
 	if err := m.To(lifecycle.StateCleaning); err != nil {
 		return err
 	}
+	report("cleaning", "游戏已退出，正在收尾", 0)
 	p.Stop()
 	m.Record("代理已停止")
 

@@ -52,9 +52,24 @@ type Proxy struct {
 	ln       net.Listener
 	stopOnce sync.Once
 	wg       sync.WaitGroup
+
+	// 连接跟踪。Stop 必须能把仍然开着的连接关掉：空闲的 keep-alive 连接
+	// 不会自己结束，只关监听器的话 wg.Wait() 会一直等下去。
+	mu     sync.Mutex
+	conns  map[net.Conn]struct{}
+	closed bool
+
 	ec2bFile string      // CyreneHook.dll hand-off: raw Ec2b blob from query_gateway ("" disables)
 	ec2bDone atomic.Bool // capture is one-shot
 }
+
+// 网络超时与上限。都是「本地代理不该无限等」的边界值。
+const (
+	dialTimeout   = 10 * time.Second // 连上游
+	headerTimeout = 20 * time.Second // 等上游响应头
+	maxPatchBody  = 8 << 20          // 需要改写 body 时的缓冲上限
+	stopTimeout   = 5 * time.Second  // Stop 等待在途连接收尾的上限
+)
 
 // New creates a Proxy that forwards intercepted traffic to targetURL.
 // targetURL must be an absolute URL with a host (e.g. "https://server.march7th.cc").
@@ -78,6 +93,13 @@ func New(targetURL string, opts PatchOptions) (*Proxy, error) {
 				// plain HTTP). Upstream cert validation is not a security boundary
 				// for a local redirect proxy, so skip it.
 				TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+				// 上游可能是已关闭的私服：不设超时会让 forward 永久挂住，
+				// 进而让 Stop 也等不到。
+				DialContext:           (&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}).DialContext,
+				TLSHandshakeTimeout:   dialTimeout,
+				ResponseHeaderTimeout: headerTimeout,
+				ExpectContinueTimeout: time.Second,
+				IdleConnTimeout:       30 * time.Second,
 			},
 			// Pass redirects back to the game instead of following them.
 			CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -140,10 +162,36 @@ func (p *Proxy) Start(preferredPort int) (int, error) {
 	return ln.Addr().(*net.TCPAddr).Port, nil
 }
 
-// Stop closes the listener and waits for all in-flight connections to finish.
+// Stop closes the listener, closes every in-flight connection, then waits for the
+// handlers to return.
+//
+// 为什么必须主动关连接：客户端的 keep-alive 连接与隧道连接都不会自己结束，
+// 只关监听器的话 wg.Wait() 会永久阻塞，会话就卡在「正在收尾」。
+//
+// 等待本身也有上限：万一某个 handler 卡在不可中断的系统调用上，
+// 不能让整个进程陪着一起等。
 func (p *Proxy) Stop() {
-	p.stopOnce.Do(func() { p.ln.Close() })
-	p.wg.Wait()
+	p.stopOnce.Do(func() {
+		p.mu.Lock()
+		p.closed = true
+		if p.ln != nil {
+			_ = p.ln.Close()
+		}
+		for c := range p.conns {
+			_ = c.Close()
+		}
+		p.mu.Unlock()
+	})
+
+	done := make(chan struct{})
+	go func() {
+		p.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(stopTimeout):
+	}
 }
 
 func (p *Proxy) accept() {
@@ -152,9 +200,29 @@ func (p *Proxy) accept() {
 		if err != nil {
 			return
 		}
+
+		// 登记与 wg.Add 必须和 closed 检查在同一把锁内：
+		// 否则 Stop 之后仍可能有 Add，而 Add 与 Wait 并发是 WaitGroup 的误用。
+		p.mu.Lock()
+		if p.closed {
+			p.mu.Unlock()
+			_ = conn.Close()
+			return
+		}
+		if p.conns == nil {
+			p.conns = make(map[net.Conn]struct{})
+		}
+		p.conns[conn] = struct{}{}
 		p.wg.Add(1)
+		p.mu.Unlock()
+
 		go func(c net.Conn) {
 			defer p.wg.Done()
+			defer func() {
+				p.mu.Lock()
+				delete(p.conns, c)
+				p.mu.Unlock()
+			}()
 			p.handle(c)
 		}(conn)
 	}
@@ -241,7 +309,7 @@ func (p *Proxy) mitm(conn net.Conn, hostname string) {
 func (p *Proxy) tunnel(conn net.Conn, addr string) {
 	start := time.Now()
 	hostname := hostOnly(addr)
-	up, err := net.Dial("tcp", addr)
+	up, err := net.DialTimeout("tcp", addr, dialTimeout)
 	if err != nil {
 		report(Event{
 			Time: start, Method: http.MethodConnect, Host: hostname,
@@ -252,14 +320,22 @@ func (p *Proxy) tunnel(conn net.Conn, addr string) {
 	}
 	defer up.Close()
 	var sent atomic.Int64
-	done := make(chan struct{}, 1)
+	done := make(chan struct{})
 	go func() {
 		n, _ := io.Copy(up, conn)
 		sent.Add(n)
-		done <- struct{}{}
+		// 半关闭：客户端说完了要告诉上游，否则对端会一直等更多数据，
+		// 两个方向就都停在这里。
+		if cw, ok := up.(interface{ CloseWrite() error }); ok {
+			_ = cw.CloseWrite()
+		}
+		close(done)
 	}()
 	n, _ := io.Copy(conn, up)
 	sent.Add(n)
+	if cw, ok := conn.(interface{ CloseWrite() error }); ok {
+		_ = cw.CloseWrite()
+	}
 	<-done
 
 	report(Event{
@@ -352,7 +428,15 @@ func (p *Proxy) forward(w io.Writer, req *http.Request, isTLS bool, mitmHost str
 	// responses pass through untouched.
 	ct := resp.Header.Get("Content-Type")
 	if (patching && isTextContent(ct)) || capture {
-		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<20)) // 8 MiB cap
+		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxPatchBody+1))
+		if readErr == nil && int64(len(raw)) > maxPatchBody {
+			// 超过缓冲上限时不能把截断的 body 当成完整响应发回去——
+			// 那会静默产出损坏的 JSON/HTML。宁可明确失败。
+			emit(http.StatusBadGateway, 0)
+			_, _ = io.WriteString(w,
+				"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+			return false
+		}
 		if readErr == nil {
 			if capture {
 				p.captureEc2b(raw)
@@ -427,3 +511,11 @@ type bufferedConn struct {
 }
 
 func (b *bufferedConn) Read(p []byte) (int, error) { return b.r.Read(p) }
+
+// CloseWrite 透传半关闭：tunnel 要靠它把 EOF 传给对端。
+func (b *bufferedConn) CloseWrite() error {
+	if cw, ok := b.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return nil
+}

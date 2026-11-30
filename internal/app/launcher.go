@@ -20,6 +20,7 @@ import (
 	"silver-wolf-launcher/internal/hsr"
 	"silver-wolf-launcher/internal/netenv"
 	"silver-wolf-launcher/internal/proc"
+	"silver-wolf-launcher/internal/session"
 	"silver-wolf-launcher/internal/srmi"
 	"silver-wolf-launcher/internal/version"
 )
@@ -140,6 +141,7 @@ type Net struct {
 	ProxyOn      bool     `json:"proxyOn"`
 	ProxyAddr    string   `json:"proxyAddr"`
 	LoopbackOnly bool     `json:"loopbackOnly"`
+	LoopbackMsg  string   `json:"loopbackMsg"`
 }
 
 // Running 是运行态。
@@ -149,6 +151,12 @@ type Running struct {
 	Session bool `json:"session"`
 	GamePID int  `json:"gamePid"`
 	SrvPID  int  `json:"srvPid"`
+
+	// 会话状态来自会话进程写的共享文件，而不是进程名猜测。
+	SessionMode  string `json:"sessionMode"`
+	SessionPhase string `json:"sessionPhase"`
+	SessionPID   int    `json:"sessionPid"`
+	SessionMsg   string `json:"sessionMsg"`
 }
 
 // State 是首页/各页共用的完整快照。
@@ -164,7 +172,22 @@ type State struct {
 	Ports      Ports         `json:"ports"`
 	Net        Net           `json:"net"`
 	Running    Running       `json:"running"`
+	ServerRun  ServerRun     `json:"serverRun"`
 	Config     config.Config `json:"config"`
+}
+
+// ServerRun 描述**正在运行**的那个服务端进程的身份。
+//
+// 与 State.Server 的区别：Server 是配置指向的目录，ServerRun 是实际在跑的进程。
+// 两者不一致时必须显式告诉用户——这正是「静默复用错版本」的现场。
+type ServerRun struct {
+	Running  bool   `json:"running"`
+	PID      int    `json:"pid"`
+	Exe      string `json:"exe"`
+	Dir      string `json:"dir"`
+	Version  string `json:"version"`
+	Mismatch bool   `json:"mismatch"`
+	Message  string `json:"message"`
 }
 
 // Snapshot 汇总当前状态。只读，不改任何东西。
@@ -258,7 +281,22 @@ func (l *Launcher) Snapshot() (State, error) {
 	st.Net = Net{
 		Notes: r.Notes(), TunnelUp: r.TunnelUp(),
 		ProxyOn: r.ProxyOn, ProxyAddr: r.ProxyAddr,
-		LoopbackOnly: true,
+	}
+	// loopback 不是常量，而是读服务端配置算出来的：
+	// 硬编码成 true 会让界面永远显示「符合设计」，哪怕配置已经指向 LAN IP。
+	if config.ValidateServer(cfg.ServerPath) == nil {
+		if rt, err := srv.Runtime(); err == nil {
+			if err := rt.ValidateLoopback(); err != nil {
+				st.Net.LoopbackOnly = false
+				st.Net.LoopbackMsg = err.Error()
+			} else {
+				st.Net.LoopbackOnly = true
+			}
+		} else {
+			st.Net.LoopbackMsg = "读不到服务端配置，无法确认 loopback"
+		}
+	} else {
+		st.Net.LoopbackMsg = "服务端未就绪，无法确认 loopback"
 	}
 
 	// 进程：一次全表扫描同时找两个目标，不做两轮。
@@ -274,6 +312,33 @@ func (l *Launcher) Snapshot() (State, error) {
 				st.Running.Server, st.Running.SrvPID = true, p.Pid
 			}
 		}
+	}
+	// 正在运行的服务端身份：配置说一套、进程可能是另一套
+	if pid, exe, running := session.RunningServer(); running {
+		run := ServerRun{Running: true, PID: pid, Exe: exe}
+		if exe == "" {
+			run.Message = "读不到该进程的可执行文件路径，无法确认版本"
+			run.Mismatch = true
+		} else {
+			run.Dir = filepath.Dir(exe)
+			run.Version = l.cached(exe, func() string {
+				return hsr.Server{Dir: run.Dir, Name: filepath.Base(run.Dir)}.ProductVersion()
+			})
+			if !strings.EqualFold(filepath.Clean(run.Dir), filepath.Clean(cfg.ServerPath)) {
+				run.Mismatch = true
+				run.Message = "运行中的服务端与配置指向的目录不一致"
+			}
+		}
+		st.ServerRun = run
+	}
+
+	// 会话状态：以会话进程写的共享状态为准
+	if s, ok := l.activeSession(); ok {
+		st.Running.Session = true
+		st.Running.SessionMode = s.Mode
+		st.Running.SessionPhase = s.Phase
+		st.Running.SessionPID = s.PID
+		st.Running.SessionMsg = s.Message
 	}
 	return st, nil
 }
@@ -309,7 +374,7 @@ func buildChain(cfg config.Config) Chain {
 //
 // 不在本进程里跑：会话需要管理员权限，而提权意味着换一个进程。
 // 这里只负责拉起自身带 --private 的子进程，子进程会按需自己再提权一次。
-// 界面通过轮询 Snapshot 观察结果。
+// 互斥由子进程里的跨进程锁保证；界面这一层的检查只是为了早点给出人话提示。
 func (l *Launcher) StartPrivate() (string, error) {
 	cfg, err := config.Load()
 	if err != nil {
@@ -324,24 +389,16 @@ func (l *Launcher) StartPrivate() (string, error) {
 	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
 		return "", fmt.Errorf("StarRail.exe 已在运行（PID %d）", g[0].Pid)
 	}
-
-	self, err := os.Executable()
-	if err != nil {
-		return "", err
+	if s, ok := l.activeSession(); ok {
+		return "", fmt.Errorf("已有%s会话在运行（%s），不能再启动", modeLabel(s.Mode), s.Phase)
 	}
-	cmd := exec.Command(self, "--private")
-	cmd.Dir = filepath.Dir(self)
-	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("拉起私服会话失败: %w", err)
-	}
-	go func() { _, _ = cmd.Process.Wait() }()
-	return "已请求启动私服会话，确认 UAC 后游戏会自动拉起。", nil
+	return l.spawnSession("private", "已请求启动私服会话，确认 UAC 后游戏会自动拉起。")
 }
 
-// StartOfficial 打开官方启动器。
+// StartOfficial 以会话形式打开官方启动器。
 //
-// 官方模式不注入、不改代理、不装证书——只把 miHoYo Launcher 拉起来。
-// 与私服模式互斥：同一份客户端只允许一个 StarRail.exe。
+// 官方模式不注入、不改代理、不装证书，但同样占用会话锁——
+// 否则「官方服开着、再点启动私服」就会绕过互斥。
 func (l *Launcher) StartOfficial() (string, error) {
 	cfg, err := config.Load()
 	if err != nil {
@@ -353,35 +410,71 @@ func (l *Launcher) StartOfficial() (string, error) {
 	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
 		return "", fmt.Errorf("StarRail.exe 已在运行（PID %d），先退出游戏", g[0].Pid)
 	}
-
 	// 客户端在 miHoYo Launcher\games\Star Rail Game，启动器在上两级。
 	launcher := filepath.Join(filepath.Dir(filepath.Dir(cfg.GamePath)), "launcher.exe")
 	if _, err := os.Stat(launcher); err != nil {
 		return "", fmt.Errorf("找不到官方启动器: %s", launcher)
 	}
-
-	cmd := exec.Command(launcher)
-	cmd.Dir = filepath.Dir(launcher)
-	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("启动官方启动器失败: %w", err)
+	if s, ok := l.activeSession(); ok {
+		return "", fmt.Errorf("已有%s会话在运行（%s），不能再启动", modeLabel(s.Mode), s.Phase)
 	}
-	go func() { _, _ = cmd.Process.Wait() }()
-	return "已打开 miHoYo Launcher。官方模式不做任何代理或注入改动，请在窗口里点「开始游戏」。", nil
+	return l.spawnSession("official", "已请求打开官方启动器。官方模式不做任何代理或注入改动。")
 }
 
-// StopServer 优雅停止服务端。
-func (l *Launcher) StopServer() (string, error) {
-	list, err := proc.FindByName("March7thHoney")
+// spawnSession 拉起自身的一个会话子进程，并先写一份占位状态。
+//
+// 占位状态的作用：子进程接管前（还要过 UAC）界面也能看到「正在启动」，
+// 而不是有两三秒的空窗。若子进程立刻退出（比如 UAC 被取消），
+// 它的 PID 会失效，activeSession 会把这个占位状态判为陈旧并清掉。
+func (l *Launcher) spawnSession(mode, okMsg string) (string, error) {
+	self, err := os.Executable()
 	if err != nil {
 		return "", err
 	}
-	if len(list) == 0 {
+	cmd := exec.Command(self, "--"+mode)
+	cmd.Dir = filepath.Dir(self)
+	if err := cmd.Start(); err != nil {
+		return "", fmt.Errorf("拉起%s会话失败: %w", mode, err)
+	}
+	_ = session.WriteStatus(session.Status{
+		Mode: mode, Phase: "starting", PID: cmd.Process.Pid,
+		Message: "等待会话进程接管",
+	})
+	go func() { _, _ = cmd.Process.Wait() }()
+	return okMsg, nil
+}
+
+// activeSession 返回当前活跃会话。
+//
+// 判据是「状态文件存在，且其中记录的进程还活着」。只信文件不行——
+// 会话进程被强杀会留下陈旧状态，那会把界面永久锁死在「有会话」。
+func (l *Launcher) activeSession() (session.Status, bool) {
+	return session.Active()
+}
+
+func modeLabel(mode string) string {
+	if mode == "official" {
+		return "官方服"
+	}
+	return "私服"
+}
+
+// StopServer 优雅停止服务端。
+//
+// 游戏运行期间禁止停服：服务端一停，游戏侧只会表现为断线或卡死，
+// 玩家多半已经进了场景，损失的是存档而不是时间。
+func (l *Launcher) StopServer() (string, error) {
+	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
+		return "", fmt.Errorf("游戏正在运行（PID %d），请先从游戏内正常退出，再停止服务端", g[0].Pid)
+	}
+	pid, exe, running := session.RunningServer()
+	if !running {
 		return "服务端未在运行。", nil
 	}
-	if err := hsr.StopGraceful(list[0].Pid, 20*time.Second); err != nil {
+	if err := hsr.StopGraceful(pid, 20*time.Second); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("服务端 PID %d 已退出。", list[0].Pid), nil
+	return fmt.Sprintf("服务端 PID %d（%s）已退出。", pid, filepath.Dir(exe)), nil
 }
 
 // ServerUse 切换服务端版本，并对齐端口。
@@ -392,6 +485,17 @@ func (l *Launcher) ServerUse(target string) (string, error) {
 	}
 	if strings.TrimSpace(target) == "" {
 		return "", errors.New("未指定版本")
+	}
+	// 运行时禁止切换：配置一改，正在跑的进程与配置就不再对应，
+	// 之后所有版本判断都会对着错误的对象做。
+	if s, ok := l.activeSession(); ok {
+		return "", fmt.Errorf("会话进行中（%s · %s），不能切换服务端版本", modeLabel(s.Mode), s.Phase)
+	}
+	if pid, exe, running := session.RunningServer(); running {
+		return "", fmt.Errorf("服务端正在运行（PID %d，%s），先停止再切换版本", pid, filepath.Dir(exe))
+	}
+	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
+		return "", fmt.Errorf("游戏正在运行（PID %d），不能切换服务端版本", g[0].Pid)
 	}
 	sandbox := filepath.Dir(cfg.ServerPath)
 	servers, err := hsr.FindServers(sandbox)

@@ -49,8 +49,28 @@ func WaitUDP(ctx context.Context, port int, timeout time.Duration) error {
 		fmt.Sprintf("UDP %d", port))
 }
 
-func wait(ctx context.Context, timeout time.Duration, ready func() bool, label string) error {
+// WaitPorts 用**同一个 deadline** 依次等 TCP 与 UDP 就绪。
+//
+// 以前是两次独立调用、各给一份 timeout：最坏情况要等 2×timeout，
+// 而且第一个已经超时后第二个还会再等满一轮。端口是同时起来的，
+// 共用一个截止时间才反映「服务端到底有没有起来」这件事。
+func WaitPorts(ctx context.Context, httpPort, gamePort int, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
+	if err := waitUntil(ctx, deadline,
+		func() bool { return TCPOpen(httpPort, 400*time.Millisecond) },
+		fmt.Sprintf("TCP %d", httpPort)); err != nil {
+		return err
+	}
+	return waitUntil(ctx, deadline,
+		func() bool { return UDPListening(gamePort) },
+		fmt.Sprintf("UDP %d", gamePort))
+}
+
+func wait(ctx context.Context, timeout time.Duration, ready func() bool, label string) error {
+	return waitUntil(ctx, time.Now().Add(timeout), ready, label)
+}
+
+func waitUntil(ctx context.Context, deadline time.Time, ready func() bool, label string) error {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 
@@ -59,7 +79,7 @@ func wait(ctx context.Context, timeout time.Duration, ready func() bool, label s
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("等待 %s 就绪超时（%s）", label, timeout)
+			return fmt.Errorf("等待 %s 就绪超时（截止 %s）", label, deadline.Format("15:04:05"))
 		}
 		select {
 		case <-ctx.Done():

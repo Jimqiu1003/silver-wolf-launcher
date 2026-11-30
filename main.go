@@ -35,12 +35,34 @@ import (
 var assets embed.FS
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "--private" {
-		os.Exit(runPrivate())
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "--private":
+			os.Exit(runPrivate())
+		case "--official":
+			os.Exit(runOfficial())
+		}
 	}
 	if err := runGUI(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// runOfficial 以会话进程形式跑官方模式，返回进程退出码。
+//
+// 与 --private 一样，界面通过拉起子进程来跑会话：会话要持有跨进程锁并写共享状态，
+// 而界面本身不能持有锁（界面一关锁就没了，游戏还在跑却能再启动一次）。
+func runOfficial() int {
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "读取配置失败:", err)
+		return 1
+	}
+	if err := session.StartOfficial(session.OfficialOptions{Cfg: cfg, Out: io.Discard}); err != nil {
+		fmt.Fprintln(os.Stderr, "官方模式失败:", err)
+		return 1
+	}
+	return 0
 }
 
 // runPrivate 执行一次私服会话，返回进程退出码。

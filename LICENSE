@@ -1,6 +1,10 @@
 MIT License
 
-Copyright (c) 2025 Firefly Shelter
+Copyright (c) 2026 Silver Wolf Launcher contributors
+Portions Copyright (c) 2025 Firefly Shelter (CyreneLauncher)
+
+The proxy in internal/upstream/cyrene/patchproxy is derived from CyreneLauncher's
+pkg/patch-proxy, which is MIT licensed. Its copyright notice is retained above.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

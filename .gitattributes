@@ -1,0 +1,19 @@
+# 统一行尾。
+#
+# 不加这个文件时，Windows 上 core.autocrlf=true 会在 checkout 时把 LF 转成 CRLF，
+# 而 gofmt 要求 LF——CI 上会报告「全仓所有 Go 文件未格式化」，本地却看不出来
+# （本地文件是工具直接写的 LF，没经过 checkout 转换）。
+* text=auto eol=lf
+
+# 二进制：不要让 git 尝试转换或做 diff 文本化
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.dds binary
+*.zip binary
+*.rar binary
+*.exe binary
+*.dll binary
+*.p12 binary
+*.pfx binary

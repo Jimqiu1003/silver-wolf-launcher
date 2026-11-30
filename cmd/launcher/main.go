@@ -119,6 +119,13 @@ func cmdStatus() error {
 	fmt.Printf("Silver Wolf Launcher CLI %s\n", version)
 	fmt.Printf("配置        %s\n", cfgPath)
 
+	// 会话状态：与界面共用 session.Active()，避免两边判断不一致
+	if st, ok := session.Active(); ok {
+		fmt.Printf("会话        %s · %s（PID %d）%s\n", st.Mode, st.Phase, st.PID, st.Message)
+	} else {
+		fmt.Printf("会话        无\n")
+	}
+
 	// 客户端
 	clientOK := config.ValidateGame(cfg.GamePath) == nil
 	clientVer := ""

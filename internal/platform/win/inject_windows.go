@@ -31,6 +31,7 @@ var (
 	procVirtualAllocEx = modKernel32.NewProc("VirtualAllocEx")
 	procVirtualFreeEx  = modKernel32.NewProc("VirtualFreeEx")
 	procCreateRemoteTh = modKernel32.NewProc("CreateRemoteThread")
+	procGetExitCodeTh  = modKernel32.NewProc("GetExitCodeThread")
 )
 
 const (
@@ -39,6 +40,16 @@ const (
 	memRelease    = 0x00008000
 	pageReadWrite = 0x04
 )
+
+// InjectResult 是一次 DLL 注入的结果。
+//
+// 分开记录 CyreneHook（网络重定向）与 SRMI d3d11.dll（模型注入）的结果：
+// 两者失败的含义完全不同，混成一句「注入失败」无法归因。
+type InjectResult struct {
+	DLL string
+	OK  bool
+	Err string
+}
 
 // Process is a launched (and possibly DLL-injected) Windows process.
 // The caller owns the process handle and must call Close when done.
@@ -72,24 +83,24 @@ func (p *Process) Close() {
 //
 // dllPath may be empty — in that case the process is just launched with the
 // extended environment, no injection.
-func Launch(exePath string, dllPaths []string, extraEnv map[string]string) (*Process, error) {
+func Launch(exePath string, dllPaths []string, extraEnv map[string]string) (*Process, []InjectResult, error) {
 	absExe, err := filepath.Abs(exePath)
 	if err != nil {
-		return nil, fmt.Errorf("resolve exe: %w", err)
+		return nil, nil, fmt.Errorf("resolve exe: %w", err)
 	}
 
 	exeUTF16, err := syscall.UTF16PtrFromString(absExe)
 	if err != nil {
-		return nil, fmt.Errorf("encode exe path: %w", err)
+		return nil, nil, fmt.Errorf("encode exe path: %w", err)
 	}
 	cmdLineUTF16, err := syscall.UTF16PtrFromString(`"` + absExe + `"`)
 	if err != nil {
-		return nil, fmt.Errorf("encode cmd line: %w", err)
+		return nil, nil, fmt.Errorf("encode cmd line: %w", err)
 	}
 	workDir := filepath.Dir(absExe)
 	workDirUTF16, err := syscall.UTF16PtrFromString(workDir)
 	if err != nil {
-		return nil, fmt.Errorf("encode work dir: %w", err)
+		return nil, nil, fmt.Errorf("encode work dir: %w", err)
 	}
 
 	envBlock := buildEnvBlock(extraEnv)
@@ -115,30 +126,33 @@ func Launch(exePath string, dllPaths []string, extraEnv map[string]string) (*Pro
 		&si,
 		&pi,
 	); err != nil {
-		return nil, fmt.Errorf("CreateProcess: %w", err)
+		return nil, nil, fmt.Errorf("CreateProcess: %w", err)
 	}
 
 	defer windows.CloseHandle(pi.Thread)
 
+	results := make([]InjectResult, 0, len(dllPaths))
 	for _, dllPath := range dllPaths {
 		if dllPath == "" {
 			continue
 		}
+		name := filepath.Base(dllPath)
 		if err := injectDLL(pi.Process, dllPath); err != nil {
-			// 带上 DLL 名：多 DLL 注入失败时，必须能直接看出是哪一步断的。
+			results = append(results, InjectResult{DLL: name, OK: false, Err: err.Error()})
 			_ = windows.TerminateProcess(pi.Process, 1)
 			_ = windows.CloseHandle(pi.Process)
-			return nil, fmt.Errorf("注入 %s 失败: %w", filepath.Base(dllPath), err)
+			return nil, results, fmt.Errorf("注入 %s 失败: %w", name, err)
 		}
+		results = append(results, InjectResult{DLL: name, OK: true})
 	}
 
 	if _, err := windows.ResumeThread(pi.Thread); err != nil {
 		_ = windows.TerminateProcess(pi.Process, 1)
 		_ = windows.CloseHandle(pi.Process)
-		return nil, fmt.Errorf("ResumeThread: %w", err)
+		return nil, results, fmt.Errorf("ResumeThread: %w", err)
 	}
 
-	return &Process{handle: pi.Process, pid: pi.ProcessId}, nil
+	return &Process{handle: pi.Process, pid: pi.ProcessId}, results, nil
 }
 
 // injectDLL writes dllPath into the target process's memory and calls
@@ -179,6 +193,9 @@ func injectDLL(hProcess windows.Handle, dllPath string) error {
 	); err != nil {
 		return fmt.Errorf("WriteProcessMemory: %w", err)
 	}
+	if written != bufLen {
+		return fmt.Errorf("WriteProcessMemory 只写入 %d/%d 字节", written, bufLen)
+	}
 
 	kernel32, err := windows.LoadLibrary("kernel32.dll")
 	if err != nil {
@@ -204,6 +221,20 @@ func injectDLL(hProcess windows.Handle, dllPath string) error {
 
 	if _, err := windows.WaitForSingleObject(remoteHandle, windows.INFINITE); err != nil {
 		return fmt.Errorf("WaitForSingleObject(remote): %w", err)
+	}
+
+	// LoadLibraryW 的返回值就是远程线程的退出码：HMODULE，0 表示失败。
+	// 不查这一项的话，「DLL 没加载成功」会被当成「注入成功」，
+	// 后面只能靠 3DMigoto 日志有没有增长去猜。
+	var exitCode uint32
+	if r, _, e := procGetExitCodeTh.Call(
+		uintptr(remoteHandle),
+		uintptr(unsafe.Pointer(&exitCode)),
+	); r == 0 {
+		return fmt.Errorf("GetExitCodeThread: %w", e)
+	}
+	if exitCode == 0 {
+		return fmt.Errorf("LoadLibraryW 返回 0：DLL 加载失败（位数不符 / 缺少依赖 / 路径不可读）")
 	}
 	return nil
 }

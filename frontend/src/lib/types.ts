@@ -42,6 +42,7 @@ export interface Net {
   proxyOn: boolean
   proxyAddr: string
   loopbackOnly: boolean
+  loopbackMsg: string
 }
 
 export interface Running {
@@ -50,6 +51,10 @@ export interface Running {
   session: boolean
   gamePid: number
   srvPid: number
+  sessionMode: string
+  sessionPhase: string
+  sessionPid: number
+  sessionMsg: string
 }
 
 export interface Settings {
@@ -64,6 +69,16 @@ export interface Settings {
   enableMods: boolean
 }
 
+export interface ServerRun {
+  running: boolean
+  pid: number
+  exe: string
+  dir: string
+  version: string
+  mismatch: boolean
+  message: string
+}
+
 export interface State {
   version: string
   client: Component
@@ -76,6 +91,7 @@ export interface State {
   ports: Ports
   net: Net
   running: Running
+  serverRun: ServerRun
   config: Settings
 }
 
@@ -91,3 +107,5 @@ export interface ProxyRow {
   bytes?: number
   dur_ms?: number
 }
+
+

@@ -42,6 +42,15 @@
 
 {#if message}<div class="banner">{message}</div>{/if}
 
+{#if state.serverRun?.mismatch}
+  <div class="banner warn-banner">
+    <strong>运行中的服务端与配置不一致</strong>
+    <p>进程 PID {state.serverRun.pid} · {state.serverRun.dir || '路径未知'}</p>
+    {#if state.serverRun.message}<p>{state.serverRun.message}</p>{/if}
+    <p>启动前会被拒绝。先 <code>silverwolf-cli stop</code>，再切换版本。</p>
+  </div>
+{/if}
+
 <section class="panel">
   <div class="panel-title">
     可用版本
@@ -64,7 +73,7 @@
               {#if r.current}
                 <span class="tag" data-tone="ok">当前</span>
               {:else}
-                <button class="quiet small" disabled={busy} on:click={() => use(r.name)}>切换</button>
+                <button class="quiet small" disabled={busy || state.running.server || state.running.game || state.running.session} on:click={() => use(r.name)}>切换</button>
               {/if}
             </td>
           </tr>
@@ -153,3 +162,5 @@
   .ellipsis { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .warn { color: var(--warn); font-size: 12px; }
 </style>
+
+
