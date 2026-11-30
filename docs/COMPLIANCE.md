@@ -219,8 +219,11 @@ Hash=000000006d15aa95                   ← mod 声明的目标哈希被命中
 即：`Mods` 被递归扫描、`include_recursive=Mods` 生效、mod 的 ini 被解析、
 变量被建立、目标纹理哈希被 3DMigoto 看到。
 
-**未验证** —— 画面上的可见变化。该 mod 默认 `$swapvar=0` 显示 `original.dds`（原版纹理），
-需在纹理绘制期间按 `h` 才会切换；而这次运行卡在了缺口 5 的黑屏上，画面无法用于对比。
+**已验证（2026-11-30，用户实测）** —— 画面上的可见变化。
+`Mods` 目录下的两个 mod（银狼加载画面立绘包 + 绯英 `Evanescia Sonata` 皮肤）
+在游戏内均可见。绯英那套是模型级替换，进场景即可看出换装，不需要按键或特定画面。
+
+这一条至此关闭。
 
 现场已还原：`d3dx.ini` 恢复 `log_level=warning`（备份删除）、`Mods` 清空、无残留进程。
 提取的 mod 副本保留在 `%TEMP%\sw-mod-probe\WelcometoTheCosmicCity`，需要时可直接复装。
@@ -327,4 +330,5 @@ Deserialize CCNGMFEFNKG ... invalid wire type
 | R2.3 端口归属 PID | **仍未实现**，见 R2 报告 §5 |
 | mod 渲染可见性 | **仍未验证**：注入链路与 mod 加载都有强证据，但没装 mod 实测画面 |
 | P6 更新与打包 | 未开始 |
+
 
