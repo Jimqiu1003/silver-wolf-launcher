@@ -50,6 +50,10 @@ export interface Running {
   session: boolean
   gamePid: number
   srvPid: number
+  sessionMode: string
+  sessionPhase: string
+  sessionPid: number
+  sessionMsg: string
 }
 
 export interface Settings {

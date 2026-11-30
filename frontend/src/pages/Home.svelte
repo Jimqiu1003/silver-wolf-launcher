@@ -45,7 +45,19 @@
     !state.compatible ? `客户端与服务端版本不一致：${state.compatMsg}` : '',
   ].filter(Boolean)
 
-  $: canStart = blockers.length === 0 && !state.running.game
+  // 会话状态来自会话进程写的共享文件，不是进程名猜测。
+  $: sessionActive = state.running.session
+  $: canStart = blockers.length === 0 && !state.running.game && !sessionActive
+
+  const phaseLabel: Record<string, string> = {
+    starting: '正在启动',
+    running: '运行中',
+    cleaning: '正在收尾',
+    failed: '启动失败',
+    holding: '已占用',
+  }
+  $: phaseText = phaseLabel[state.running.sessionPhase] ?? state.running.sessionPhase
+  $: modeText = state.running.sessionMode === 'official' ? '官方服' : '私服'
 </script>
 
 <header class="head">
@@ -57,14 +69,24 @@
     <button class="quiet" on:click={() => act(() => api.stopServer())} disabled={busy || !state.running.server}>
       停止服务端
     </button>
-    <button on:click={() => act(() => api.startOfficial())} disabled={busy || state.running.game}>
+    <button on:click={() => act(() => api.startOfficial())} disabled={busy || state.running.game || sessionActive}>
       官方服
     </button>
     <button class="primary" on:click={() => act(() => api.startPrivate())} disabled={busy || !canStart}>
-      {state.running.game ? '游戏运行中' : '启动私服'}
+      {state.running.game ? '游戏运行中' : sessionActive ? '会话进行中' : '启动私服'}
     </button>
   </div>
 </header>
+
+{#if sessionActive}
+  <div class="session-bar">
+    <span class="dot" data-tone={state.running.sessionPhase === 'failed' ? 'bad' : 'ok'} />
+    <span class="session-mode">{modeText}</span>
+    <span class="session-phase">{phaseText}</span>
+    {#if state.running.sessionMsg}<span class="session-msg">{state.running.sessionMsg}</span>{/if}
+    <span class="session-pid mono">PID {state.running.sessionPid}</span>
+  </div>
+{/if}
 
 <p class="modes">
   <span class="mode"><b>官方服</b> 只打开 miHoYo Launcher，不注入、不改代理、不装证书。</span>
@@ -131,6 +153,23 @@
   h1 { font-size: 26px; font-weight: 600; letter-spacing: 0.01em; }
   .sub { margin-top: 5px; font-size: 13px; }
   .actions { display: flex; gap: 10px; flex: none; }
+
+  .session-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 18px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: var(--panel);
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .session-mode { color: var(--text); font-weight: 500; }
+  .session-phase { color: var(--accent); }
+  .session-msg { color: var(--dim); }
+  .session-pid { margin-left: auto; color: var(--dim); font-size: 11px; }
 
   .modes {
     display: flex;

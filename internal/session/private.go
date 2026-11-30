@@ -49,7 +49,7 @@ type PrivateOptions struct {
 }
 
 // StartPrivate 按既定顺序编排私服会话，阻塞直到游戏退出。
-func StartPrivate(o PrivateOptions) error {
+func StartPrivate(o PrivateOptions) (err error) {
 	out := o.Out
 	if out == nil {
 		out = os.Stdout
@@ -118,6 +118,32 @@ func StartPrivate(o PrivateOptions) error {
 		return ErrRelaunching
 	}
 
+	// 跨进程会话互斥。放在提权之后：提权前的进程会把工作交出去并立即退出，
+	// 那时拿锁没有意义，反而会和真正干活的进程抢。
+	lock, err := AcquireLock()
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+
+	self := os.Getpid()
+	report := func(phase, msg string, gamePID int) {
+		_ = WriteStatus(Status{
+			Mode: string(lifecycle.ModePrivate), Phase: phase,
+			PID: self, Message: msg, GamePID: gamePID,
+		})
+	}
+	// 无论正常结束、失败还是 panic 收尾，都不能把状态文件留给下一个进程误读。
+	defer func() {
+		if err != nil && !errors.Is(err, ErrRelaunching) {
+			report("failed", err.Error(), 0)
+			return
+		}
+		_ = ClearStatus()
+	}()
+
+	report("starting", "已取得会话独占锁", 0)
+
 	r := &runner{out: out}
 	sessPath, err := r.openSessionLog(o.LogDir)
 	if err != nil {
@@ -140,6 +166,7 @@ func StartPrivate(o PrivateOptions) error {
 	if err := m.To(lifecycle.StateStarting); err != nil {
 		return err
 	}
+	report("starting", "正在启动服务端", 0)
 
 	// ---------------- 服务端 ----------------
 	serverStarted := false
@@ -245,6 +272,7 @@ func StartPrivate(o PrivateOptions) error {
 	if err := m.To(lifecycle.StateRunning); err != nil {
 		return err
 	}
+	report("running", "游戏已启动，私服链路就绪", int(gameProc.Pid()))
 
 	r.printf("")
 	r.printf("私服模式已就绪。游戏退出后本进程会自动收尾。")
@@ -263,6 +291,7 @@ func StartPrivate(o PrivateOptions) error {
 	if err := m.To(lifecycle.StateCleaning); err != nil {
 		return err
 	}
+	report("cleaning", "游戏已退出，正在收尾", 0)
 	p.Stop()
 	m.Record("代理已停止")
 

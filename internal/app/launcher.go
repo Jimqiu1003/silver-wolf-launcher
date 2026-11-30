@@ -20,6 +20,7 @@ import (
 	"silver-wolf-launcher/internal/hsr"
 	"silver-wolf-launcher/internal/netenv"
 	"silver-wolf-launcher/internal/proc"
+	"silver-wolf-launcher/internal/session"
 	"silver-wolf-launcher/internal/srmi"
 	"silver-wolf-launcher/internal/version"
 )
@@ -149,6 +150,12 @@ type Running struct {
 	Session bool `json:"session"`
 	GamePID int  `json:"gamePid"`
 	SrvPID  int  `json:"srvPid"`
+
+	// 会话状态来自会话进程写的共享文件，而不是进程名猜测。
+	SessionMode  string `json:"sessionMode"`
+	SessionPhase string `json:"sessionPhase"`
+	SessionPID   int    `json:"sessionPid"`
+	SessionMsg   string `json:"sessionMsg"`
 }
 
 // State 是首页/各页共用的完整快照。
@@ -275,6 +282,14 @@ func (l *Launcher) Snapshot() (State, error) {
 			}
 		}
 	}
+	// 会话状态：以会话进程写的共享状态为准
+	if s, ok := l.activeSession(); ok {
+		st.Running.Session = true
+		st.Running.SessionMode = s.Mode
+		st.Running.SessionPhase = s.Phase
+		st.Running.SessionPID = s.PID
+		st.Running.SessionMsg = s.Message
+	}
 	return st, nil
 }
 
@@ -309,7 +324,7 @@ func buildChain(cfg config.Config) Chain {
 //
 // 不在本进程里跑：会话需要管理员权限，而提权意味着换一个进程。
 // 这里只负责拉起自身带 --private 的子进程，子进程会按需自己再提权一次。
-// 界面通过轮询 Snapshot 观察结果。
+// 互斥由子进程里的跨进程锁保证；界面这一层的检查只是为了早点给出人话提示。
 func (l *Launcher) StartPrivate() (string, error) {
 	cfg, err := config.Load()
 	if err != nil {
@@ -324,24 +339,16 @@ func (l *Launcher) StartPrivate() (string, error) {
 	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
 		return "", fmt.Errorf("StarRail.exe 已在运行（PID %d）", g[0].Pid)
 	}
-
-	self, err := os.Executable()
-	if err != nil {
-		return "", err
+	if s, ok := l.activeSession(); ok {
+		return "", fmt.Errorf("已有%s会话在运行（%s），不能再启动", modeLabel(s.Mode), s.Phase)
 	}
-	cmd := exec.Command(self, "--private")
-	cmd.Dir = filepath.Dir(self)
-	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("拉起私服会话失败: %w", err)
-	}
-	go func() { _, _ = cmd.Process.Wait() }()
-	return "已请求启动私服会话，确认 UAC 后游戏会自动拉起。", nil
+	return l.spawnSession("private", "已请求启动私服会话，确认 UAC 后游戏会自动拉起。")
 }
 
-// StartOfficial 打开官方启动器。
+// StartOfficial 以会话形式打开官方启动器。
 //
-// 官方模式不注入、不改代理、不装证书——只把 miHoYo Launcher 拉起来。
-// 与私服模式互斥：同一份客户端只允许一个 StarRail.exe。
+// 官方模式不注入、不改代理、不装证书，但同样占用会话锁——
+// 否则「官方服开着、再点启动私服」就会绕过互斥。
 func (l *Launcher) StartOfficial() (string, error) {
 	cfg, err := config.Load()
 	if err != nil {
@@ -353,20 +360,61 @@ func (l *Launcher) StartOfficial() (string, error) {
 	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
 		return "", fmt.Errorf("StarRail.exe 已在运行（PID %d），先退出游戏", g[0].Pid)
 	}
-
 	// 客户端在 miHoYo Launcher\games\Star Rail Game，启动器在上两级。
 	launcher := filepath.Join(filepath.Dir(filepath.Dir(cfg.GamePath)), "launcher.exe")
 	if _, err := os.Stat(launcher); err != nil {
 		return "", fmt.Errorf("找不到官方启动器: %s", launcher)
 	}
-
-	cmd := exec.Command(launcher)
-	cmd.Dir = filepath.Dir(launcher)
-	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("启动官方启动器失败: %w", err)
+	if s, ok := l.activeSession(); ok {
+		return "", fmt.Errorf("已有%s会话在运行（%s），不能再启动", modeLabel(s.Mode), s.Phase)
 	}
+	return l.spawnSession("official", "已请求打开官方启动器。官方模式不做任何代理或注入改动。")
+}
+
+// spawnSession 拉起自身的一个会话子进程，并先写一份占位状态。
+//
+// 占位状态的作用：子进程接管前（还要过 UAC）界面也能看到「正在启动」，
+// 而不是有两三秒的空窗。若子进程立刻退出（比如 UAC 被取消），
+// 它的 PID 会失效，activeSession 会把这个占位状态判为陈旧并清掉。
+func (l *Launcher) spawnSession(mode, okMsg string) (string, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	cmd := exec.Command(self, "--"+mode)
+	cmd.Dir = filepath.Dir(self)
+	if err := cmd.Start(); err != nil {
+		return "", fmt.Errorf("拉起%s会话失败: %w", mode, err)
+	}
+	_ = session.WriteStatus(session.Status{
+		Mode: mode, Phase: "starting", PID: cmd.Process.Pid,
+		Message: "等待会话进程接管",
+	})
 	go func() { _, _ = cmd.Process.Wait() }()
-	return "已打开 miHoYo Launcher。官方模式不做任何代理或注入改动，请在窗口里点「开始游戏」。", nil
+	return okMsg, nil
+}
+
+// activeSession 返回当前活跃会话。
+//
+// 判据是「状态文件存在，且其中记录的进程还活着」。只信文件不行——
+// 会话进程被强杀会留下陈旧状态，那会把界面永久锁死在「有会话」。
+func (l *Launcher) activeSession() (session.Status, bool) {
+	st, ok, err := session.ReadStatus()
+	if err != nil || !ok {
+		return session.Status{}, false
+	}
+	if st.PID <= 0 || !proc.Alive(st.PID) {
+		_ = session.ClearStatus()
+		return session.Status{}, false
+	}
+	return st, true
+}
+
+func modeLabel(mode string) string {
+	if mode == "official" {
+		return "官方服"
+	}
+	return "私服"
 }
 
 // StopServer 优雅停止服务端。
