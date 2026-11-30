@@ -133,6 +133,11 @@ func StartPrivate(o PrivateOptions) (err error) {
 	if err := rt.Validate(); err != nil {
 		return err
 	}
+	// ADR-006：整条链路只用 loopback 字面量。配成 LAN IP 时客户端会被指到
+	// 那个地址，本地代理不在路径上，链路设计直接失效——必须在启动前拦住。
+	if err := rt.ValidateLoopback(); err != nil {
+		return err
+	}
 	if err := rt.CheckPorts(cfg.HTTPPort, cfg.GamePort); err != nil {
 		return err
 	}
@@ -222,20 +227,15 @@ func StartPrivate(o PrivateOptions) (err error) {
 	}
 
 	ctx := context.Background()
-	r.printf("等待服务端就绪（最多 %s）...", timeout)
-	if err := hsr.WaitTCP(ctx, cfg.HTTPPort, timeout); err != nil {
+	r.printf("等待服务端就绪（TCP+UDP 共用 %s 截止）...", timeout)
+	if err := hsr.WaitPorts(ctx, cfg.HTTPPort, cfg.GamePort, timeout); err != nil {
 		_ = m.To(lifecycle.StateFailed)
 		if serverStarted {
 			r.printf("提示：服务端已启动但端口未就绪，可用 `silverwolf-cli stop` 收尾")
 		}
 		return err
 	}
-	m.Record(fmt.Sprintf("TCP %d 就绪", cfg.HTTPPort))
-	if err := hsr.WaitUDP(ctx, cfg.GamePort, timeout); err != nil {
-		_ = m.To(lifecycle.StateFailed)
-		return err
-	}
-	m.Record(fmt.Sprintf("UDP %d 就绪", cfg.GamePort))
+	m.Record(fmt.Sprintf("TCP %d / UDP %d 就绪", cfg.HTTPPort, cfg.GamePort))
 
 	// ---------------- 代理 ----------------
 	if err := patchproxy.SetCADir(cfg.CAPath); err != nil {

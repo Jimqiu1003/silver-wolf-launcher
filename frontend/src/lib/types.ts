@@ -42,6 +42,7 @@ export interface Net {
   proxyOn: boolean
   proxyAddr: string
   loopbackOnly: boolean
+  loopbackMsg: string
 }
 
 export interface Running {
@@ -106,4 +107,5 @@ export interface ProxyRow {
   bytes?: number
   dur_ms?: number
 }
+
 

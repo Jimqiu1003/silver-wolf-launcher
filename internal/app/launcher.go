@@ -141,6 +141,7 @@ type Net struct {
 	ProxyOn      bool     `json:"proxyOn"`
 	ProxyAddr    string   `json:"proxyAddr"`
 	LoopbackOnly bool     `json:"loopbackOnly"`
+	LoopbackMsg  string   `json:"loopbackMsg"`
 }
 
 // Running 是运行态。
@@ -280,7 +281,22 @@ func (l *Launcher) Snapshot() (State, error) {
 	st.Net = Net{
 		Notes: r.Notes(), TunnelUp: r.TunnelUp(),
 		ProxyOn: r.ProxyOn, ProxyAddr: r.ProxyAddr,
-		LoopbackOnly: true,
+	}
+	// loopback 不是常量，而是读服务端配置算出来的：
+	// 硬编码成 true 会让界面永远显示「符合设计」，哪怕配置已经指向 LAN IP。
+	if config.ValidateServer(cfg.ServerPath) == nil {
+		if rt, err := srv.Runtime(); err == nil {
+			if err := rt.ValidateLoopback(); err != nil {
+				st.Net.LoopbackOnly = false
+				st.Net.LoopbackMsg = err.Error()
+			} else {
+				st.Net.LoopbackOnly = true
+			}
+		} else {
+			st.Net.LoopbackMsg = "读不到服务端配置，无法确认 loopback"
+		}
+	} else {
+		st.Net.LoopbackMsg = "服务端未就绪，无法确认 loopback"
 	}
 
 	// 进程：一次全表扫描同时找两个目标，不做两轮。

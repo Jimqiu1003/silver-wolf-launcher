@@ -53,7 +53,13 @@
       {#each state.net.notes ?? [] as note}
         <p class="note">{note}</p>
       {/each}
-      <div class="row"><span class="muted">私服链路</span><span class="tag">loopback 字面量</span></div>
+      <div class="row">
+        <span class="muted">私服链路</span>
+        <span class="tag" data-tone={state.net.loopbackOnly ? 'ok' : 'bad'}>
+          {state.net.loopbackOnly ? 'loopback 字面量' : '不符合 loopback 设计'}
+        </span>
+      </div>
+      {#if state.net.loopbackMsg}<p class="warn">{state.net.loopbackMsg}</p>{/if}
     </div>
   </div>
 
@@ -154,3 +160,4 @@
   .host { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
   .empty { color: var(--dim); text-align: center; padding: 26px; }
 </style>
+

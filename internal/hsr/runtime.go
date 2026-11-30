@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 // Runtime 是服务端 Config.json 里对启动链路有意义的那部分。
@@ -22,10 +23,11 @@ type Runtime struct {
 	PublicAddress string
 	UseSSL        bool
 
-	GameAddress    string
-	GamePort       int
-	GameServerID   string
-	GameServerName string
+	GameAddress       string
+	GamePublicAddress string
+	GamePort          int
+	GameServerID      string
+	GameServerName    string
 
 	DatabaseType string
 	DatabaseName string
@@ -69,16 +71,17 @@ func (s Server) Runtime() (Runtime, error) {
 	}
 
 	rt := Runtime{
-		HTTPAddress:    raw.HttpServer.BindAddress,
-		HTTPPort:       raw.HttpServer.Port,
-		PublicAddress:  raw.HttpServer.PublicAddress,
-		UseSSL:         raw.HttpServer.UseSSL,
-		GameAddress:    raw.GameServer.BindAddress,
-		GamePort:       raw.GameServer.Port,
-		GameServerID:   raw.GameServer.GameServerID,
-		GameServerName: raw.GameServer.GameServerName,
-		DatabaseType:   raw.Database.DatabaseType,
-		DatabaseName:   raw.Database.DatabaseName,
+		HTTPAddress:       raw.HttpServer.BindAddress,
+		HTTPPort:          raw.HttpServer.Port,
+		PublicAddress:     raw.HttpServer.PublicAddress,
+		UseSSL:            raw.HttpServer.UseSSL,
+		GameAddress:       raw.GameServer.BindAddress,
+		GamePublicAddress: raw.GameServer.PublicAddress,
+		GamePort:          raw.GameServer.Port,
+		GameServerID:      raw.GameServer.GameServerID,
+		GameServerName:    raw.GameServer.GameServerName,
+		DatabaseType:      raw.Database.DatabaseType,
+		DatabaseName:      raw.Database.DatabaseName,
 	}
 	if raw.Path.DatabasePath != "" {
 		rt.DatabaseDir = filepath.Join(s.Dir, filepath.FromSlash(raw.Path.DatabasePath))
@@ -140,4 +143,40 @@ func (rt Runtime) LoopbackPublic() bool {
 // Address 拼出 dispatch/gateway 的绑定地址。
 func (rt Runtime) Address() string {
 	return net.JoinHostPort(rt.HTTPAddress, strconv.Itoa(rt.HTTPPort))
+}
+
+// ValidateLoopback 检查服务端对外宣告与绑定的四个地址是否都是 loopback。
+//
+// ADR-006 的前提是整条链路只用 loopback 字面量：配成 LAN IP 时客户端会被指到
+// 那个地址，我们的本地代理根本不在路径上，链路设计立刻失效。
+// 因此这不是提示项，而是启动前的硬校验。
+func (rt Runtime) ValidateLoopback() error {
+	checks := []struct{ name, addr string }{
+		{"HttpServer.BindAddress", rt.HTTPAddress},
+		{"HttpServer.PublicAddress", rt.PublicAddress},
+		{"GameServer.BindAddress", rt.GameAddress},
+		{"GameServer.PublicAddress", rt.GamePublicAddress},
+	}
+	var bad []string
+	for _, c := range checks {
+		if !isLoopbackAddr(c.addr) {
+			bad = append(bad, fmt.Sprintf("%s=%q", c.name, c.addr))
+		}
+	}
+	if len(bad) > 0 {
+		return fmt.Errorf("服务端地址必须全部是 loopback（ADR-006）：%s", strings.Join(bad, "，"))
+	}
+	return nil
+}
+
+// isLoopbackAddr 判断一个地址字面量是否指向本机。
+func isLoopbackAddr(s string) bool {
+	if s == "" {
+		return false
+	}
+	if strings.EqualFold(s, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(s)
+	return ip != nil && ip.IsLoopback()
 }
