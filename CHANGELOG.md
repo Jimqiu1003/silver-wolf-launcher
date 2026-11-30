@@ -2,9 +2,10 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的结构，版本号按阶段推进。
 
-## [0.8.0] - 2026-11-30
+## [未发布] 0.8.0 — 更新器与发布系统（进行中）
 
-更新器与发布系统。分六步，逐步提交。
+更新器与发布系统。分六步，逐步提交。**本文只说已完成的四步**，版本号仍是 0.7.1。
+第 3、4 步（下载校验替换、回退）阻塞在发布渠道上，见文末。
 
 ### 1 组件登记表
 `internal/components` 声明启动器由哪些东西组成、各自怎么检查（release / self / none）。
@@ -673,6 +674,7 @@ P0：资产与技术盘点。**只产出文档，不改任何现有源码。**
 
 ### 2026-11-19 — `59ea765` Build Silver Wolf local launcher with Cyrene themes
 基于 CyreneLauncher v1.2.6 的 Go + Wails 写法建立桌面壳：崩铁/原神两张状态卡、路径设置、AstaPS 日志摘要、主题背景切换。
+
 
 
 
