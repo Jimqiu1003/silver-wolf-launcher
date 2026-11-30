@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, errText } from '../lib/api'
+  import { deriveUpdateView } from '../lib/update'
   import type { State } from '../lib/types'
 
   export let state: State
@@ -22,6 +23,14 @@
   }
 
   $: up = state.update
+  // 按钮可点与否统一由 deriveUpdateView 决定，后端另有同样的拦截
+  $: view = deriveUpdateView({
+    status: up,
+    sessionActive: !!state.running?.session,
+    sessionUnknown: state.running?.sessionPhase === 'unknown',
+    busy: !!busy,
+    trustConfigured: !!state.updateTrustConfigured,
+  })
 
   const kindLabel: Record<string, string> = {
     self: '本程序',
@@ -123,22 +132,23 @@
         校验，不符即丢弃；替换由新版本自己完成，旧文件保留为 <span class="mono">.old</span>。
       </p>
       <div class="row-btns">
-        <button class="quiet" disabled={!!busy} on:click={() => run('download')}>
+        <button class="quiet" disabled={!view.canDownload} on:click={() => run('download')}>
           {busy === 'download' ? '下载中…' : '下载并校验'}
         </button>
-        <button disabled={!!busy} on:click={() => run('apply')}>
+        <button disabled={!view.canApply} on:click={() => run('apply')}>
           {busy === 'apply' ? '应用更新…' : '应用并重启'}
         </button>
-        <button class="quiet" disabled={!!busy} on:click={() => run('rollback')}>回退上一版</button>
+        <button class="quiet" disabled={!view.canRollback} on:click={() => run('rollback')}>回退上一版</button>
       </div>
     {:else}
       <p class="line dim">
         当前没有可用更新。仍可回退到上一版（如果存在 <span class="mono">.old</span> 备份）。
       </p>
       <div class="row-btns">
-        <button class="quiet" disabled={!!busy} on:click={() => run('rollback')}>回退上一版</button>
+        <button class="quiet" disabled={!view.canRollback} on:click={() => run('rollback')}>回退上一版</button>
       </div>
     {/if}
+    {#if view.reason}<p class="line msg">{view.reason}</p>{/if}
     {#if actionMsg}<p class="line msg">{actionMsg}</p>{/if}
   </div>
 </section>
@@ -258,6 +268,7 @@
   .update-bar a:hover { text-decoration: underline; }
   .update-bar b { color: var(--text); font-weight: 600; }
 </style>
+
 
 
 

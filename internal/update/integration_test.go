@@ -22,7 +22,7 @@ import (
 // 这是 Launcher.DownloadUpdate 实际做的事，只是把 GitHub 换成了本地服务。
 // 覆盖不到的唯一一环是「私有仓库的资产认证」。
 func TestFullDownloadChain(t *testing.T) {
-	exeBody := []byte("MZ staged launcher binary")
+	exeBody := syntheticPE([]byte("staged"))
 	zipBody := buildZip(t, exeBody)
 	sums := sha256Hex(zipBody) + "  SilverWolfLauncher-0.8.0-win-x64.zip\n"
 

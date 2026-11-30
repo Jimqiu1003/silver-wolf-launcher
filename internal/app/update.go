@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"silver-wolf-launcher/internal/platform/win"
+	"silver-wolf-launcher/internal/session"
 
 	"silver-wolf-launcher/internal/components"
 	"silver-wolf-launcher/internal/config"
@@ -42,6 +43,7 @@ func (l *Launcher) updateChecker() *update.Checker {
 		Current: version.Version,
 		Cache:   cache,
 		TTL:     6 * time.Hour,
+		Trust:   update.DefaultTrust(),
 	}
 }
 
@@ -49,7 +51,12 @@ func (l *Launcher) updateChecker() *update.Checker {
 //
 // 界面每两秒刷新一次快照，这条路必须是无 I/O 的。
 func (l *Launcher) updateStatus() update.Status {
-	return l.updateChecker().Cached()
+	st := l.updateChecker().Cached()
+	// 缓存里存的是「检查那一刻」的结论。当前版本可能已经变了（刚更新过），
+	// 所以 Available 必须按现在的版本重算，不能直接沿用。
+	st.Current = version.Version
+	st.Available = st.Latest != "" && update.Compare(st.Latest, st.Current) > 0
+	return st
 }
 
 // CheckUpdate 显式检查一次更新（会发网络请求，最长约 10 秒）。
@@ -127,30 +134,50 @@ func (l *Launcher) ApplyUpdate() (UpdateProgress, error) {
 	if err != nil {
 		return UpdateProgress{}, err
 	}
+	if err := guardDangerousFileOp(); err != nil {
+		return UpdateProgress{}, err
+	}
+
+	// 拿跨进程更新锁：两个窗口同时点「应用」时只允许一个继续
+	lock, err := win.AcquireUpdateLock(dir)
+	if err != nil {
+		return UpdateProgress{}, err
+	}
+	defer lock.Release()
+
 	target, err := win.ExePath()
 	if err != nil {
 		return UpdateProgress{}, err
 	}
 
-	// 找暂存目录里最新的那一个版本
-	entries, err := os.ReadDir(dir)
+	// 只认「下载并校验完成」的记录，不扫描目录猜版本。
+	// 旧实现用 e.Name() > version 的字符串比较，0.9.0 会排在 0.10.0 前面。
+	rec, ok, err := update.BestApplicable(dir, version.Version)
 	if err != nil {
-		return UpdateProgress{}, fmt.Errorf("没有已下载的更新，先执行下载")
+		return UpdateProgress{}, err
 	}
-	var version string
-	for _, e := range entries {
-		if e.IsDir() && (version == "" || e.Name() > version) {
-			version = e.Name()
-		}
-	}
-	if version == "" {
-		return UpdateProgress{}, fmt.Errorf("没有已下载的更新，先执行下载")
+	if !ok {
+		return UpdateProgress{}, fmt.Errorf("没有可应用的更新：需要先下载并校验，且版本要高于当前 %s", version.Version)
 	}
 
-	newExe := filepath.Join(dir, version, "SilverWolf.exe")
-	if _, err := os.Stat(newExe); err != nil {
-		return UpdateProgress{}, fmt.Errorf("暂存的新程序不见了: %w", err)
+	// 真实性闸门：没有生产签名公钥时，应用更新整体禁用。
+	// 这不是「跳过校验」，而是「这个功能当前不可用」——记录在 Issue #3。
+	trust := l.updateChecker().Trust
+	if !trust.Configured() {
+		return UpdateProgress{}, fmt.Errorf(
+			"%w（%s）。\n  下载与校验可用，替换需要先配置发布签名公钥；见 Issue #3",
+			update.ErrNoTrustRoot, trust.Note)
 	}
+	if !rec.Signed {
+		return UpdateProgress{}, fmt.Errorf("该下载未通过签名验证，拒绝替换程序")
+	}
+
+	// 应用前重新校验暂存产物：下载完成到现在可能已经过了很久
+	if err := update.VerifyStaged(rec); err != nil {
+		return UpdateProgress{}, err
+	}
+	ver := rec.Version
+	newExe := rec.ExePath
 
 	if err := win.LaunchDetached(newExe, "--apply-update", newExe, target, strconv.Itoa(os.Getpid())); err != nil {
 		return UpdateProgress{}, fmt.Errorf("拉起更新程序失败: %w", err)
@@ -162,11 +189,24 @@ func (l *Launcher) ApplyUpdate() (UpdateProgress, error) {
 		os.Exit(0)
 	}()
 
-	return UpdateProgress{Version: version, Stage: "applying", Message: "程序即将退出并完成更新"}, nil
+	return UpdateProgress{Version: ver, Stage: "applying", Message: "程序即将退出并完成更新"}, nil
 }
 
 // RollbackUpdate 用上一版的备份恢复，然后退出。
 func (l *Launcher) RollbackUpdate() (UpdateProgress, error) {
+	dir, err := updatesDir()
+	if err != nil {
+		return UpdateProgress{}, err
+	}
+	if err := guardDangerousFileOp(); err != nil {
+		return UpdateProgress{}, err
+	}
+	lock, lockErr := win.AcquireUpdateLock(dir)
+	if lockErr != nil {
+		return UpdateProgress{}, lockErr
+	}
+	defer lock.Release()
+
 	target, err := win.ExePath()
 	if err != nil {
 		return UpdateProgress{}, err
@@ -183,4 +223,58 @@ func (l *Launcher) RollbackUpdate() (UpdateProgress, error) {
 		os.Exit(0)
 	}()
 	return UpdateProgress{Stage: "applying", Message: "程序即将退出并回退上一版"}, nil
+}
+
+// guardDangerousFileOp 是替换 / 回滚前的统一闸门。
+//
+// 三条独立理由，任一成立即拒绝：
+//  1. 有活动会话（游戏或服务端在跑）
+//  2. 会话状态读不出来（未知 → 保守拒绝，不当成空闲）
+//  3. 另一次更新正在进行（跨进程锁）
+//
+// 这里是**后端**执行，不只是界面把按钮禁掉——按钮禁用只是提示，
+// 真正拦住危险操作的是这段代码。
+func guardDangerousFileOp() error {
+	st, state, err := session.Probe()
+	return decideUpdateGate(state, st, err)
+}
+
+// decideUpdateGate 是闸门的纯判定，便于单测覆盖三种状态。
+func decideUpdateGate(state session.State, st session.Status, stateErr error) error {
+	switch state {
+	case session.StateActive:
+		return fmt.Errorf(
+			"有会话正在运行（%s · %s，PID %d），请先结束会话再替换程序",
+			st.Mode, st.Phase, st.PID)
+	case session.StateUnknown:
+		// 读不出来就说读不出来，不猜成「没有会话」
+		if stateErr != nil {
+			return fmt.Errorf("无法确定当前会话状态，为安全起见拒绝替换程序: %w", stateErr)
+		}
+		return fmt.Errorf("当前会话状态未知，为安全起见拒绝替换程序")
+	}
+	return nil
+}
+
+// copyExecutable 复制自身到另一个位置（用于准备回退进程）。
+func copyExecutable(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	if _, err := out.ReadFrom(in); err != nil {
+		out.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }

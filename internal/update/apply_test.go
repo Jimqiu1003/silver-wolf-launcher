@@ -79,7 +79,7 @@ func newFetchServer(t *testing.T, zipBody []byte, sums string) (*Checker, *Plan,
 }
 
 func TestFetchStagesVerifiedPackage(t *testing.T) {
-	exe := []byte("MZ fake executable payload")
+	exe := syntheticPE([]byte("payload"))
 	zipBody := makeZip(t, exe)
 	sums := sha256hex(zipBody) + "  SilverWolfLauncher-0.8.0-win-x64.zip\n"
 	c, plan, done := newFetchServer(t, zipBody, sums)
@@ -108,7 +108,7 @@ func TestFetchStagesVerifiedPackage(t *testing.T) {
 
 // 校验和不符必须拒绝，并丢弃下载物。
 func TestFetchRejectsChecksumMismatch(t *testing.T) {
-	zipBody := makeZip(t, []byte("MZ real"))
+	zipBody := makeZip(t, syntheticPE(nil))
 	sums := sha256hex([]byte("something else")) + "  SilverWolfLauncher-0.8.0-win-x64.zip\n"
 	c, plan, done := newFetchServer(t, zipBody, sums)
 	defer done()
@@ -127,7 +127,7 @@ func TestFetchRejectsChecksumMismatch(t *testing.T) {
 
 // 清单里没有对应条目也是拒绝——「找不到」不等于「不需要校验」。
 func TestFetchRejectsMissingEntry(t *testing.T) {
-	zipBody := makeZip(t, []byte("MZ real"))
+	zipBody := makeZip(t, syntheticPE(nil))
 	sums := sha256hex(zipBody) + "  other-file.zip\n"
 	c, plan, done := newFetchServer(t, zipBody, sums)
 	defer done()

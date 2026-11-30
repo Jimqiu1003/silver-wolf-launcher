@@ -114,15 +114,3 @@ func certTrustedIn(root registry.Key, cert *x509.Certificate) bool {
 	_ = k.Close()
 	return true
 }
-
-// KeyFileACLIsPrivate 检查私钥文件是否只允许当前用户访问。
-//
-// 私钥可被其他用户读取，等于本机任何进程都能伪造任意域名的证书。
-// 这里只做检查与报告，不自动改 ACL——改权限属于系统操作，由调用方决定。
-func KeyFileACLIsPrivate(path string) (bool, string, error) {
-	sd, err := windowsFileSecurity(path)
-	if err != nil {
-		return false, "", err
-	}
-	return sd.private, sd.detail, nil
-}

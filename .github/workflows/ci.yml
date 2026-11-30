@@ -57,9 +57,6 @@ jobs:
       - name: go vet
         run: go vet ./...
 
-      - name: go test
-        run: go test ./...
-
       - name: go build
         run: go build ./...
 
@@ -71,16 +68,27 @@ jobs:
           go build -tags production -trimpath -ldflags '-H=windowsgui' -o .\bin\SilverWolf.exe .
           Get-ChildItem .\bin | Select-Object Name, Length
 
-      # 打包脚本本身也要验证：校验和算错的话，自更新会拒绝每一个下载
+      # 先打包：后面的 go test 里有一组「用真实产物驱动的 HTTP 集成测试」，
+      # 没有 dist/ 时它们会 skip。顺序反了就变成"CI 绿但其实没测"。
       - name: 发布包
         shell: pwsh
         run: .\scripts\package.ps1 -SkipBuild
+
+      - name: 校验发布契约
+        shell: pwsh
+        run: .\scripts\verify-release.ps1 -SkipRebuild
+
+      - name: go test
+        run: go test ./...
 
       - name: 上传发布包
         uses: actions/upload-artifact@v4
         with:
           name: SilverWolfLauncher-win-x64
+          # ZIP 与外置校验清单必须一起上传，缺一即视为产物不完整
           path: |
             dist/*.zip
+            dist/checksums.txt
           if-no-files-found: error
+
 

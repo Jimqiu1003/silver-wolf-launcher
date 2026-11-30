@@ -79,14 +79,24 @@ func loadCA() (*caState, error) {
 	certPEM, certErr := os.ReadFile(caCertPath())
 	keyPEM, keyErr := os.ReadFile(caKeyPath())
 
-	// 两个文件都不存在才是首次运行
-	if certErr != nil && keyErr != nil {
+	// 只有「确定不存在」才算首次运行。
+	//
+	// 原来的写法把任何读取失败都当成缺失：权限不足或路径被占时，
+	// 会被误判成「首次运行」，进而走进生成新证书的分支——覆盖掉一份其实还在的私钥。
+	if certErr != nil && !os.IsNotExist(certErr) {
+		return nil, fmt.Errorf("读取根证书失败（不是「不存在」）: %w", certErr)
+	}
+	if keyErr != nil && !os.IsNotExist(keyErr) {
+		return nil, fmt.Errorf("读取根证书私钥失败（不是「不存在」）: %w", keyErr)
+	}
+
+	if os.IsNotExist(certErr) && os.IsNotExist(keyErr) {
 		return nil, fmt.Errorf("%w: %s", ErrCANotFound, caDir)
 	}
-	if certErr != nil {
+	if os.IsNotExist(certErr) {
 		return nil, fmt.Errorf("私钥存在但证书缺失（%s），拒绝自动生成新证书", caCertPath())
 	}
-	if keyErr != nil {
+	if os.IsNotExist(keyErr) {
 		return nil, fmt.Errorf("证书存在但私钥缺失（%s），拒绝自动生成新证书", caKeyPath())
 	}
 
@@ -148,9 +158,25 @@ func generateCA() (*caState, error) {
 		return nil, err
 	}
 
-	_ = os.MkdirAll(caDir, 0755)
-	_ = os.WriteFile(caCertPath(), certPEM, 0644)
-	_ = os.WriteFile(caKeyPath(), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0600)
+	// 写盘错误必须传播：静默失败会留下「以为生成了、其实没写成」的目录，
+	// 下次启动又要重新生成，而调用方完全不知道中间出过问题。
+	if err := os.MkdirAll(caDir, 0o755); err != nil {
+		return nil, fmt.Errorf("创建证书目录失败: %w", err)
+	}
+	if err := os.WriteFile(caCertPath(), certPEM, 0o644); err != nil {
+		return nil, fmt.Errorf("写入根证书失败: %w", err)
+	}
+	if err := os.WriteFile(caKeyPath(), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
+		return nil, fmt.Errorf("写入根证书私钥失败: %w", err)
+	}
+
+	// 写完立刻确认私钥权限没有过宽。此时是新生成的文件，继承了目录的 ACL，
+	// 而目录 ACL 不一定只给当前用户——这里只报告，不擅自改系统权限。
+	if ok, detail, aclErr := KeyFileACLIsPrivate(caKeyPath()); aclErr == nil && !ok {
+		return nil, fmt.Errorf(
+			"新生成的私钥权限过宽（%s）：%s\n  请把该文件限制为仅当前用户可读后重试",
+			detail, caKeyPath())
+	}
 
 	return &caState{
 		cert:    cert,

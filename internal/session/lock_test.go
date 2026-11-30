@@ -88,13 +88,22 @@ func TestStatusRoundTrip(t *testing.T) {
 }
 
 // 半截 JSON（比如上次写到一半被杀）不能让读取方崩，按「没有状态」处理。
-func TestReadStatusToleratesCorruptFile(t *testing.T) {
+// 损坏的状态文件必须**报错**，不能当成「没有状态」。
+//
+// 这条测试原先断言的是相反的语义（"按无状态处理"），那正是 R6-07 记录的缺陷：
+// 把读取失败折叠成 false，会让「状态读不出来」被上层理解成「当前空闲」，
+// 进而允许替换正在运行的程序。断言已按修正后的行为更新。
+func TestReadStatusReportsCorruptFile(t *testing.T) {
 	t.Cleanup(func() { _ = ClearStatus() })
 	p := StatusPath()
 	if err := os.WriteFile(p, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := ReadStatus(); err != nil || ok {
-		t.Fatalf("损坏文件应按无状态处理: ok=%v err=%v", ok, err)
+	_, ok, err := ReadStatus()
+	if err == nil {
+		t.Fatal("损坏的状态文件应返回错误")
+	}
+	if ok {
+		t.Fatal("损坏时不应报告为有效状态")
 	}
 }

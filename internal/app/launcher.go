@@ -181,7 +181,10 @@ type State struct {
 	ServerRun  ServerRun      `json:"serverRun"`
 	Components []ComponentRow `json:"components"`
 	Update     update.Status  `json:"update"`
-	Config     config.Config  `json:"config"`
+	// UpdateTrustConfigured 报告是否配置了发布签名公钥。
+	// 未配置时界面必须禁用「应用更新」（后端也只认这一条）。
+	UpdateTrustConfigured bool          `json:"updateTrustConfigured"`
+	Config                config.Config `json:"config"`
 }
 
 // ServerRun 描述**正在运行**的那个服务端进程的身份。
@@ -359,8 +362,15 @@ func (l *Launcher) Snapshot() (State, error) {
 	st.Components = l.resolveComponents(cfg)
 	// 更新状态：只读缓存，不在这里发网络请求
 	st.Update = l.updateStatus()
+	st.UpdateTrustConfigured = l.updateChecker().Trust.Configured()
 
-	// 会话状态：以会话进程写的共享状态为准
+	// 会话状态：以会话进程写的共享状态为准。
+	// 同时把「读不出来」如实标成 unknown —— 不能让它显示成「空闲」，
+	// 否则界面会告诉用户「没有会话」，而实际状态未知。
+	if _, state, probeErr := session.Probe(); probeErr != nil || state == session.StateUnknown {
+		st.Running.SessionPhase = "unknown"
+		st.Running.SessionMsg = "会话状态读取失败：" + probeErrText(probeErr)
+	}
 	if s, ok := l.activeSession(); ok {
 		st.Running.Session = true
 		st.Running.SessionMode = s.Mode
@@ -464,11 +474,31 @@ func (l *Launcher) spawnSession(mode, okMsg string) (string, error) {
 	if err := cmd.Start(); err != nil {
 		return "", fmt.Errorf("拉起%s会话失败: %w", mode, err)
 	}
-	_ = session.WriteStatus(session.Status{
-		Mode: mode, Phase: "starting", PID: cmd.Process.Pid,
-		Message: "等待会话进程接管",
-	})
-	go func() { _, _ = cmd.Process.Wait() }()
+	// 只在「还没有状态文件」时写占位。
+	//
+	// 子进程可能在本行之前就已经写下更准确的 running 状态；无条件写占位
+	// 会把那份真实状态覆盖成 starting（R6-07 的占位/真实状态竞争）。
+	if _, ok, err := session.ReadStatus(); err != nil || !ok {
+		_ = session.WriteStatus(session.Status{
+			Mode: mode, Phase: "starting", PID: cmd.Process.Pid,
+			Message: "等待会话进程接管",
+		})
+	}
+	// 子进程退出必须看一眼退出码。
+	// 只看「进程没了」会把「一启动就崩」当成「正常结束」。
+	go func() {
+		st, werr := cmd.Process.Wait()
+		if werr != nil || st == nil {
+			return
+		}
+		code := st.ExitCode()
+		cur, _, _ := session.ReadStatus()
+		if report, msg := childExitVerdict(code, cur.Phase); report {
+			_ = session.WriteStatus(session.Status{
+				Mode: mode, Phase: "failed", PID: cmd.Process.Pid, Message: msg,
+			})
+		}
+	}()
 	return okMsg, nil
 }
 
@@ -561,6 +591,21 @@ func (l *Launcher) ServerUse(target string) (string, error) {
 
 // SaveSettings 保存路径与开关。逐项校验，不接受半对半错的配置。
 func (l *Launcher) SaveSettings(c config.Config) (string, error) {
+	// 会话进行中不允许改配置：路径、端口、注入目标中的任何一项变了，
+	// 正在跑的进程与配置就不再对应，之后所有判断都会对着错误的对象做。
+	if s, state, err := session.Probe(); state == session.StateActive {
+		return "", fmt.Errorf("会话进行中（%s · %s，PID %d），不能修改配置；请先结束会话",
+			modeLabel(s.Mode), s.Phase, s.PID)
+	} else if state == session.StateUnknown {
+		return "", fmt.Errorf("无法确定会话状态，为安全起见拒绝修改配置: %v", err)
+	}
+
+	// 现有配置读不出来时不允许保存。
+	// 否则一次失败的读取会变成「用默认值覆盖掉一份其实还在的配置」。
+	if _, err := config.Load(); err != nil {
+		return "", fmt.Errorf("读取现有配置失败，为避免覆盖，已拒绝保存: %w", err)
+	}
+
 	if strings.TrimSpace(c.GamePath) != "" {
 		if err := config.ValidateGame(c.GamePath); err != nil {
 			return "", err
@@ -745,4 +790,27 @@ func (l *Launcher) OpenFolder(which string) (string, error) {
 		return "", fmt.Errorf("打开目录失败: %w", err)
 	}
 	return "已打开 " + target, nil
+}
+
+// probeErrText 把可能为 nil 的错误转成可展示文本。
+func probeErrText(err error) string {
+	if err == nil {
+		return "状态未知"
+	}
+	return err.Error()
+}
+
+// childExitVerdict 判定子进程退出是否需要向上报告。
+//
+// 只在「退出码非 0，且状态还停在 starting」时报告：
+// 那时说明会话进程连自己的错误处理都没跑到，上层必须替它说一句。
+// 如果它已经把状态推进到 running/failed，它自己写过更具体的原因，不要覆盖。
+func childExitVerdict(code int, currentPhase string) (bool, string) {
+	if code == 0 {
+		return false, ""
+	}
+	if currentPhase != "" && currentPhase != "starting" {
+		return false, ""
+	}
+	return true, fmt.Sprintf("会话进程异常退出（退出码 %d），详见会话日志", code)
 }

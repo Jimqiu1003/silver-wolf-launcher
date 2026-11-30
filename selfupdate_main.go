@@ -2,12 +2,13 @@ package main
 
 // 自更新的替换分支。
 //
-// 本进程是由旧版本拉起的「新版本」，所以它可以随意复制自己，
+// 本进程由旧版本拉起，运行在**暂存目录**里，所以它可以随意复制自己，
 // 而目标位置的那份 exe 此时还没退出。流程：
 //
-//	等父进程退出 → 旧文件改名 .old → 新文件复制到位 → 拉起新版本 → 退出
+//	等父进程退出（超时即中止） → 事务化替换 → 拉起新版本 → 退出
 //
-// 单独一个文件是因为这段代码只在更新时运行，和界面没关系。
+// 这里是唯一执行危险文件操作的地方，因此所有失败都必须显式处理并写日志：
+// 这个分支通常是 GUI 子系统，没有控制台，写不到日志就等于什么也没说。
 
 import (
 	"fmt"
@@ -21,8 +22,8 @@ import (
 )
 
 func runApplyUpdate(args []string) {
-	fail := updateLog("apply")
-	defer fail()
+	finish := updateLog("apply")
+	defer finish()
 
 	if len(args) < 3 {
 		log.Fatal("用法: --apply-update <newExe> <targetExe> <parentPID>")
@@ -30,23 +31,26 @@ func runApplyUpdate(args []string) {
 	newExe, target, pidStr := args[0], args[1], args[2]
 	pid, _ := strconv.Atoi(pidStr)
 
-	// 父进程退出后文件才可替换；最多等 60 秒
-	win.WaitProcessExit(pid, 60*time.Second)
+	// 超时必须中止：旧版丢弃了这个结果，之后照常替换一个仍被占用的文件
+	if err := win.WaitProcessExit(pid, 60*time.Second); err != nil {
+		log.Fatalf("替换中止: %v", err)
+	}
 
-	if err := win.SwapIn(target, newExe); err != nil {
+	from := versionFromRecord(target)
+	if err := win.ApplySwap(target, newExe, from, filepath.Base(filepath.Dir(newExe))); err != nil {
 		log.Fatalf("替换失败: %v", err)
 	}
-	fmt.Printf("已替换为 %s\n", newExe)
+	fmt.Printf("已替换 %s\n", target)
 
 	if err := win.LaunchDetached(target); err != nil {
-		// 换成功了但拉不起来，这比不换更糟，明确记下来
+		// 换好了却起不来：记录仍在 pending-health，下次启动会据此判断
 		log.Fatalf("新版本已就位但启动失败: %v", err)
 	}
 }
 
 func runRollback(args []string) {
-	fail := updateLog("rollback")
-	defer fail()
+	finish := updateLog("rollback")
+	defer finish()
 
 	if len(args) < 2 {
 		log.Fatal("用法: --rollback <targetExe> <parentPID>")
@@ -54,9 +58,11 @@ func runRollback(args []string) {
 	target, pidStr := args[0], args[1]
 	pid, _ := strconv.Atoi(pidStr)
 
-	win.WaitProcessExit(pid, 60*time.Second)
+	if err := win.WaitProcessExit(pid, 60*time.Second); err != nil {
+		log.Fatalf("回退中止: %v", err)
+	}
 
-	if err := win.Rollback(target); err != nil {
+	if err := win.RollbackTo(target); err != nil {
 		log.Fatalf("回退失败: %v", err)
 	}
 	fmt.Printf("已回退 %s\n", target)
@@ -66,7 +72,16 @@ func runRollback(args []string) {
 	}
 }
 
-// updateLog 把日志同时写到文件和 stderr。
+// versionFromRecord 从更新记录里取「当前版本」，用于记录在案。
+func versionFromRecord(target string) string {
+	tx, ok, err := win.ReadTx(filepath.Dir(target))
+	if err != nil || !ok {
+		return ""
+	}
+	return tx.FromVersion
+}
+
+// updateLog 把日志同时写到文件。
 //
 // 替换分支通常是 GUI 子系统（没有控制台），出错时如果只写 stderr，
 // 用户什么也看不到——而这里恰恰是最需要看到原因的地方。

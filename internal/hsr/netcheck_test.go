@@ -23,10 +23,12 @@ func TestValidateLoopback(t *testing.T) {
 		t.Fatalf("localhost 应视为 loopback: %v", err)
 	}
 
+	// ::1 曾经被接受，但程序的就绪探测只拨 IPv4 回环，
+	// 配成 ::1 会「校验通过、永远超时」。现在明确拒绝（R6-09）。
 	v6 := ok
 	v6.GamePublicAddress = "::1"
-	if err := v6.ValidateLoopback(); err != nil {
-		t.Fatalf("::1 应视为 loopback: %v", err)
+	if err := v6.ValidateLoopback(); err == nil {
+		t.Fatal("::1 应被拒绝：程序只支持 IPv4 回环")
 	}
 
 	cases := []struct {
@@ -68,5 +70,34 @@ func TestWaitPortsContextCancel(t *testing.T) {
 	cancel()
 	if err := WaitPorts(ctx, 1, 9, 10*time.Second); err == nil {
 		t.Fatal("已取消的 context 应立即返回错误")
+	}
+}
+
+// 地址规整是唯一入口：校验与探测必须用同一套判定。
+func TestNormalizeListenAddr(t *testing.T) {
+	accept := map[string]string{
+		"":            "127.0.0.1",
+		"localhost":   "127.0.0.1",
+		"LOCALHOST":   "127.0.0.1",
+		"127.0.0.1":   "127.0.0.1",
+		"127.0.0.53":  "127.0.0.53",
+		" 127.0.0.1 ": "127.0.0.1",
+	}
+	for in, want := range accept {
+		got, err := NormalizeListenAddr(in)
+		if err != nil {
+			t.Errorf("%q 应被接受: %v", in, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("%q 应规整为 %q，实际 %q", in, want, got)
+		}
+	}
+
+	reject := []string{"::1", "0.0.0.0", "192.168.1.10", "example.com", "10.0.0.1", "fe80::1"}
+	for _, in := range reject {
+		if _, err := NormalizeListenAddr(in); err == nil {
+			t.Errorf("%q 应被拒绝", in)
+		}
 	}
 }
