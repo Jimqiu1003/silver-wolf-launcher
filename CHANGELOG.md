@@ -9,6 +9,42 @@
 
 ---
 
+## [0.6.4] - 2026-11-30
+
+### 修复：桌面端被 Windows Defender 删除，且无法重新构建
+
+`SilverWolf.exe` 被判为 `Behavior:Win32/DefenseEvasion.A!ml` 并隔离。原因是二进制里
+含 DLL 注入实现（`VirtualAllocEx` → `WriteProcessMemory` → `CreateRemoteThread`），
+正好是行为启发式最敏感的形状。**连链接阶段在 `%TEMP%` 里的临时产物也被删**，
+所以不只是「运行被杀」，而是根本构建不出来。
+
+处置：
+
+- 用户授权排除 `D:\01_MyProjects`（`Add-MpPreference -ExclusionPath`）
+- 新增 `build.ps1`，把 `GOTMPDIR` 指到项目内 `.local\tmp`
+  —— 只排除输出目录不够，构建临时目录也得在排除区内
+- 文档新增 `DEVELOPMENT.md` §2.2.1 说明这两条必须同时成立
+
+这不是程序缺陷，注入类工具普遍被误报（XXMI、3DMigoto 同理）。
+
+### 修复：版本号在三处各写一份，界面长期显示旧版本
+
+界面底部一直显示 `v0.6.0` 而实际已是 `0.6.3`。现在版本号唯一定义在
+`internal/version`，CLI 与界面都从那里取；界面通过 `State.version` 显示。
+
+### 修复：前端类型检查不干净
+
+`import('/wails/runtime.js')` 让 svelte-check 报 `Cannot find module`（该文件只存在于
+WebView 里）。`declare module` 对路径式模块名无效，改为把地址用数组拼成变量，
+TS 与 Rollup 都不再静态追踪它。`svelte-check` 现在 0 error / 0 warning。
+
+### 验证
+
+`gofmt` 干净 / `go build` / `go vet` / `go test ./...` 全部 exit 0；
+`svelte-check` 0 error；界面启动正常，底部显示 `v0.6.4`。
+
+---
+
 ## [0.6.3] - 2026-11-30
 
 ### 更正：撤销 0.6.2 里「私服登录后画面全黑」的结论

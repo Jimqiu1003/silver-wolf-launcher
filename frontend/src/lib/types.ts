@@ -65,6 +65,7 @@ export interface Settings {
 }
 
 export interface State {
+  version: string
   client: Component
   server: Component
   declared: string

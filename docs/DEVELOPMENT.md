@@ -34,7 +34,16 @@ $env:PATH   = "$env:GOROOT\bin;$env:PATH"
 
 ## 2. 构建
 
-### 2.1 CLI（当前主要入口）
+### 2.0 用构建脚本（推荐）
+
+```powershell
+pwsh -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+一次产出 `bin\silverwolf-cli.exe` 与 `bin\SilverWolf.exe`。前端依赖装过就顺带构建前端。
+脚本处理了两件手敲命令容易漏的事：便携版 Go 不在 PATH 时自动补，以及下面的 Defender 问题。
+
+### 2.1 CLI
 
 ```powershell
 go build -trimpath -o .\bin\silverwolf-cli.exe .\cmd\launcher
@@ -56,6 +65,34 @@ go build -tags production -trimpath -ldflags '-H=windowsgui' -o .\bin\SilverWolf
 运行时显示「前端尚未构建」提示页。
 
 `npm run dev` 不能独立预览界面：`/wails/runtime.js` 只在 WebView 内存在（构建时已 `external` 掉）。
+
+### 2.2.1 Windows Defender 会删除桌面端（必读）
+
+`SilverWolf.exe` 含 DLL 注入实现（`VirtualAllocEx` → `WriteProcessMemory` →
+`CreateRemoteThread`），Defender 的行为启发式会判为
+`Behavior:Win32/DefenseEvasion.A!ml` 并隔离。**连链接阶段在 `%TEMP%` 里的临时产物也会被删**，
+报错形如：
+
+```
+go build ...: open C:\Users\...\Temp\go-build...\a.out.exe:
+Operation did not complete successfully because the file contains a virus
+```
+
+必须同时满足两件事，缺一不可：
+
+1. **输出目录在排除列表里**
+   ```powershell
+   Add-MpPreference -ExclusionPath 'D:\01_MyProjects'   # 需管理员
+   ```
+2. **构建临时目录也在排除区内** —— 用 `GOTMPDIR` 指到项目内
+   ```powershell
+   $env:GOTMPDIR = '<repo>\.local\tmp'
+   ```
+
+只做 1 不做 2，构建仍然失败。`build.ps1` 已把第 2 条固化。
+
+被删后不必从隔离区恢复，重新构建即可（源码不受影响）。另外，覆盖正在运行的 exe 时
+Windows 会把旧映像重命名为 `SilverWolf.exe~` 并锁住——先关掉程序再构建。
 
 ### 2.3 旧 Wails 面板
 

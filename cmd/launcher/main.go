@@ -22,9 +22,11 @@ import (
 	"silver-wolf-launcher/internal/proc"
 	"silver-wolf-launcher/internal/session"
 	"silver-wolf-launcher/internal/srmi"
+	ver "silver-wolf-launcher/internal/version"
 )
 
-const version = "0.6.3"
+// 版本号唯一定义在 internal/version，这里只是取个别名。
+const version = ver.Version
 
 func main() {
 	if len(os.Args) < 2 {

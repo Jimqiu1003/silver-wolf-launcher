@@ -1,20 +1,26 @@
 import type { ProxyRow, Settings, State } from './types'
 
 // Wails v3 在资源服务器根上提供 /wails/runtime.js。
-// 用运行时动态 import 而不是静态 import：静态 import 会让 Vite 在构建期
-// 尝试解析这个只存在于 WebView 里的路径。@vite-ignore 让它原样保留。
-let runtime: Promise<{ Call: { ByName(name: string, ...args: unknown[]): Promise<unknown> } }> | null = null
+//
+// 这个地址用数组拼出来而不是写成字面量：它只存在于 WebView 里，磁盘上没有对应文件，
+// 写字面量会让 TS 报 "Cannot find module"、也会让 Rollup 尝试解析。
+// 拼成变量后两者都不再静态追踪它，运行时由浏览器向资源服务器取。
+const RUNTIME_URL = ['', 'wails', 'runtime.js'].join('/')
+
+interface RuntimeModule {
+  Call: { ByName(name: string, ...args: unknown[]): Promise<unknown> }
+}
+
+let runtime: Promise<RuntimeModule> | null = null
 
 // 绑定名的格式是 "<包的导入路径>.<类型>.<方法>"（见 wails v3 pkg/application/bindings.go）。
 // 服务类型是 internal/app.Launcher，所以前缀就是下面这个字符串。
 // 若改了 module 路径或把服务挪到别的包，这里必须同步改。
 const BINDING_PREFIX = 'silver-wolf-launcher/internal/app.Launcher'
 
-function rt() {
+function rt(): Promise<RuntimeModule> {
   if (!runtime) {
-    runtime = import(/* @vite-ignore */ '/wails/runtime.js') as Promise<{
-      Call: { ByName(name: string, ...args: unknown[]): Promise<unknown> }
-    }>
+    runtime = import(/* @vite-ignore */ RUNTIME_URL) as Promise<RuntimeModule>
   }
   return runtime
 }

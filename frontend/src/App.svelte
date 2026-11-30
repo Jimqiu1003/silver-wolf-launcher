@@ -71,7 +71,7 @@
           <span>服务端 {state.running.server ? '运行中' : '未运行'}</span>
         </div>
       {/if}
-      <div class="foot-note">v0.6.0</div>
+      <div class="foot-note mono">v{state?.version ?? '—'}</div>
     </div>
   </aside>
 
@@ -167,3 +167,4 @@
     font-size: 13px;
   }
 </style>
+

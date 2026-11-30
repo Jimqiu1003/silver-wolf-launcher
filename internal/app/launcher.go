@@ -21,6 +21,7 @@ import (
 	"silver-wolf-launcher/internal/netenv"
 	"silver-wolf-launcher/internal/proc"
 	"silver-wolf-launcher/internal/srmi"
+	"silver-wolf-launcher/internal/version"
 )
 
 // Launcher 是绑定给前端的服务对象。
@@ -152,6 +153,7 @@ type Running struct {
 
 // State 是首页/各页共用的完整快照。
 type State struct {
+	Version    string        `json:"version"`
 	Client     Component     `json:"client"`
 	Server     Component     `json:"server"`
 	Declared   string        `json:"declared"`
@@ -171,7 +173,7 @@ func (l *Launcher) Snapshot() (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	st := State{Config: cfg}
+	st := State{Config: cfg, Version: version.Version}
 
 	// 客户端
 	st.Client = Component{Path: cfg.GamePath}
