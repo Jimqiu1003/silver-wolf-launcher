@@ -70,6 +70,18 @@ func StartPrivate(o PrivateOptions) (err error) {
 	if err := config.ValidateCA(cfg.CAPath); err != nil {
 		return fmt.Errorf("根证书未就绪: %w", err)
 	}
+	// 证书必须在启动前确认「可用且已被信任」：失效时游戏侧只表现为 TLS 握手失败，
+	// 现象是「卡在登录」，从日志里几乎看不出是证书问题。
+	caStatus, err := patchproxy.DiagnoseCA(cfg.CAPath)
+	if err != nil {
+		return fmt.Errorf("根证书不可用: %w", err)
+	}
+	if !caStatus.TrustedUser {
+		return fmt.Errorf(
+			"根证书未被当前用户信任（%s，到期 %s），MITM 会因证书不受信任而失败。\n"+
+				"  把 %s 安装到「当前用户 → 受信任的根证书颁发机构」后重试",
+			caStatus.Thumbprint, caStatus.NotAfter, caStatus.Path)
+	}
 	if err := config.ValidateHookDLL(cfg.HookDLL); err != nil {
 		return fmt.Errorf("注入 DLL 未就绪: %w", err)
 	}
@@ -242,6 +254,11 @@ func StartPrivate(o PrivateOptions) (err error) {
 		_ = m.To(lifecycle.StateFailed)
 		return fmt.Errorf("加载根证书失败: %w", err)
 	}
+	// 私钥若可被其他用户读取，等于本机任何进程都能伪造任意域名的证书。
+	// 只警告不自动改：改系统 ACL 属于需要用户授权的操作。
+	if ok, detail, aclErr := patchproxy.KeyFileACLIsPrivate(caStatus.KeyPath); aclErr == nil && !ok {
+		r.printf("警告：私钥权限过宽（%s）——建议限制为仅当前用户可读：%s", detail, caStatus.KeyPath)
+	}
 	target := fmt.Sprintf("http://127.0.0.1:%d", cfg.HTTPPort)
 	p, err := patchproxy.New(target, patchproxy.DefaultPatchOptions())
 	if err != nil {
@@ -295,7 +312,16 @@ func StartPrivate(o PrivateOptions) (err error) {
 		r.printf("注入 %s", d)
 	}
 	game := filepath.Join(cfg.GamePath, "StarRail.exe")
-	gameProc, err := win.Launch(game, dlls, env)
+	gameProc, injections, err := win.Launch(game, dlls, env)
+	// 无论成败都先逐条报告：CyreneHook 与 SRMI 的失败含义完全不同，
+	// 混成一句「注入失败」就没法归因。
+	for _, res := range injections {
+		if res.OK {
+			r.printf("  注入成功 %s", res.DLL)
+		} else {
+			r.printf("  注入失败 %s：%s", res.DLL, res.Err)
+		}
+	}
 	if err != nil {
 		p.Stop()
 		_ = m.To(lifecycle.StateFailed)
