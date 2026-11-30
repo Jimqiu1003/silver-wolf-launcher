@@ -42,6 +42,7 @@ func (l *Launcher) updateChecker() *update.Checker {
 		Current: version.Version,
 		Cache:   cache,
 		TTL:     6 * time.Hour,
+		Trust:   update.DefaultTrust(),
 	}
 }
 
@@ -145,6 +146,18 @@ func (l *Launcher) ApplyUpdate() (UpdateProgress, error) {
 	}
 	if !ok {
 		return UpdateProgress{}, fmt.Errorf("没有可应用的更新：需要先下载并校验，且版本要高于当前 %s", version.Version)
+	}
+
+	// 真实性闸门：没有生产签名公钥时，应用更新整体禁用。
+	// 这不是「跳过校验」，而是「这个功能当前不可用」——记录在 Issue #3。
+	trust := l.updateChecker().Trust
+	if !trust.Configured() {
+		return UpdateProgress{}, fmt.Errorf(
+			"%w（%s）。\n  下载与校验可用，替换需要先配置发布签名公钥；见 Issue #3",
+			update.ErrNoTrustRoot, trust.Note)
+	}
+	if !rec.Signed {
+		return UpdateProgress{}, fmt.Errorf("该下载未通过签名验证，拒绝替换程序")
 	}
 
 	// 应用前重新校验暂存产物：下载完成到现在可能已经过了很久

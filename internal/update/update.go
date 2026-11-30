@@ -57,6 +57,8 @@ type Checker struct {
 	TTL     time.Duration // 缓存有效期
 	Client  *http.Client
 	APIBase string // 便于测试替换，默认 https://api.github.com
+	// Trust 是发布签名信任根。零值表示未配置 → 应用更新禁用。
+	Trust Trust
 }
 
 const defaultTTL = 6 * time.Hour

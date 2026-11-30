@@ -24,12 +24,16 @@ type Asset struct {
 // 缺任何一样都返回错误。**不提供「没有校验和也继续」的路径**——
 // 没有代码签名时，校验和是唯一能确认「下载到的就是我们发布的」的手段。
 func PlanFrom(rel Release, version string) (Plan, error) {
-	var zipAsset, sumsAsset *Asset
+	var zipAsset, sumsAsset, manifestAsset, sigAsset *Asset
 	for i := range rel.Assets {
 		a := &rel.Assets[i]
 		switch {
 		case strings.EqualFold(a.Name, "checksums.txt"):
 			sumsAsset = a
+		case strings.EqualFold(a.Name, "manifest.json"):
+			manifestAsset = a
+		case strings.EqualFold(a.Name, "manifest.sig"):
+			sigAsset = a
 		case strings.HasSuffix(strings.ToLower(a.Name), ".zip"):
 			// 有多个 zip 时取第一个，名字里带版本号的优先
 			if zipAsset == nil || strings.Contains(a.Name, version) {
@@ -45,12 +49,19 @@ func PlanFrom(rel Release, version string) (Plan, error) {
 		return Plan{}, fmt.Errorf("发布里没有 checksums.txt，拒绝更新（没有校验和就不替换可执行文件）")
 	}
 
-	return Plan{
+	plan := Plan{
 		Version:      version,
 		AssetURL:     zipAsset.URL,
 		AssetName:    zipAsset.Name,
 		ChecksumsURL: sumsAsset.URL,
-	}, nil
+	}
+	if manifestAsset != nil {
+		plan.ManifestURL = manifestAsset.URL
+	}
+	if sigAsset != nil {
+		plan.SignatureURL = sigAsset.URL
+	}
+	return plan, nil
 }
 
 // ReleaseDetail 取某个 tag 的完整发布信息（含附件列表）。

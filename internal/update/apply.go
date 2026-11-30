@@ -25,6 +25,10 @@ type Plan struct {
 	AssetName    string // 用于在校验和清单里查
 	ChecksumsURL string // checksums.txt
 	Notes        string
+
+	// 签名清单。配了信任根时这两个必须有，否则视为发布不完整。
+	ManifestURL  string
+	SignatureURL string
 }
 
 // Staged 是下载并校验完成、可直接用于替换的产物。
@@ -117,6 +121,39 @@ func FetchWith(ctx context.Context, c *Checker, plan Plan, dir string, opt Fetch
 			"校验和与清单不符，已丢弃下载的包\n  期望 %s\n  实际 %s", expected, got)
 	}
 
+	// 真实性：配了信任根就必须有签名清单，且必须与下载物逐项对上。
+	// 没有信任根时下载仍然允许（方便本地联调），但记录不会标记 Signed，
+	// 应用步骤会因此拒绝——那正是「未配置生产公钥时应用更新保持禁用」。
+	signed := false
+	if c.Trust.Configured() {
+		if plan.ManifestURL == "" || plan.SignatureURL == "" {
+			return Staged{}, fmt.Errorf("已配置发布签名公钥，但这次发布没有 manifest.json / manifest.sig，拒绝继续")
+		}
+		mraw, err := c.fetchBytes(ctx, plan.ManifestURL, 1<<20)
+		if err != nil {
+			return Staged{}, err
+		}
+		sraw, err := c.fetchBytes(ctx, plan.SignatureURL, 8<<10)
+		if err != nil {
+			return Staged{}, err
+		}
+		sig, err := DecodeSignature(sraw)
+		if err != nil {
+			return Staged{}, err
+		}
+		m, err := VerifyManifest(mraw, sig, c.Trust)
+		if err != nil {
+			return Staged{}, err
+		}
+		if err := m.MatchAsset(name, size, got); err != nil {
+			return Staged{}, fmt.Errorf("签名清单与下载物不符: %w", err)
+		}
+		if Compare(m.Version, plan.Version) != 0 {
+			return Staged{}, fmt.Errorf("签名清单版本（%s）与更新目标（%s）不一致", m.Version, plan.Version)
+		}
+		signed = true
+	}
+
 	extractDir := filepath.Join(tmpDir, "extract")
 	if err := os.MkdirAll(extractDir, 0o700); err != nil {
 		return Staged{}, err
@@ -144,6 +181,7 @@ func FetchWith(ctx context.Context, c *Checker, plan Plan, dir string, opt Fetch
 		ExeSHA256: exeHash,
 		Size:      size,
 		Verified:  true,
+		Signed:    signed,
 		CreatedAt: time.Now(),
 	}
 	if err := WriteRecord(dest, rec); err != nil {
@@ -162,6 +200,32 @@ func replaceDir(src, dst string) error {
 		return fmt.Errorf("无法把新版本放到最终位置: %w", err)
 	}
 	return nil
+}
+
+// fetchBytes 取一个有大小上限的小文件（清单、签名）。
+func (c *Checker) fetchBytes(ctx context.Context, url string, limit int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "silver-wolf-launcher/"+c.Current)
+
+	resp, err := c.apiClient().Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("获取 %s 失败: %w", filepath.Base(url), err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("获取 %s 失败: HTTP %d", filepath.Base(url), resp.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("%s 超过大小上限", filepath.Base(url))
+	}
+	return b, nil
 }
 
 // fetchChecksums 读取 "sha256  filename" 形式的清单。
