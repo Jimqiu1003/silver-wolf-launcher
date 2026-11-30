@@ -109,7 +109,13 @@ func StartPrivate(o PrivateOptions) (err error) {
 	}
 
 	srv := hsr.Server{Dir: cfg.ServerPath, Name: filepath.Base(cfg.ServerPath)}
-	if pid, exe, running := RunningServer(); running {
+	// 用 FindServer 而不是 RunningServer：本机有多个同名服务端时，
+	// RunningServer 会静默按「没找到」处理，于是继续去启动一个新的——
+	// 结果是三个进程抢同一端口，而错误信息只会说「等待就绪超时」。
+	if running, found, findErr := FindServer(); findErr != nil {
+		return findErr
+	} else if found {
+		pid, exe := running.Pid, running.Path
 		if exe == "" {
 			return fmt.Errorf("检测到服务端进程（PID %d），但读不到它的可执行文件路径，无法确认版本，拒绝启动", pid)
 		}
@@ -227,8 +233,9 @@ func StartPrivate(o PrivateOptions) (err error) {
 	// ---------------- 服务端 ----------------
 	serverStarted := false
 	serverPID := 0
-	if pid, exe, running := RunningServer(); running {
+	if sp, found, _ := FindServer(); found {
 		// 到这里身份已经校验过（目录与配置一致），直接复用。
+		pid, exe := sp.Pid, sp.Path
 		r.printf("服务端已在运行（PID %d，%s），直接复用", pid, exe)
 		m.Record(fmt.Sprintf("复用服务端 PID %d", pid))
 	} else {

@@ -12,7 +12,13 @@ import (
 
 // TCPOpen 判断本机某个 TCP 端口是否有进程在监听。
 func TCPOpen(port int, timeout time.Duration) bool {
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), timeout)
+	return TCPOpenHost("127.0.0.1", port, timeout)
+}
+
+// TCPOpenHost 同上，但可以指定主机——绑定地址被规整过之后要与之一致，
+// 否则会出现「校验通过、探测永远超时」。
+func TCPOpenHost(host string, port int, timeout time.Duration) bool {
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), timeout)
 	if err != nil {
 		return false
 	}
