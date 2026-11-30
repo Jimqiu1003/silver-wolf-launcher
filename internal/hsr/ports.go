@@ -29,6 +29,12 @@ func TCPListening(port int) bool {
 	return win.IsTCPListening(port)
 }
 
+// TCPOwner 返回监听该 TCP 端口的进程 PID。第二个返回值表示是否有人在监听。
+func TCPOwner(port int) (uint32, bool) { return win.TCPOwner(port) }
+
+// UDPOwner 返回监听该 UDP 端口的进程 PID。
+func UDPOwner(port int) (uint32, bool) { return win.UDPOwner(port) }
+
 // UDPListening 判断本机某个 UDP 端口是否被监听。
 //
 // 标准库无法探测「别人端口的监听状态」，走内核的 UDP 端点表。

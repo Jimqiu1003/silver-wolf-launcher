@@ -132,6 +132,11 @@ type Ports struct {
 	GameOpen    bool   `json:"gameOpen"`
 	Mismatch    bool   `json:"mismatch"`
 	MismatchMsg string `json:"mismatchMsg"`
+
+	// 端口归属：真正在监听的进程 PID。与「服务端 PID」不一致说明端口被别人占着。
+	HTTPOwner int    `json:"httpOwner"`
+	GameOwner int    `json:"gameOwner"`
+	OwnerMsg  string `json:"ownerMsg"`
 }
 
 // Net 是网络环境结论。
@@ -330,6 +335,21 @@ func (l *Launcher) Snapshot() (State, error) {
 			}
 		}
 		st.ServerRun = run
+	}
+
+	// 端口归属：谁在监听，和正在运行的服务端是不是同一个
+	if pid, ok := hsr.TCPOwner(cfg.HTTPPort); ok {
+		st.Ports.HTTPOwner = int(pid)
+	}
+	if pid, ok := hsr.UDPOwner(cfg.GamePort); ok {
+		st.Ports.GameOwner = int(pid)
+	}
+	if st.Running.Server && st.Running.SrvPID != 0 {
+		httpWrong := st.Ports.HTTPOpen && st.Ports.HTTPOwner != st.Running.SrvPID
+		gameWrong := st.Ports.GameOpen && st.Ports.GameOwner != st.Running.SrvPID
+		if httpWrong || gameWrong {
+			st.Ports.OwnerMsg = "端口在监听，但持有者不是正在运行的服务端"
+		}
 	}
 
 	// 会话状态：以会话进程写的共享状态为准

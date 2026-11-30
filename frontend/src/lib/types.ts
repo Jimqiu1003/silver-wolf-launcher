@@ -34,6 +34,9 @@ export interface Ports {
   gameOpen: boolean
   mismatch: boolean
   mismatchMsg: string
+  httpOwner: number
+  gameOwner: number
+  ownerMsg: string
 }
 
 export interface Net {
@@ -107,5 +110,6 @@ export interface ProxyRow {
   bytes?: number
   dur_ms?: number
 }
+
 
 

@@ -2,6 +2,38 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的结构，版本号按阶段推进。
 
+## [0.7.1] - 2026-11-30
+
+补完 R2.3：端口归属 PID。这是 R1–R5 里唯一挂着的未完成项。
+
+### 问题
+
+「端口有人监听」不等于「是我们的服务端在监听」。R2 之后仍有一个缺口：
+端口被一个陌生进程占着时，`WaitPorts` 会认为服务端已就绪，代理把流量转过去，
+然后全线 `tls=fail` / `502`——真正的原因是 21000/23301 上坐着的不是我们的服务端。
+
+### 改动
+
+R3 的端点表读取早已封装好，只是丢掉了 PID 字段：
+
+```
+MIB_TCPROW_OWNER_PID: state, addr, port, raddr, rport, pid   → pid 偏移 20
+MIB_UDPROW_OWNER_PID: addr, port, pid                        → pid 偏移 8
+```
+
+- `win.TCPOwner` / `win.UDPOwner` 返回真实持有者 PID，`IsTCPListening` / `IsUDPListening` 成为薄封装
+- 启动前检查：已在监听的端口，持有者必须是我们认定的服务端；否则拒绝，并打印**持有者的 exe 路径**
+  （只给 PID，用户还得自己去查）
+- 启动后复查：覆盖「检查通过、之后端口被抢走」的竞态
+- 界面：端口后面显示真实持有者 PID，归属不一致时给出提示
+
+### 验证
+
+`gofmt` 干净 / `go build` / `go vet` / `go test ./...` exit 0；
+新增 5 个用例（TCP/UDP 归属、非法端口、陌生进程占用、空闲端口放行）；
+`svelte-check` 0 error；`npm test` 11 passed；两个产物构建成功，CLI 报 0.7.1。
+
+---
 ## [0.7.0] - 2026-11-30
 
 **稳定性版本。** 不新增功能，只修可靠性。五个阶段各自独立提交，验收报告在 `docs/R1..R5-ACCEPTANCE.md`。
@@ -605,5 +637,6 @@ P0：资产与技术盘点。**只产出文档，不改任何现有源码。**
 
 ### 2026-11-19 — `59ea765` Build Silver Wolf local launcher with Cyrene themes
 基于 CyreneLauncher v1.2.6 的 Go + Wails 写法建立桌面壳：崩铁/原神两张状态卡、路径设置、AstaPS 日志摘要、主题背景切换。
+
 
 
