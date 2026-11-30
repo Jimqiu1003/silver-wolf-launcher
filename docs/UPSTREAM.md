@@ -76,7 +76,9 @@ v1.3.0  LICENSE  →  MIT License / Copyright (c) 2025 Firefly Shelter
 
 ### 2.5 本项目自身
 
-- 沿用现有 `LICENSE`（MIT，Copyright (c) 2025 Firefly Shelter）。
+- 沿用现有 `LICENSE`（MIT）。**版权行已于 R6 更正**：本项目为
+  `Copyright (c) 2026 Silver Wolf Launcher contributors`，并保留
+  `Portions Copyright (c) 2025 Firefly Shelter (CyreneLauncher)` 以履行 MIT 的保留义务。
 - 由于引入了 MIT 的 Cyrene 代码，保持 MIT 兼容，无冲突。
 - 若将来引入 GPL 组件为库，需整体改 GPL-3.0 —— 当前无此需求。
 
@@ -131,7 +133,10 @@ v1.3.0  LICENSE  →  MIT License / Copyright (c) 2025 Firefly Shelter
 ]
 ```
 
-（该清单将移到 `internal/updates/versions.json` 作为运行时数据源，P6 落地。）
+> 更正（2026-11-30，U0 盘点）：清单实际落在 `internal/components/components.json`
+> （P6 已落地，嵌入二进制）。原文说的 `internal/updates/versions.json` 从未存在。
+> 另：Cyrene 仓库为 `Mar7thDev/CyreneLauncher`；`Firefly-Shelter/CyreneLauncher` 是 404，
+> 曾出现在 `THIRD_PARTY_NOTICES.md` 中，已修正。
 
 ---
 
@@ -158,3 +163,4 @@ v1.3.0  LICENSE  →  MIT License / Copyright (c) 2025 Firefly Shelter
 | 3DMigoto 自定义许可限制分发 | 无法对外发布打包版 | v1.0 不分发第三方二进制 |
 | AGPL 误用 | 合规问题 | 服务端只作外部进程，不分发、不修改 |
 | 便携 PowerShell 256 MB 进入仓库 | 仓库膨胀 | 已在 `.gitignore` 忽略；发布时作为可选资源 |
+
