@@ -2,6 +2,98 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的结构，版本号按阶段推进。
 
+## [0.8.0] - 2026-11-30
+
+更新器与发布系统。分六步，逐步提交。
+
+**这一版有一处没验证到底**：自更新的下载路径只在本机 httptest 上跑通过，真实仓库是 PRIVATE，
+匿名 API 取不到 release 资产，所以「从 GitHub 下载我们自己的发布」从未真实执行。
+代码保留、功能不删，待补项见 #3。版本号照样升到 0.8.0，因为已实现的部分是能用的；
+没验证的那一段在下面单独标出，不混在"已完成"里。
+
+### 1 组件登记表
+`internal/components` 声明启动器由哪些东西组成、各自怎么检查（release / self / none）。
+嵌入二进制，打包后不会出现「程序更新了但登记表还是旧的」。
+新「组件」页显示每项的本地真实版本：启动器、根证书（指纹+到期+信任）、
+CyreneHook、SRMI、服务端（在跑时显示 PID）。**外部程序只登记，不代为下载。**
+
+### 2 自更新检测
+查 GitHub Releases，与 `internal/version` 比对，结论缓存 6 小时。
+界面轮询的快照只读缓存，不在轮询路径上发网络请求。
+没有 Release 时退到 tags 取版本号；两处都 404 则明确报「仓库无法匿名访问」——
+不静默当成「没有新版」，否则用户会以为一个从未成功的检查在正常工作。
+
+### 5 外部组件检测（只读）
+展示 M7H 与 XXMI 的上游最新版本，并给出发布链接。**不做版本比对判断。**
+
+原计划假设本地版本与上游可比对，实测不成立：M7H 的 `target_commitish` 是 `main`
+而非哈希；SRMI 本地是 3DMigoto DLL 版本、上游 tag 是 XXMI 启动器版本，两者不同源。
+强行比对会让两者永远显示「有更新」。所以状态标 `unknown` 并说明原因——
+宁可说「没自动判断」，不给假阳性。
+
+### 6 发布包
+`scripts/package.ps1` 产出 `dist\SilverWolfLauncher-<ver>-win-x64.zip`：
+桌面端 + LICENSE + THIRD_PARTY_NOTICES + README + `checksums.txt`。
+CHECKSUM 自检通过。CI 也跑打包并上传 artifact。
+新增 `THIRD_PARTY_NOTICES.md`，区分「编译进二进制」与「被调用但不分发」。
+
+### 3 下载、校验与替换
+`update.Fetch` 下载 zip 与 `checksums.txt`，**校验和不符或清单缺条目一律拒绝**，
+不提供跳过开关。解压后再验一次 MZ 头，防止把 HTML 错误页当成新程序换上去。
+
+替换由「新版本自己」完成：拉起暂存目录里的 exe 带 `--apply-update`，
+它等老进程退出后把旧文件改名 `.old`、复制新文件到位、再拉起。
+失败时把 `.old` 改回去，不留一个没有 exe 的目录。
+
+端到端实测（临时目录，假文件）：
+`app.exe` → `NEW BUILT EXE`，`app.exe.old` 保留 `OLD BUILT EXE`。
+
+### 4 回退
+`--rollback` 用 `.old` 恢复，把出问题的版本留成 `.bad` 便于事后确认。
+没有备份时明确失败且不改动目标文件（实测：退出码 1，文件内容未变）。
+
+### 仍未完成：真实渠道的下载
+第 3 步的**下载部分只能在本机用 httptest 验证**（完整链路：release JSON → 选包 → 下载 →
+校验和 → 解压 → exe 字节一致）。真实仓库是 PRIVATE，匿名 API 取不到 release 资产，
+所以「从 GitHub 下载我们的发布」这条路径从未真实执行。
+
+替换与回退不受影响——它们是纯本地逻辑，已端到端验证。
+
+延期项与解除条件记录在 issue #3，共九项。
+
+---
+## [0.7.1] - 2026-11-30
+
+补完 R2.3：端口归属 PID。这是 R1–R5 里唯一挂着的未完成项。
+
+### 问题
+
+「端口有人监听」不等于「是我们的服务端在监听」。R2 之后仍有一个缺口：
+端口被一个陌生进程占着时，`WaitPorts` 会认为服务端已就绪，代理把流量转过去，
+然后全线 `tls=fail` / `502`——真正的原因是 21000/23301 上坐着的不是我们的服务端。
+
+### 改动
+
+R3 的端点表读取早已封装好，只是丢掉了 PID 字段：
+
+```
+MIB_TCPROW_OWNER_PID: state, addr, port, raddr, rport, pid   → pid 偏移 20
+MIB_UDPROW_OWNER_PID: addr, port, pid                        → pid 偏移 8
+```
+
+- `win.TCPOwner` / `win.UDPOwner` 返回真实持有者 PID，`IsTCPListening` / `IsUDPListening` 成为薄封装
+- 启动前检查：已在监听的端口，持有者必须是我们认定的服务端；否则拒绝，并打印**持有者的 exe 路径**
+  （只给 PID，用户还得自己去查）
+- 启动后复查：覆盖「检查通过、之后端口被抢走」的竞态
+- 界面：端口后面显示真实持有者 PID，归属不一致时给出提示
+
+### 验证
+
+`gofmt` 干净 / `go build` / `go vet` / `go test ./...` exit 0；
+新增 5 个用例（TCP/UDP 归属、非法端口、陌生进程占用、空闲端口放行）；
+`svelte-check` 0 error；`npm test` 11 passed；两个产物构建成功，CLI 报 0.7.1。
+
+---
 ## [0.7.0] - 2026-11-30
 
 **稳定性版本。** 不新增功能，只修可靠性。五个阶段各自独立提交，验收报告在 `docs/R1..R5-ACCEPTANCE.md`。
@@ -605,5 +697,11 @@ P0：资产与技术盘点。**只产出文档，不改任何现有源码。**
 
 ### 2026-11-19 — `59ea765` Build Silver Wolf local launcher with Cyrene themes
 基于 CyreneLauncher v1.2.6 的 Go + Wails 写法建立桌面壳：崩铁/原神两张状态卡、路径设置、AstaPS 日志摘要、主题背景切换。
+
+
+
+
+
+
 
 

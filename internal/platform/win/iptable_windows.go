@@ -33,51 +33,72 @@ const (
 	tcpTableOwnerPIDListener = 3
 	udpTableOwnerPID         = 1
 
-	// MIB_TCPROW_OWNER_PID：dwState 在最前，所以 dwLocalPort 在偏移 8。
-	tcpRowSize = 24
-	tcpPortOff = 8
-	// MIB_UDPROW_OWNER_PID：没有 dwState，dwLocalPort 在偏移 4。
-	udpRowSize = 12
-	udpPortOff = 4
+	// MIB_TCPROW_OWNER_PID：state, addr, port, raddr, rport, pid
+	// 端口偏移 8，持有者 PID 偏移 20。
+	tcpRowSize  = 24
+	tcpPortOff  = 8
+	tcpOwnerOff = 20
+	// MIB_UDPROW_OWNER_PID：addr, port, pid
+	// 端口偏移 4，持有者 PID 偏移 8。
+	udpRowSize  = 12
+	udpPortOff  = 4
+	udpOwnerOff = 8
 )
+
+// TCPOwner 返回监听某个 TCP 端口的进程 PID。
+//
+// 「端口有人监听」不等于「是我们的服务端在监听」。拿到 PID 才能确认归属，
+// 否则会把流量转发给一个陌生进程，然后只看到一堆 TLS 失败。
+func TCPOwner(port int) (uint32, bool) {
+	if port <= 0 || port > 65535 {
+		return 0, false
+	}
+	owners, err := listenOwners(procGetExtendedTcpTable, tcpTableOwnerPIDListener, tcpRowSize, tcpPortOff, tcpOwnerOff)
+	if err != nil {
+		return 0, false
+	}
+	pid, ok := owners[uint16(port)]
+	return pid, ok
+}
+
+// UDPOwner 返回监听某个 UDP 端口的进程 PID。
+func UDPOwner(port int) (uint32, bool) {
+	if port <= 0 || port > 65535 {
+		return 0, false
+	}
+	owners, err := listenOwners(procGetExtendedUdpTable, udpTableOwnerPID, udpRowSize, udpPortOff, udpOwnerOff)
+	if err != nil {
+		return 0, false
+	}
+	pid, ok := owners[uint16(port)]
+	return pid, ok
+}
 
 // IsTCPListening 判断本机是否有进程在监听某个 TCP 端口。
 func IsTCPListening(port int) bool {
-	if port <= 0 || port > 65535 {
-		return false
-	}
-	ports, err := listenPorts(procGetExtendedTcpTable, tcpTableOwnerPIDListener, tcpRowSize, tcpPortOff)
-	if err != nil {
-		return false
-	}
-	return ports[uint16(port)]
+	_, ok := TCPOwner(port)
+	return ok
 }
 
 // IsUDPListening 判断本机是否有进程在监听某个 UDP 端口。
 func IsUDPListening(port int) bool {
-	if port <= 0 || port > 65535 {
-		return false
-	}
-	ports, err := listenPorts(procGetExtendedUdpTable, udpTableOwnerPID, udpRowSize, udpPortOff)
-	if err != nil {
-		return false
-	}
-	return ports[uint16(port)]
+	_, ok := UDPOwner(port)
+	return ok
 }
 
-// listenPorts 读取端点表并返回端口集合。
+// listenOwners 读取端点表并返回「端口 → 持有者 PID」。
 //
 // 布局：DWORD dwNumEntries，随后是连续的定长行；
 // TCP 与 UDP 的行结构不同：TCP 多一个 dwState 在最前，所以端口偏移不一样
-// （TCP 8、UDP 4）。写错偏移的后果是「永远查不到」，而不是报错。
+// （端口 TCP 8 / UDP 4，PID TCP 20 / UDP 8）。写错偏移的后果是「永远查不到」，而不是报错。
 // dwLocalPort 的低两字节按网络字节序存放端口。
-func listenPorts(proc *windows.LazyProc, class uintptr, rowSize, portOff int) (map[uint16]bool, error) {
+func listenOwners(proc *windows.LazyProc, class uintptr, rowSize, portOff, ownerOff int) (map[uint16]uint32, error) {
 	buf, err := extendedTable(proc, class)
 	if err != nil {
 		return nil, err
 	}
 
-	out := make(map[uint16]bool)
+	out := make(map[uint16]uint32)
 	if len(buf) < 4 {
 		return out, nil
 	}
@@ -87,7 +108,9 @@ func listenPorts(proc *windows.LazyProc, class uintptr, rowSize, portOff int) (m
 		if off+rowSize > len(buf) {
 			break
 		}
-		out[binary.BigEndian.Uint16(buf[off+portOff:off+portOff+2])] = true
+		port := binary.BigEndian.Uint16(buf[off+portOff : off+portOff+2])
+		pid := binary.LittleEndian.Uint32(buf[off+ownerOff : off+ownerOff+4])
+		out[port] = pid
 	}
 	return out, nil
 }

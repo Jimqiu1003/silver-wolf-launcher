@@ -68,14 +68,21 @@
     <div class="body">
       <div class="row">
         <span class="muted">TCP {state.ports.httpPort}</span>
-        <span class="tag" data-tone={state.ports.httpOpen ? 'ok' : undefined}>{state.ports.httpOpen ? '监听中' : '未监听'}</span>
+        <span class="tag" data-tone={state.ports.httpOpen ? 'ok' : undefined}>
+          {state.ports.httpOpen ? `监听中 · PID ${state.ports.httpOwner}` : '未监听'}
+        </span>
       </div>
       <div class="row">
         <span class="muted">UDP {state.ports.gamePort}</span>
-        <span class="tag" data-tone={state.ports.gameOpen ? 'ok' : undefined}>{state.ports.gameOpen ? '监听中' : '未监听'}</span>
+        <span class="tag" data-tone={state.ports.gameOpen ? 'ok' : undefined}>
+          {state.ports.gameOpen ? `监听中 · PID ${state.ports.gameOwner}` : '未监听'}
+        </span>
       </div>
       {#if state.ports.mismatch}
         <p class="warn">配置与服务端 Config.json 不一致</p>
+      {/if}
+      {#if state.ports.ownerMsg}
+        <p class="warn">{state.ports.ownerMsg}</p>
       {/if}
     </div>
   </div>
@@ -160,4 +167,5 @@
   .host { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
   .empty { color: var(--dim); text-align: center; padding: 26px; }
 </style>
+
 

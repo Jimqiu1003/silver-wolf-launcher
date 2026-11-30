@@ -6,13 +6,15 @@
   import Network from './pages/Network.svelte'
   import Servers from './pages/Servers.svelte'
   import SettingsPage from './pages/Settings.svelte'
+  import Components from './pages/Components.svelte'
 
-  type Tab = 'home' | 'network' | 'servers' | 'settings'
+  type Tab = 'home' | 'network' | 'servers' | 'components' | 'settings'
 
   const nav: { id: Tab; label: string; sub: string }[] = [
     { id: 'home', label: '总览', sub: '启动与状态' },
     { id: 'network', label: '网络', sub: '代理与请求' },
     { id: 'servers', label: '服务端', sub: '版本与运行配置' },
+    { id: 'components', label: '组件', sub: '版本与来源' },
     { id: 'settings', label: '设置', sub: '路径与开关' },
   ]
 
@@ -87,6 +89,8 @@
         <Network {state} />
       {:else if tab === 'servers'}
         <Servers {state} onRefresh={refresh} />
+      {:else if tab === 'components'}
+        <Components {state} />
       {:else}
         <SettingsPage {state} onRefresh={refresh} />
       {/if}
@@ -167,4 +171,5 @@
     font-size: 13px;
   }
 </style>
+
 

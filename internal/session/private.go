@@ -153,6 +153,11 @@ func StartPrivate(o PrivateOptions) (err error) {
 	if err := rt.CheckPorts(cfg.HTTPPort, cfg.GamePort); err != nil {
 		return err
 	}
+	// 端口归属：已在监听的端口必须属于我们认定的服务端。
+	// 只看「在监听」会把流量转给陌生进程，然后只看到一堆 TLS 失败。
+	if err := checkPortOwnership(cfg.HTTPPort, cfg.GamePort); err != nil {
+		return err
+	}
 
 	// 互斥：同一份客户端只能有一个实例，且只能由一种模式占用。
 	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
@@ -221,6 +226,7 @@ func StartPrivate(o PrivateOptions) (err error) {
 
 	// ---------------- 服务端 ----------------
 	serverStarted := false
+	serverPID := 0
 	if pid, exe, running := RunningServer(); running {
 		// 到这里身份已经校验过（目录与配置一致），直接复用。
 		r.printf("服务端已在运行（PID %d，%s），直接复用", pid, exe)
@@ -233,6 +239,7 @@ func StartPrivate(o PrivateOptions) (err error) {
 			return fmt.Errorf("启动服务端失败: %w", err)
 		}
 		serverStarted = true
+		serverPID = cmd.Process.Pid
 		r.printf("服务端已启动（PID %d），输出写入 %s", cmd.Process.Pid, logPath)
 		m.Record(fmt.Sprintf("启动服务端 PID %d", cmd.Process.Pid))
 		go func() { _, _ = cmd.Process.Wait() }()
@@ -248,6 +255,15 @@ func StartPrivate(o PrivateOptions) (err error) {
 		return err
 	}
 	m.Record(fmt.Sprintf("TCP %d / UDP %d 就绪", cfg.HTTPPort, cfg.GamePort))
+
+	// 校验端口确实归我们启动的那个服务端：覆盖「启动前检查通过、之后端口被抢走」的竞态。
+	if serverStarted {
+		if err := verifyPortOwnership(cfg.HTTPPort, cfg.GamePort, serverPID); err != nil {
+			_ = m.To(lifecycle.StateFailed)
+			return err
+		}
+		m.Record(fmt.Sprintf("端口归属确认：服务端 PID %d", serverPID))
+	}
 
 	// ---------------- 代理 ----------------
 	if err := patchproxy.SetCADir(cfg.CAPath); err != nil {

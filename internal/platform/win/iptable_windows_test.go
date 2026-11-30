@@ -4,6 +4,7 @@ package win
 
 import (
 	"net"
+	"os"
 	"testing"
 )
 
@@ -84,5 +85,51 @@ func TestIsTCPListeningInvalid(t *testing.T) {
 func BenchmarkIsTCPListeningClosed(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		IsTCPListening(1) // 端口 1 不会有监听
+	}
+}
+
+// 归属判断是本轮的核心：自己绑定的端口，持有者必须是自己的 PID。
+func TestTCPOwnerIsSelf(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	pid, ok := TCPOwner(port)
+	if !ok {
+		t.Fatalf("端口 %d 应有持有者", port)
+	}
+	if int(pid) != os.Getpid() {
+		t.Fatalf("持有者 = %d, 期望 %d", pid, os.Getpid())
+	}
+}
+
+func TestUDPOwnerIsSelf(t *testing.T) {
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	port := conn.LocalAddr().(*net.UDPAddr).Port
+
+	pid, ok := UDPOwner(port)
+	if !ok {
+		t.Fatalf("端口 %d 应有持有者", port)
+	}
+	if int(pid) != os.Getpid() {
+		t.Fatalf("持有者 = %d, 期望 %d", pid, os.Getpid())
+	}
+}
+
+func TestOwnerInvalidPort(t *testing.T) {
+	for _, p := range []int{0, -1, 70000} {
+		if _, ok := TCPOwner(p); ok {
+			t.Errorf("TCP 非法端口 %d 不应有持有者", p)
+		}
+		if _, ok := UDPOwner(p); ok {
+			t.Errorf("UDP 非法端口 %d 不应有持有者", p)
+		}
 	}
 }

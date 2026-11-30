@@ -34,6 +34,9 @@ export interface Ports {
   gameOpen: boolean
   mismatch: boolean
   mismatchMsg: string
+  httpOwner: number
+  gameOwner: number
+  ownerMsg: string
 }
 
 export interface Net {
@@ -79,6 +82,37 @@ export interface ServerRun {
   message: string
 }
 
+export interface ComponentRow {
+  id: string
+  name: string
+  kind: string
+  source: string
+  check: string
+  localVersion: string
+  localPath: string
+  status: string
+  message: string
+  note: string
+  latestVersion: string
+  latestUrl: string
+}
+
+export interface UpdateProgress {
+  version: string
+  stage: string
+  message: string
+}
+
+export interface UpdateStatus {
+  checkedAt: string
+  current: string
+  latest: string
+  available: boolean
+  url: string
+  notes: string
+  error: string
+}
+
 export interface State {
   version: string
   client: Component
@@ -92,6 +126,8 @@ export interface State {
   net: Net
   running: Running
   serverRun: ServerRun
+  components: ComponentRow[]
+  update: UpdateStatus
   config: Settings
 }
 
@@ -107,5 +143,10 @@ export interface ProxyRow {
   bytes?: number
   dur_ms?: number
 }
+
+
+
+
+
 
 

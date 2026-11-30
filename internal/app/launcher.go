@@ -22,6 +22,7 @@ import (
 	"silver-wolf-launcher/internal/proc"
 	"silver-wolf-launcher/internal/session"
 	"silver-wolf-launcher/internal/srmi"
+	"silver-wolf-launcher/internal/update"
 	"silver-wolf-launcher/internal/version"
 )
 
@@ -132,6 +133,11 @@ type Ports struct {
 	GameOpen    bool   `json:"gameOpen"`
 	Mismatch    bool   `json:"mismatch"`
 	MismatchMsg string `json:"mismatchMsg"`
+
+	// 端口归属：真正在监听的进程 PID。与「服务端 PID」不一致说明端口被别人占着。
+	HTTPOwner int    `json:"httpOwner"`
+	GameOwner int    `json:"gameOwner"`
+	OwnerMsg  string `json:"ownerMsg"`
 }
 
 // Net 是网络环境结论。
@@ -161,19 +167,21 @@ type Running struct {
 
 // State 是首页/各页共用的完整快照。
 type State struct {
-	Version    string        `json:"version"`
-	Client     Component     `json:"client"`
-	Server     Component     `json:"server"`
-	Declared   string        `json:"declared"`
-	Compatible bool          `json:"compatible"`
-	CompatMsg  string        `json:"compatMsg"`
-	Servers    []ServerRow   `json:"servers"`
-	Chain      Chain         `json:"chain"`
-	Ports      Ports         `json:"ports"`
-	Net        Net           `json:"net"`
-	Running    Running       `json:"running"`
-	ServerRun  ServerRun     `json:"serverRun"`
-	Config     config.Config `json:"config"`
+	Version    string         `json:"version"`
+	Client     Component      `json:"client"`
+	Server     Component      `json:"server"`
+	Declared   string         `json:"declared"`
+	Compatible bool           `json:"compatible"`
+	CompatMsg  string         `json:"compatMsg"`
+	Servers    []ServerRow    `json:"servers"`
+	Chain      Chain          `json:"chain"`
+	Ports      Ports          `json:"ports"`
+	Net        Net            `json:"net"`
+	Running    Running        `json:"running"`
+	ServerRun  ServerRun      `json:"serverRun"`
+	Components []ComponentRow `json:"components"`
+	Update     update.Status  `json:"update"`
+	Config     config.Config  `json:"config"`
 }
 
 // ServerRun 描述**正在运行**的那个服务端进程的身份。
@@ -331,6 +339,26 @@ func (l *Launcher) Snapshot() (State, error) {
 		}
 		st.ServerRun = run
 	}
+
+	// 端口归属：谁在监听，和正在运行的服务端是不是同一个
+	if pid, ok := hsr.TCPOwner(cfg.HTTPPort); ok {
+		st.Ports.HTTPOwner = int(pid)
+	}
+	if pid, ok := hsr.UDPOwner(cfg.GamePort); ok {
+		st.Ports.GameOwner = int(pid)
+	}
+	if st.Running.Server && st.Running.SrvPID != 0 {
+		httpWrong := st.Ports.HTTPOpen && st.Ports.HTTPOwner != st.Running.SrvPID
+		gameWrong := st.Ports.GameOpen && st.Ports.GameOwner != st.Running.SrvPID
+		if httpWrong || gameWrong {
+			st.Ports.OwnerMsg = "端口在监听，但持有者不是正在运行的服务端"
+		}
+	}
+
+	// 组件清单：登记表 + 各自的本地版本
+	st.Components = l.resolveComponents(cfg)
+	// 更新状态：只读缓存，不在这里发网络请求
+	st.Update = l.updateStatus()
 
 	// 会话状态：以会话进程写的共享状态为准
 	if s, ok := l.activeSession(); ok {

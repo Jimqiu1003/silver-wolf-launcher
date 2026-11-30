@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "components": [
+    {
+      "id": "launcher",
+      "name": "Silver Wolf Launcher",
+      "kind": "self",
+      "source": "github:Jimqiu1003/silver-wolf-launcher",
+      "check": "release",
+      "note": "本程序。更新走自更新流程。"
+    },
+    {
+      "id": "ca",
+      "name": "根证书",
+      "kind": "generated",
+      "source": "本地生成",
+      "check": "self",
+      "note": "MITM 用。由 DiagnoseCA 校验配对、有效期与当前用户信任状态。"
+    },
+    {
+      "id": "cyrenehook",
+      "name": "CyreneHook.dll",
+      "kind": "external",
+      "source": "Cyrene 工具目录",
+      "check": "none",
+      "note": "网络重定向注入用。随 Cyrene 分发，本项目不下载。"
+    },
+    {
+      "id": "srmi",
+      "name": "SRMI / 3DMigoto",
+      "kind": "external",
+      "source": "github:SpectrumQT/XXMI-Launcher",
+      "check": "release",
+      "note": "模型注入用 d3d11.dll。外部程序，只提示不下载。"
+    },
+    {
+      "id": "server",
+      "name": "March7thHoney",
+      "kind": "external",
+      "source": "github:Mar7thDev/March7thHoney",
+      "check": "release",
+      "note": "私服服务端。外部程序，只提示不下载。"
+    }
+  ]
+}
