@@ -49,7 +49,12 @@ func (l *Launcher) updateChecker() *update.Checker {
 //
 // 界面每两秒刷新一次快照，这条路必须是无 I/O 的。
 func (l *Launcher) updateStatus() update.Status {
-	return l.updateChecker().Cached()
+	st := l.updateChecker().Cached()
+	// 缓存里存的是「检查那一刻」的结论。当前版本可能已经变了（刚更新过），
+	// 所以 Available 必须按现在的版本重算，不能直接沿用。
+	st.Current = version.Version
+	st.Available = st.Latest != "" && update.Compare(st.Latest, st.Current) > 0
+	return st
 }
 
 // CheckUpdate 显式检查一次更新（会发网络请求，最长约 10 秒）。
@@ -132,25 +137,22 @@ func (l *Launcher) ApplyUpdate() (UpdateProgress, error) {
 		return UpdateProgress{}, err
 	}
 
-	// 找暂存目录里最新的那一个版本
-	entries, err := os.ReadDir(dir)
+	// 只认「下载并校验完成」的记录，不扫描目录猜版本。
+	// 旧实现用 e.Name() > version 的字符串比较，0.9.0 会排在 0.10.0 前面。
+	rec, ok, err := update.BestApplicable(dir, version.Version)
 	if err != nil {
-		return UpdateProgress{}, fmt.Errorf("没有已下载的更新，先执行下载")
+		return UpdateProgress{}, err
 	}
-	var version string
-	for _, e := range entries {
-		if e.IsDir() && (version == "" || e.Name() > version) {
-			version = e.Name()
-		}
-	}
-	if version == "" {
-		return UpdateProgress{}, fmt.Errorf("没有已下载的更新，先执行下载")
+	if !ok {
+		return UpdateProgress{}, fmt.Errorf("没有可应用的更新：需要先下载并校验，且版本要高于当前 %s", version.Version)
 	}
 
-	newExe := filepath.Join(dir, version, "SilverWolf.exe")
-	if _, err := os.Stat(newExe); err != nil {
-		return UpdateProgress{}, fmt.Errorf("暂存的新程序不见了: %w", err)
+	// 应用前重新校验暂存产物：下载完成到现在可能已经过了很久
+	if err := update.VerifyStaged(rec); err != nil {
+		return UpdateProgress{}, err
 	}
+	ver := rec.Version
+	newExe := rec.ExePath
 
 	if err := win.LaunchDetached(newExe, "--apply-update", newExe, target, strconv.Itoa(os.Getpid())); err != nil {
 		return UpdateProgress{}, fmt.Errorf("拉起更新程序失败: %w", err)
@@ -162,7 +164,7 @@ func (l *Launcher) ApplyUpdate() (UpdateProgress, error) {
 		os.Exit(0)
 	}()
 
-	return UpdateProgress{Version: version, Stage: "applying", Message: "程序即将退出并完成更新"}, nil
+	return UpdateProgress{Version: ver, Stage: "applying", Message: "程序即将退出并完成更新"}, nil
 }
 
 // RollbackUpdate 用上一版的备份恢复，然后退出。

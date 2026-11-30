@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,6 +28,13 @@ type Status struct {
 	URL       string    `json:"url"`
 	Notes     string    `json:"notes"`
 	Error     string    `json:"error"`
+
+	// Channel 说明版本号是从哪来的：
+	//   "release" —— 有可下载的 Release（有资产，能装）
+	//   "tag"     —— 只有 git tag（知道有新版，但没有可下载的东西）
+	//   ""        —— 未知
+	// 两者不能混：只有 tag 时界面不该提供「下载」。
+	Channel string `json:"channel"`
 }
 
 // Release 是从 GitHub Releases API 里取出的最小子集。
@@ -60,11 +68,37 @@ func (c *Checker) ttl() time.Duration {
 	return defaultTTL
 }
 
-func (c *Checker) client() *http.Client {
+// client 返回元数据查询用的 client。保留这个名字是为了不动已有的调用点。
+func (c *Checker) client() *http.Client { return c.apiClient() }
+
+// apiClient 用于 API 元数据查询：响应很小，10 秒总超时足够。
+func (c *Checker) apiClient() *http.Client {
 	if c.Client != nil {
 		return c.Client
 	}
 	return &http.Client{Timeout: 10 * time.Second}
+}
+
+// downloadClient 用于更新包下载。
+//
+// **不能设总超时**：一个 10 秒的总超时会覆盖调用方给的 5 分钟下载上下文，
+// 于是任何稍大的包必然失败（R6-05 的原始缺陷）。
+// 这里只设「卡住就放弃」的那几个环节，整体时长由 ctx 决定。
+func (c *Checker) downloadClient() *http.Client {
+	if c.Client != nil {
+		return c.Client
+	}
+	return &http.Client{
+		Transport: &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			TLSHandshakeTimeout:   15 * time.Second,
+			ResponseHeaderTimeout: 30 * time.Second,
+			ExpectContinueTimeout: 5 * time.Second,
+			IdleConnTimeout:       60 * time.Second,
+			ForceAttemptHTTP2:     true,
+		},
+	}
 }
 
 func (c *Checker) apiBase() string {
@@ -153,6 +187,7 @@ func (c *Checker) fetch(ctx context.Context) (Status, error) {
 		Current:   c.Current,
 		Latest:    latest,
 		Available: Compare(latest, c.Current) > 0,
+		Channel:   "release",
 		URL:       rel.HTMLURL,
 		Notes:     firstLines(rel.Body, 6),
 	}, nil
@@ -204,6 +239,7 @@ func (c *Checker) fetchFromTags(ctx context.Context) (Status, error) {
 		Current:   c.Current,
 		Latest:    best,
 		Available: Compare(best, c.Current) > 0,
+		Channel:   "tag",
 		URL:       fmt.Sprintf("https://github.com/%s/tags", c.Repo),
 	}, nil
 }

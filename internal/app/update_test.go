@@ -12,8 +12,12 @@ func TestApplyUpdateWithoutDownloadedVersion(t *testing.T) {
 	if err == nil {
 		t.Skip("这台机器上正好有已下载的版本，跳过（避免真的替换程序）")
 	}
-	if !strings.Contains(err.Error(), "先执行下载") {
-		t.Fatalf("错误信息应指明要先下载，实际: %v", err)
+	// 0.8.1 起改为「只认已验证记录」，所以提示也变成「需要先下载并校验」。
+	// 断言措辞而非具体句子：这里要保证的是「用户知道缺哪一步」，
+	// 不是把某一句文案钉死。
+	msg := err.Error()
+	if !strings.Contains(msg, "下载") || !strings.Contains(msg, "可应用") {
+		t.Fatalf("错误信息应说明没有可应用的下载体，实际: %v", err)
 	}
 }
 
