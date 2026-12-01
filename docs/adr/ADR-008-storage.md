@@ -66,10 +66,27 @@
 
 候选：`modernc.org/sqlite`（纯 Go 翻译版）。
 
-> **未验证项（必须在 U2 开工前解决）**：本 ADR 冻结时**没有**实测该驱动在
-> `CGO_ENABLED=0` 下的构建与 WAL 行为。U2 的第一件事是用最小样例验证：
-> 构建通过、WAL 生效、外键生效、事务回滚正确。验证失败则回到 Alternatives 重新评估，
-> 不在未验证的前提下写业务代码。
+> **已验证（2026-12-01，U2-1）**：冻结时标注为未验证，现已实测通过。
+>
+> | 验证项 | 结果 |
+> |---|---|
+> | `CGO_ENABLED=0` 构建 | ✅ 通过，产物 11.56 MB 单文件、无外部 DLL |
+> | WAL（`journal_mode`） | ✅ 返回 `wal` |
+> | 外键（`foreign_keys`） | ✅ 为 1，违反外键的插入失败，`ON DELETE CASCADE` 生效 |
+> | 事务回滚 | ✅ 回滚后 0 行 |
+> | 提交持久化 | ✅ 关闭后重开数据仍在 |
+> | `quick_check` / `integrity_check` | ✅ 健康库通过 |
+> | 损坏库检测 | ✅ 覆盖文件头后被拒绝打开 |
+> | 不静默重建 | ✅ 拒绝打开时文件字节数不变 |
+> | 并发读（8 goroutine） | ✅ 读到一致行数 |
+>
+> 依赖代价：`modernc.org/sqlite v1.63.0`，并把 `golang.org/x/sys` 从 v0.40.0 升到 v0.49.0。
+> **既有 220 项测试在该升级后全部通过**，未观察到行为变化。
+> 证据：`internal/store/db_test.go`（10 项）。
+>
+> 一个实测坑记在这里：Windows 路径拼 file URI 时，`url.URL{Path:"C:/..."}` 会生成
+> `file://C:/...`，SQLite 把 `C:` 当 authority 并报 `invalid uri authority: C:`；
+> 必须补前导斜杠成 `file:///C:/...`。
 
 ## Alternatives
 
@@ -139,3 +156,4 @@
 - [ ] 业务代码中不存在直接 `db.Exec`——只有 `internal/store` 暴露的方法
 - [ ] 备份 → 破坏 → 恢复，全流程有自动化测试
 - [ ] `pragma foreign_keys` 违反时插入失败（有测试）
+

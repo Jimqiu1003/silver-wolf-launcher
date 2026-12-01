@@ -131,7 +131,7 @@ U1 只新增包与一次 `internal/session` 的调用路径改造。回滚 = rev
 
 ---
 
-## U2 — Unified Configuration
+## U2 — Unified Configuration　**状态：进行中**（U2-1 已完成）
 
 ### 目标
 SQLite 落地：schema、迁移、仓储层、Profile 持久化、旧 JSON 导入、路径信任、备份恢复。
@@ -434,4 +434,5 @@ U0 中没有可靠证据的项目保持 `Unverified`：
 | **合计** | **37** | |
 
 拆分原则：每个 Issue 可在一次会话内完成并独立验证；跨 Issue 的依赖写进 Issue 描述。
+
 
