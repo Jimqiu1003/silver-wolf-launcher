@@ -9,6 +9,7 @@ import (
 
 	"silver-wolf-launcher/internal/adapters"
 	"silver-wolf-launcher/internal/config"
+	"silver-wolf-launcher/internal/packages"
 	"silver-wolf-launcher/internal/uiview"
 	"silver-wolf-launcher/internal/xxmi"
 )
@@ -90,6 +91,44 @@ func (l *Launcher) modsDir() (string, error) {
 }
 
 var errNoSRMI = errors.New("未配置 SRMI 目录")
+
+// Packages 返回组件与包的三态视图。
+//
+// 数据来源是快照里的 ComponentRow（本地版本 + 上次检查到的上游版本），
+// 判定逻辑委托给 packages.Evaluate —— 界面不能自己算版本。
+//
+// **已知缺口**：`skipped` 目前恒为空。跳过记录存在数据库里，
+// 而应用层尚未打开数据库（U2 的迁移入口只在 CLI 用）。因此
+// "已跳过某版本"在界面上暂时表现为"可更新"。
+// 这不是静默降级：评估结果本身仍是正确的，
+// 只是少了一个用户偏好。接上数据库后由 U5 补齐。
+func (l *Launcher) Packages() uiview.PackagesView {
+	cfg, err := config.Load()
+	if err != nil {
+		return uiview.PackagesView{Field: uiview.NewError[[]uiview.PackageView](
+			"读取配置失败: " + err.Error())}
+	}
+
+	rows := l.resolveComponents(cfg)
+	if len(rows) == 0 {
+		return uiview.PackagesView{Field: uiview.NewUnavailable[[]uiview.PackageView](
+			"没有识别到任何组件；请先在「设置」中指定 XXMI / SRMI 位置")}
+	}
+
+	inputs := make([]uiview.PackageInput, 0, len(rows))
+	for _, r := range rows {
+		inputs = append(inputs, uiview.PackageInput{
+			Key:  r.ID,
+			Name: r.Name,
+			State: packages.State{
+				Latest:   r.LatestVersion,
+				Deployed: r.LocalVersion,
+				Skipped:  "",
+			},
+		})
+	}
+	return uiview.BuildPackages(inputs)
+}
 
 // modsDirReason 把内部错误翻译成用户可以行动的一句话。
 //

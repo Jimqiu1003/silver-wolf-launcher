@@ -1,4 +1,5 @@
 import type { ProxyRow, Settings, State } from './types'
+import type { GamesView, ModsView, PackagesView } from './view'
 
 // Wails v3 在资源服务器根上提供 /wails/runtime.js。
 //
@@ -31,6 +32,14 @@ async function call<T>(method: string, ...args: unknown[]): Promise<T> {
 }
 
 export const api = {
+  // ── 界面视图（U6 / 0.9.5 契约）────────────────────────
+  //
+  // 这些方法返回带状态的值，不是裸数据：
+  // 界面必须按 field.state 分支渲染，不能直接读 field.value。
+  games: () => call<GamesView>('Games'),
+  mods: () => call<ModsView>('Mods'),
+  packages: () => call<PackagesView>('Packages'),
+
   snapshot: () => call<State>('Snapshot'),
   startPrivate: () => call<string>('StartPrivate'),
   startOfficial: () => call<string>('StartOfficial'),
@@ -52,6 +61,7 @@ export function errText(e: unknown): string {
   if (typeof e === 'string') return e
   return String(e)
 }
+
 
 
 
