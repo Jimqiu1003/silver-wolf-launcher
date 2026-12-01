@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// 已有数据库从 v1 升级到 v2 —— 真实用户走的就是这条路。
+// 已有数据库从 v1 升级到最新版本 —— 真实用户走的就是这条路。
 //
-// 子代理的迁移测试都在全新库上跑（0001 + 0002 一次建好），
+// 子代理的迁移测试都在全新库上跑（0001 起的迁移一次建好），
 // 那验证不了 "ALTER TABLE 作用在已有数据上" 这件事。
 // 而真实用户的库里有下载记录、有会话数据，升级必须保数据。
 func TestMigrateUpgradesExistingV1Database(t *testing.T) {
@@ -44,16 +44,23 @@ func TestMigrateUpgradesExistingV1Database(t *testing.T) {
 		t.Fatalf("写入 v1 数据失败: %v", err)
 	}
 
-	// 3) 运行完整迁移（含 0002）
+	// 3) 运行完整迁移（0002 及之后新增的全部迁移）
+	//
+	// 断言对齐内嵌迁移集而不是写死版本号：每加一个迁移就改一次的测试，
+	// 迟早会在某次「顺手改一下让它过」里丢掉真正的检查。
+	latest, err := LatestVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
 	applied, err := Migrate(db)
 	if err != nil {
 		t.Fatalf("升级失败: %v", err)
 	}
-	if applied != 1 {
-		t.Fatalf("应只应用 1 个新迁移，实际 %d", applied)
+	if applied != latest-1 {
+		t.Fatalf("应从 v1 应用 %d 个新迁移，实际 %d", latest-1, applied)
 	}
-	if v, _ := SchemaVersion(db); v != 2 {
-		t.Fatalf("升级后应为 v2，实际 %d", v)
+	if v, _ := SchemaVersion(db); v != latest {
+		t.Fatalf("升级后应为 v%d，实际 %d", latest, v)
 	}
 
 	// 4) 旧数据必须还在，且新列可读（NULL）
