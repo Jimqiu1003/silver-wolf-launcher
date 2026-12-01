@@ -324,8 +324,19 @@ func Compare(a, b string) int {
 }
 
 func splitVersion(v string) []int {
-	v = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(v), "v"))
-	// 丢掉预发布/构建后缀
+	v = strings.TrimSpace(v)
+
+	// 先丢掉**前缀**：v1.2.3 / prod-4.7.0 / release-2.0 都要能解析。
+	//
+	// 顺序很重要。早期实现先按 "-" 截断后缀，于是 "prod-4.7.0" 在第一个连字符处
+	// 被切成 "prod"，Atoi 失败按 0 处理，结果 prod-4.7.0 与 prod-4.6.0 都变成 [0]，
+	// 比较结果相等——March7thHoney 的 prod-* 通道会因此永远"已是最新"。
+	// 因此必须先定位第一个数字，再从那里开始解析。
+	if i := strings.IndexFunc(v, func(r rune) bool { return r >= '0' && r <= '9' }); i > 0 {
+		v = v[i:]
+	}
+
+	// 再丢掉预发布/构建后缀（4.7.0-rc1 / 4.7.0+abc）
 	if i := strings.IndexAny(v, "-+"); i >= 0 {
 		v = v[:i]
 	}
