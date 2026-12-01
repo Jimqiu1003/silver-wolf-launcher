@@ -61,18 +61,26 @@
 | 仓储 | `RecordOperation` / `ListOperations` | ✅ |
 | 写入点 | `internal/downloads/downloads.go:299` 一处 | ⚠️ 仅下载 |
 | API | `Launcher.Activity` | ✅ |
-| 视图 | ❌ **`internal/uiview/activity.go` 缺失** | ❌ |
+| 视图 | ✅ `uiview/downloads.go` 里的 `ActivityView` / `BuildActivity`（四态） | ✅ |
 | 前端绑定 | ❌ 无 |
 
 ### 真实缺口
 
-`Activity()` 没有走 `Field[T]` 四态契约——因为没有对应的视图类型。
-这意味着界面上拿到的是一个裸切片，**无法表达"读不出来"**，
-而"读不出来"正是本项目已经踩过两次的坑。
+**审计修正**：本节初稿写"`uiview/activity.go` 缺失"，那是基于下载队列落地**前**的快照。
+实际 `ActivityView` 已随 `uiview/downloads.go` 一起实现，走的是 `Field[T]` 四态，
+`Activity()` 签名就是 `() uiview.ActivityView`。
 
-**缺什么**：
-1. `uiview/activity.go`（四态包装）
-2. 写入点覆盖不足：只有下载。启动/停止会话、组件更新、Profile 切换、MOD 启停都该记
+剩下的真实缺口是**写入点覆盖不足**：全仓库只有 1 处业务写入
+（`internal/downloads/downloads.go:299`，下载任务的状态变化）。
+以下都应当记录但尚未记录：
+
+- 启动 / 停止会话
+- 组件更新
+- Profile 创建 / 切换 / 删除
+- MOD 启停
+- 更新应用 / 回退
+
+没有这些，Activity 页只会显示下载历史，而不是"活动"。
 
 ---
 
@@ -117,3 +125,4 @@ Activity 缺视图契约与写入覆盖；只有 Global Search 是真的从零�
 **这修正了 P0 的判断**：P0 说"四页都没有后端"，那是基于当时的快照。
 现在 Downloads 队列已由子代理补齐，Profile 也已接线。
 剩下的是接前端 + 补 Activity 契约 + 写搜索。
+

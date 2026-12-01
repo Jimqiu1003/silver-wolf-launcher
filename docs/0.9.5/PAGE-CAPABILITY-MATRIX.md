@@ -22,9 +22,9 @@
 | 页面 | 门控 | 后端就绪度 | 前端绑定 | 结论 |
 |---|---|---|---|---|
 | Game Library | `APP:library` | ⚠️ `Games()` 只读 | ✅ games | 可见；增删游戏待补 |
-| Downloads | `APP:downloads` | ✅ 队列已实现 | ❌ 无 | 可见；**待接线** |
+| Downloads | `APP:downloads` | ✅ 队列已实现并验证（54 项测试） | ❌ 无 | 可见；**待接线** |
 | Updates | `APP:updates` | ✅ `CheckUpdate` 等 | ✅ | 可见 |
-| Activity | `APP:activity` | ⚠️ 有仓储、缺视图契约 | ❌ 无 | **NI → 暂不出现** |
+| Activity | `APP:activity` | ⚠️ 契约已就绪，但写入点只有下载 | ❌ 无 | 可见；需补写入点 |
 | Global Settings | `APP:settings` | ✅ `SaveSettings` | ✅ | 可见 |
 | Logs | `APP:logs` | ✅ 文件 + 读取 API | ✅ session/proxy | 可见（见日志架构） |
 
@@ -63,9 +63,9 @@
 | 就绪度 | 页面 |
 |---|---|
 | Supported | Updates、Global Settings、Dashboard、Components、Game Settings、Logs |
-| 待接线（后端有、前端无） | Downloads、Profiles、Mods |
+| 待接线（后端有、前端无） | Downloads、Profiles、Mods、Activity |
 | 部分（后端能力不全） | Server（单通道）、Packages（skipped 缺口） |
-| **NotImplemented** | Activity、Global Search |
+| **NotImplemented** | Global Search |
 
 **规则：`NotImplemented` 的页面不出现入口。** 因此 0.9.5 首版导航里不会有
 Activity 与 Search，直到它们有后端。
@@ -118,3 +118,4 @@ type NavItem = {
 过滤改为：`readiness[appFeature] !== NotImplemented && (无 capability || 已声明)`。
 
 **注意**：现有 `nav.ts` 已实现 `capability` 单轴过滤，改造是加法而非重写。
+
