@@ -60,7 +60,13 @@ U0 ✅ ─→ ADR 冻结 ─→ U1 ─→ U2 ─┬─→ U3 ─┐
 
 ---
 
-## U1 — Universal Core
+## U1 — Universal Core　**状态：已完成**（2026-12-01）
+
+> 交付：`internal/core`（接口/注册表/能力/依赖守卫）、`internal/adapters/hsr`、
+> `internal/adapters/fake`、`internal/adapters`（汇总）、`silverwolf-cli games`。
+> 提交：`3474900`（U1-1/U1-2/U1-4）、见本阶段 U1-3 提交。
+> 真机证据：`silverwolf-cli games -v` 探测到 `D:\02_Game\...\Star Rail Game`，版本 4.7.0，
+> 端口 21000/23301，服务端目录已识别。
 
 ### 目标
 建立与具体游戏无关的内核：游戏注册、适配器、能力、安装、Profile 域、组件登记、统一错误与日志。
@@ -428,3 +434,4 @@ U0 中没有可靠证据的项目保持 `Unverified`：
 | **合计** | **37** | |
 
 拆分原则：每个 Issue 可在一次会话内完成并独立验证；跨 Issue 的依赖写进 Issue 描述。
+
