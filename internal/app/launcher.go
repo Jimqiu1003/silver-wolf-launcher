@@ -17,11 +17,13 @@ import (
 	"time"
 
 	"silver-wolf-launcher/internal/config"
+	"silver-wolf-launcher/internal/downloads"
 	"silver-wolf-launcher/internal/hsr"
 	"silver-wolf-launcher/internal/netenv"
 	"silver-wolf-launcher/internal/proc"
 	"silver-wolf-launcher/internal/session"
 	"silver-wolf-launcher/internal/srmi"
+	"silver-wolf-launcher/internal/store"
 	"silver-wolf-launcher/internal/update"
 	"silver-wolf-launcher/internal/version"
 )
@@ -42,6 +44,14 @@ type Launcher struct {
 	netMu     sync.Mutex
 	netAt     time.Time
 	netReport netenv.Report
+
+	// 下载队列与数据库句柄。首次用到时打开（见 downloads.go 的 downloadsQueue），
+	// 并顺带恢复上次未完成的任务。单独一把锁：它只保护初始化，
+	// 不参与每两秒一次的快照路径。
+	dlMu  sync.Mutex
+	repo  *store.Repository
+	dl    *downloads.Queue
+	dlErr error
 }
 
 // 网络环境的缓存有效期。切 Wi-Fi / 开关代理客户端后最多延迟这么久才反映出来。
