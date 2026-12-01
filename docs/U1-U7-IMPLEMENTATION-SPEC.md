@@ -199,6 +199,30 @@ ADR-008、ADR-009、U1
 - `internal/adapters/hsr/importer/`：importer 定位、版本、健康检查
 - `internal/xxmi/`：**已实现**（U3-2 路径管理，见下）
 
+### U3-3 / U3-4 MOD 扫描与启停（已实现）
+
+**禁用约定由 3DMigoto 决定，不是我们发明的。** 本机 `SRMI\d3dx.ini` 实测：
+
+```ini
+include_recursive = Mods
+exclude_recursive = DISABLED*
+```
+
+因此：禁用 = 目录名加 `DISABLED` 前缀，启用 = 去前缀。
+不改 ini、不删文件、不写标记文件——任何别的做法都会让 XXMI 那边看到的与实际不一致。
+
+| 行为 | 规则 |
+|---|---|
+| 禁用 | `Name` → `DISABLEDName`，内容不动 |
+| 启用 | `DISABLEDName` → `Name`，与禁用互为逆操作 |
+| 目标已存在 | 拒绝并报 `ErrConflict`，**绝不覆盖** |
+| 重复禁用 / 未禁用却启用 | 明确报错，不静默成功 |
+| `RelPath` 含分隔符或 `..` | 拒绝（路径逃逸） |
+| Mods 目录不存在 | 返回空列表，不是错误 |
+
+有一条测试直接读真实 `d3dx.ini` 校验 `exclude_recursive` 仍含 `DISABLED`：
+上游若改了排除规则，测试立刻失败，而不是让"禁用看起来成功但实际仍在加载"。
+
 ### U3-2 路径管理（已冻结，ADR-012）
 
 XXMI 配置是唯一运行时权威，Silver Wolf 只缓存不覆盖：
@@ -456,6 +480,7 @@ U0 中没有可靠证据的项目保持 `Unverified`：
 | **合计** | **37** | |
 
 拆分原则：每个 Issue 可在一次会话内完成并独立验证；跨 Issue 的依赖写进 Issue 描述。
+
 
 
 
