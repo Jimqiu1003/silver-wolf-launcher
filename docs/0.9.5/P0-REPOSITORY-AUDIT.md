@@ -72,8 +72,18 @@ docs/                  ADR-008~012、任务书、验收、风险、IA
 **样式现状**（重要）：`app.css` **已经是令牌制**——15 个 CSS 变量
 （`--bg / --panel / --line / --text / --muted / --dim / --accent / --ok / --warn / --bad / --r / --ease`）。
 
-但存在 **11 处硬编码颜色**，分布在 4 个页面（Components 3、Home 4、Network 2、Servers 2）。
-Design System v1.0 要求"绝不硬编码品牌色"，因此这 11 处属于 P1 的清理项。
+但存在硬编码颜色。**统计修正**：初版审计报"11 处"是错的——当时用的正则
+`#[0-9a-fA-F]{3,8}` 把 Svelte 的 `{#each` 当成了颜色匹配。准确数字：
+
+| 位置 | 处数 |
+|---|---|
+| `pages/`（Components 2、Home 3、Servers 1） | 6 |
+| `App.svelte` | 6 |
+| `app.css` 非令牌行 | 10 |
+| **合计（不含 tokens.css）** | **22** |
+
+Design System v1.0 要求"绝不硬编码品牌色"，这 22 处属于 P1 清理项
+（已在 P1 全部替换为令牌引用）。
 
 **缺失**：没有组件库（无 Card / StateBlock / Drawer / EmptyState 等），
 每个页面各自实现样式与状态渲染。
@@ -167,3 +177,4 @@ Design System v1.0 要求"绝不硬编码品牌色"，因此这 11 处属于 P1 
 - **视图契约已就绪**：`uiview` 的四态是 0.9.5 页面状态的基础，不需要重造。
 - **4 个页面缺后端**：Downloads / Profiles / Activity / Global Search。
   这是必须先决策的阻塞项（见 §6 B-1）。
+

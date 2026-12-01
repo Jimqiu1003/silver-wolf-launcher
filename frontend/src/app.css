@@ -1,28 +1,8 @@
-/* 设计基线：单色阶、一个强调色、靠留白与字号建立层级。
+/* 全局样式。令牌见 styles/tokens.css —— 本文件**不允许出现颜色字面量**。
+   设计基线：单色阶、一个强调色、靠留白与字号建立层级。
    刻意不用霓虹、粒子、满屏半透明与卡片墙。 */
 
-:root {
-  --bg: #0b0d12;
-  --panel: #11141f;
-  --panel-2: #151a28;
-  --line: #1d2231;
-  --line-soft: #171c28;
-
-  --text: #e7e9f0;
-  --muted: #8b93a7;
-  --dim: #5d6579;
-
-  --accent: #8b7cff;
-  --accent-soft: #24203d;
-  --ok: #5ad19a;
-  --warn: #e8b45c;
-  --bad: #e4737d;
-
-  --r: 10px;
-  --r-sm: 6px;
-
-  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
-}
+@import './styles/tokens.css';
 
 * { box-sizing: border-box; }
 
@@ -32,9 +12,9 @@ html, body {
 }
 
 body {
-  background: var(--bg);
-  color: var(--text);
-  font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  background: var(--color-app-bg);
+  color: var(--color-text);
+  font: var(--text-base) / var(--leading-normal) var(--font-ui);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
@@ -45,69 +25,79 @@ h1, h2, h3, p { margin: 0; }
 
 /* ── 数值与标识用等宽，读起来稳 ── */
 .mono {
-  font-family: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-.muted { color: var(--muted); }
-.dim { color: var(--dim); }
+.muted { color: var(--color-text-secondary); }
+.dim { color: var(--color-text-muted); }
 
 /* ── 标签与状态点 ── */
 .tag {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
   height: 22px;
-  padding: 0 9px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font-size: 12px;
-  color: var(--muted);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
   white-space: nowrap;
 }
-.tag[data-tone="ok"] { color: var(--ok); border-color: #1f3b31; }
-.tag[data-tone="warn"] { color: var(--warn); border-color: #3d3320; }
-.tag[data-tone="bad"] { color: var(--bad); border-color: #3d2429; }
+.tag[data-tone="ok"] { color: var(--color-success); border-color: var(--color-success-border); }
+.tag[data-tone="warn"] { color: var(--color-warning); border-color: var(--color-warning-border); }
+.tag[data-tone="bad"] { color: var(--color-danger); border-color: var(--color-danger-border); }
+.tag[data-tone="brand"] { color: var(--color-brand); border-color: var(--color-border-brand); }
 
 .dot {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
-  background: var(--dim);
+  border-radius: var(--radius-pill);
+  background: var(--color-text-muted);
   flex: none;
 }
-.dot[data-tone="ok"] { background: var(--ok); }
-.dot[data-tone="warn"] { background: var(--warn); }
-.dot[data-tone="bad"] { background: var(--bad); }
+.dot[data-tone="ok"] { background: var(--color-success); }
+.dot[data-tone="warn"] { background: var(--color-warning); }
+.dot[data-tone="bad"] { background: var(--color-danger); }
 
 /* ── 按钮 ── */
 button {
   font: inherit;
   color: inherit;
   cursor: pointer;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--line);
-  background: var(--panel-2);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
   padding: 7px 14px;
-  transition: background 140ms var(--ease), border-color 140ms var(--ease), opacity 140ms var(--ease);
+  transition:
+    background var(--duration) var(--ease),
+    border-color var(--duration) var(--ease),
+    opacity var(--duration) var(--ease);
 }
-button:hover:not(:disabled) { border-color: #2a3145; background: #1a2032; }
+button:hover:not(:disabled) {
+  border-color: var(--color-border-strong);
+  background: var(--color-elevated);
+}
 button:active:not(:disabled) { transform: translateY(0.5px); }
 button:disabled { opacity: 0.42; cursor: default; }
 
 button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #0b0d12;
-  font-weight: 600;
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: var(--color-app-bg);
+  font-weight: var(--weight-semibold);
 }
-button.primary:hover:not(:disabled) { background: #9b8dff; border-color: #9b8dff; }
+button.primary:hover:not(:disabled) {
+  background: var(--color-brand-hover);
+  border-color: var(--color-brand-hover);
+}
 button.quiet { background: transparent; }
 
 button:focus-visible,
 input:focus-visible,
 a:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--color-brand);
   outline-offset: 2px;
 }
 
@@ -115,41 +105,41 @@ a:focus-visible {
 input[type="text"], input[type="number"] {
   width: 100%;
   font: inherit;
-  color: var(--text);
-  background: #0d101a;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
+  color: var(--color-text);
+  background: var(--color-input-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
   padding: 7px 10px;
 }
-input::placeholder { color: var(--dim); }
+input::placeholder { color: var(--color-text-muted); }
 
 /* ── 面板 ── */
 .panel {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
+  background: var(--color-base-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
 }
 .panel-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 13px 16px;
-  border-bottom: 1px solid var(--line-soft);
-  font-size: 12px;
+  gap: var(--space-3);
+  padding: 13px var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--text-sm);
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--dim);
+  color: var(--color-text-muted);
 }
 
 /* ── 预格式化日志 ── */
 pre.log {
   margin: 0;
-  padding: 12px 16px;
-  font-family: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--muted);
+  padding: var(--space-3) var(--space-4);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-loose);
+  color: var(--color-text-secondary);
   white-space: pre-wrap;
   word-break: break-all;
   overflow: auto;
@@ -157,6 +147,10 @@ pre.log {
 
 /* ── 滚动条 ── */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #232A3B; border-radius: 6px; border: 3px solid var(--bg); }
-::-webkit-scrollbar-thumb:hover { background: #2d3549; }
+::-webkit-scrollbar-thumb {
+  background: var(--color-elevated);
+  border-radius: var(--radius-control);
+  border: 3px solid var(--color-app-bg);
+}
+::-webkit-scrollbar-thumb:hover { background: var(--color-border-strong); }
 ::-webkit-scrollbar-track { background: transparent; }

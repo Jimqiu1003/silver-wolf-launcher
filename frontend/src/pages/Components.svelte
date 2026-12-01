@@ -258,8 +258,8 @@
     font-size: 12.5px;
     color: var(--muted);
   }
-  .update-bar[data-tone='bad'] { border-color: #3d2429; }
-  .update-bar[data-tone='accent'] { border-color: #2a2547; }
+  .update-bar[data-tone='bad'] { border-color: var(--color-danger-border); }
+  .update-bar[data-tone='accent'] { border-color: var(--color-border-brand); }
   .update-bar a { color: var(--accent); text-decoration: none; }
   .body { padding: 14px 16px; }
   .line { font-size: 12.5px; color: var(--muted); line-height: 1.7; margin-bottom: 12px; }
@@ -268,6 +268,8 @@
   .update-bar a:hover { text-decoration: underline; }
   .update-bar b { color: var(--text); font-weight: 600; }
 </style>
+
+
 
 
 

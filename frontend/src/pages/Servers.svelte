@@ -145,7 +145,7 @@
   }
   td { padding: 10px 16px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
   tr:last-child td { border-bottom: none; }
-  tr.current td { background: #10131d; }
+  tr.current td { background: var(--color-brand-softer); }
   .num { text-align: right; }
   .act { text-align: right; }
   .small { padding: 4px 10px; font-size: 12px; }
@@ -162,5 +162,6 @@
   .ellipsis { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .warn { color: var(--warn); font-size: 12px; }
 </style>
+
 
 

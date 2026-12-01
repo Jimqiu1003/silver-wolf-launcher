@@ -184,13 +184,13 @@
   .banner {
     margin-bottom: 20px;
     padding: 13px 16px;
-    border: 1px solid #3d3320;
-    background: #17140e;
+    border: 1px solid var(--color-warning-border);
+    background: var(--color-warning-soft);
     border-radius: var(--r-sm);
     color: var(--warn);
     font-size: 13px;
   }
-  .banner p { margin: 4px 0 0; color: #c9a86b; white-space: pre-wrap; }
+  .banner p { margin: 4px 0 0; color: var(--color-warning); white-space: pre-wrap; }
   .quiet-banner { border-color: var(--line); background: var(--panel); color: var(--muted); }
 
   .grid {
@@ -217,5 +217,8 @@
   .log-panel { display: flex; flex-direction: column; min-height: 0; }
   pre.log { max-height: calc(100vh - 520px); min-height: 180px; }
 </style>
+
+
+
 
 
