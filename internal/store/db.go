@@ -13,12 +13,19 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	_ "modernc.org/sqlite" // 纯 Go 驱动，CGO_ENABLED=0 可构建
 )
 
 // DriverName 是注册到 database/sql 的驱动名。
 const DriverName = "sqlite"
+
+// nowUTC 统一时间戳格式。
+//
+// 全库时间一律 UTC RFC3339 文本：本地时间会让"同一台机器换时区"变成数据不一致，
+// 而 SQLite 没有原生时间类型，格式必须由代码保证一致。
+func nowUTC() string { return time.Now().UTC().Format(time.RFC3339) }
 
 // pragmas 是每次打开都必须生效的连接级设置。
 //
