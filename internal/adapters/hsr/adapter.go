@@ -42,12 +42,16 @@ func (a *Adapter) Name() string { return "崩坏：星穹铁道" }
 
 // Capabilities 声明 HSR 支持的能力。
 //
-// 只列**真实实现且已验证**的：R1–R6 已把私服链路、MOD 注入、会话做完了。
-// 不声明 Profile——0.9.0 的 Profile 是 U3/U5 才实现的，现在声明等于说谎。
+// 只列**真实实现且已验证**的：R1–R6 把私服链路、MOD 注入、会话做完了；
+// Profile 的持久化在 internal/store（CreateProfile / ListProfiles /
+// ActivateProfile / DeleteProfile / ActiveProfile），会话层绑定在
+// internal/app/profiles.go，两端都齐了，所以现在可以声明
+// ——在此之前声明确实等于说谎，那条注释的结论当时是对的。
 func (a *Adapter) Capabilities() []core.Capability {
 	return []core.Capability{
 		core.CapPrivateServer,
 		core.CapModInjection,
+		core.CapProfile,
 		core.CapNetworkHook,
 		core.CapExternalServer,
 	}

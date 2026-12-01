@@ -2,7 +2,6 @@ package adapters
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"silver-wolf-launcher/internal/adapters/fake"
@@ -35,8 +34,8 @@ func TestDefaultCapabilityRouting(t *testing.T) {
 	if err := r.RequireCapability("hsr", core.CapPrivateServer); err != nil {
 		t.Fatalf("HSR 应支持私服: %v", err)
 	}
-	if err := r.RequireCapability("hsr", core.CapProfile); !errors.Is(err, core.ErrUnsupported) {
-		t.Fatalf("Profile 尚未实现，应返回 ErrUnsupported，实际 %v", err)
+	if err := r.RequireCapability("hsr", core.CapProfile); err != nil {
+		t.Fatalf("Profile 已实现（store + app/profiles.go），应支持: %v", err)
 	}
 }
 

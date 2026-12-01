@@ -21,6 +21,18 @@ func NewRepository(db *sql.DB) *Repository { return &Repository{db: db} }
 // DB 仅供本包的测试与迁移使用，业务代码不应调用。
 func (r *Repository) DB() *sql.DB { return r.db }
 
+// Close 关闭底层数据库连接池。
+//
+// 打开库的入口在 paths.go（OpenDefault/OpenAt），原先没有对应的关闭手段：
+// 临时库（测试、切换数据目录）用完仍占着文件，Windows 上表现为删不掉目录。
+// 长期驻留的服务不需要调用它——进程退出即释放。
+func (r *Repository) Close() error {
+	if r == nil || r.db == nil {
+		return nil
+	}
+	return r.db.Close()
+}
+
 // 领域错误。
 var (
 	ErrNotFound  = errors.New("记录不存在")

@@ -10,7 +10,7 @@ import (
 	"silver-wolf-launcher/internal/core"
 )
 
-// 能力声明必须与实际实现一致：不声明未做的（Profile），已做的都要声明。
+// 能力声明必须与实际实现一致：未做的不声明，做了的都要声明。
 func TestCapabilities(t *testing.T) {
 	a := New()
 	caps := a.Capabilities()
@@ -18,6 +18,7 @@ func TestCapabilities(t *testing.T) {
 	want := map[core.Capability]bool{
 		core.CapPrivateServer:  true,
 		core.CapModInjection:   true,
+		core.CapProfile:        true,
 		core.CapNetworkHook:    true,
 		core.CapExternalServer: true,
 	}
@@ -31,9 +32,10 @@ func TestCapabilities(t *testing.T) {
 		t.Errorf("已实现但未声明: %s", c)
 	}
 
-	// 明确不声明 Profile：U3/U5 才实现，现在声明等于说谎
-	if core.HasCapability(a, core.CapProfile) {
-		t.Error("Profile 尚未实现，不应声明")
+	// Profile 已实现（store 的 CRUD + app 的会话层方法），必须声明。
+	// 反向断言（"尚未实现，不应声明"）随实现落地而失效，这里改成断言已声明。
+	if !core.HasCapability(a, core.CapProfile) {
+		t.Error("Profile 已实现（store + app/profiles.go），必须声明")
 	}
 }
 
