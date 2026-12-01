@@ -15,30 +15,30 @@ type GamesView struct {
 
 // GameEntry 是一个游戏的可见信息。
 type GameEntry struct {
-	ID           string
-	Name         string
-	Capabilities []string
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Capabilities []string `json:"capabilities"`
 
 	// Installs 是该游戏探测到的安装。
 	//
 	// 单独带状态：探测失败与"没装"是两件事，
 	// 界面措辞分别是"探测失败"与"未检测到游戏"。
-	Installs Field[[]InstallView]
+	Installs Field[[]InstallView] `json:"installs"`
 
 	// MissingCapabilities 是"这个游戏做不到的事"，供界面隐藏入口用。
 	//
 	// 用「列出缺什么」而不是「列出有什么」：界面代码写成
 	// `if !supports(x)` 时，新增能力不需要改前端。
-	MissingCapabilities []string
+	MissingCapabilities []string `json:"missingCapabilities"`
 }
 
 // InstallView 是一条安装记录。
 type InstallView struct {
-	ID         string
-	Root       string
-	Executable string
-	Version    Field[string]
-	Valid      bool
+	ID         string        `json:"id"`
+	Root       string        `json:"root"`
+	Executable string        `json:"executable"`
+	Version    Field[string] `json:"version"`
+	Valid      bool          `json:"valid"`
 }
 
 // BuildGames 从注册表构造游戏列表。
@@ -145,27 +145,27 @@ type ModsView struct {
 
 // ModsData 是 MOD 列表与冲突。
 type ModsData struct {
-	Items []ModView
+	Items []ModView `json:"items"`
 	// Conflicts 非空时界面必须显示警告条，而不是让用户自己发现。
-	Conflicts []ConflictView
+	Conflicts []ConflictView `json:"conflicts"`
 }
 
 // ModView 是单个 MOD。
 type ModView struct {
-	Name    string
-	DirName string
-	RelPath string
-	Enabled bool
+	Name    string `json:"name"`
+	DirName string `json:"dirName"`
+	RelPath string `json:"relPath"`
+	Enabled bool   `json:"enabled"`
 	// CanToggle 为 false 时界面禁用开关并显示 Reason。
-	CanToggle bool
-	Reason    string
+	CanToggle bool   `json:"canToggle"`
+	Reason    string `json:"reason"`
 }
 
 // ConflictView 是一条冲突。
 type ConflictView struct {
-	Kind   string
-	Names  []string
-	Reason string
+	Kind   string   `json:"kind"`
+	Names  []string `json:"names"`
+	Reason string   `json:"reason"`
 }
 
 // BuildMods 扫描 MOD 目录并附带冲突信息。

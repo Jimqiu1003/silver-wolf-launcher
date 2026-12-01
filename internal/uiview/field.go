@@ -33,9 +33,9 @@ const (
 // 零值不是有效状态：State 为空时界面应按 Unknown 处理而不是 OK，
 // 由 IsUsable() 明确表达这一点。
 type Field[T any] struct {
-	State   State
-	Value   T
-	Message string
+	State   State  `json:"state"`
+	Value   T      `json:"value"`
+	Message string `json:"message"`
 }
 
 // NewOK 构造可信值。

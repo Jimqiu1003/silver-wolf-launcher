@@ -19,63 +19,63 @@ type DownloadsView struct {
 
 // DownloadsData 是整个下载中心的聚合数据。
 type DownloadsData struct {
-	Concurrency int
-	Active      int // 正在下载
-	Queued      int
-	Paused      int
-	Failed      int
-	Done        int
+	Concurrency int `json:"concurrency"`
+	Active      int `json:"active"` // 正在下载
+	Queued      int `json:"queued"`
+	Paused      int `json:"paused"`
+	Failed      int `json:"failed"`
+	Done        int `json:"done"`
 	// TotalSpeedBps 是所有运行中任务的合计速度（字节/秒）。
-	TotalSpeedBps int64
-	Tasks         []DownloadView
+	TotalSpeedBps int64          `json:"totalSpeedBps"`
+	Tasks         []DownloadView `json:"tasks"`
 }
 
 // DownloadView 是单个下载任务的可见状态。
 type DownloadView struct {
-	ID        string
-	GameID    string
-	AssetName string
-	URL       string
-	DestPath  string
+	ID        string `json:"id"`
+	GameID    string `json:"gameId"`
+	AssetName string `json:"assetName"`
+	URL       string `json:"url"`
+	DestPath  string `json:"destPath"`
 
 	// State 是后端状态原值；StateLabel 是可直接展示的中文。
-	State      string
-	StateLabel string
+	State      string `json:"state"`
+	StateLabel string `json:"stateLabel"`
 
-	ReceivedBytes int64
-	TotalBytes    int64
+	ReceivedBytes int64 `json:"receivedBytes"`
+	TotalBytes    int64 `json:"totalBytes"`
 
 	// Percent 在总大小未知时是 Unknown，不是 0。
-	Percent Field[int]
+	Percent Field[int] `json:"percent"`
 	// Speed 只在运行中有意义；其余状态是 Unavailable。
-	Speed      Field[int64]
-	SpeedLabel string
+	Speed      Field[int64] `json:"speed"`
+	SpeedLabel string       `json:"speedLabel"`
 	// Verify 是校验状态的四态：ok / pending / mismatch / unknown。
-	Verify      Field[string]
-	VerifyLabel string
+	Verify      Field[string] `json:"verify"`
+	VerifyLabel string        `json:"verifyLabel"`
 
-	Attempts  int
-	Error     string
-	CreatedAt string
-	UpdatedAt string
+	Attempts  int    `json:"attempts"`
+	Error     string `json:"error"`
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
 }
 
 // DownloadInput 是构造视图的输入（由 app 层从 downloads.Task 转换）。
 type DownloadInput struct {
-	ID            string
-	GameID        string
-	AssetName     string
-	URL           string
-	DestPath      string
-	State         string
-	VerifyState   string
-	ReceivedBytes int64
-	TotalBytes    int64
-	SpeedBps      int64
-	Attempts      int
-	Error         string
-	CreatedAt     string
-	UpdatedAt     string
+	ID            string `json:"id"`
+	GameID        string `json:"gameId"`
+	AssetName     string `json:"assetName"`
+	URL           string `json:"url"`
+	DestPath      string `json:"destPath"`
+	State         string `json:"state"`
+	VerifyState   string `json:"verifyState"`
+	ReceivedBytes int64  `json:"receivedBytes"`
+	TotalBytes    int64  `json:"totalBytes"`
+	SpeedBps      int64  `json:"speedBps"`
+	Attempts      int    `json:"attempts"`
+	Error         string `json:"error"`
+	CreatedAt     string `json:"createdAt"`
+	UpdatedAt     string `json:"updatedAt"`
 }
 
 // BuildDownloads 把任务快照转成视图。
@@ -245,26 +245,26 @@ type ActivityView struct {
 
 // ActivityEntry 是一条可展示的历史。
 type ActivityEntry struct {
-	ID   string
-	Kind string
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
 	// KindLabel 是给人看的类型名。
-	KindLabel string
-	GameID    string
-	Detail    string
-	Result    string
+	KindLabel string `json:"kindLabel"`
+	GameID    string `json:"gameId"`
+	Detail    string `json:"detail"`
+	Result    string `json:"result"`
 	// ResultLabel 是"成功/失败"这类可直接展示的结论。
-	ResultLabel string
-	CreatedAt   string
+	ResultLabel string `json:"resultLabel"`
+	CreatedAt   string `json:"createdAt"`
 }
 
 // ActivityInput 是构造历史视图的输入。
 type ActivityInput struct {
-	ID        string
-	Kind      string
-	GameID    string
-	Detail    string
-	Result    string
-	CreatedAt string
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	GameID    string `json:"gameId"`
+	Detail    string `json:"detail"`
+	Result    string `json:"result"`
+	CreatedAt string `json:"createdAt"`
 }
 
 // BuildActivity 把操作历史转成视图。

@@ -1,5 +1,5 @@
 import type { ProxyRow, Settings, State } from './types'
-import type { GamesView, ModsView, PackagesView } from './view'
+import type { ActivityView, ArtworkView, GamesView, ModsView, PackagesView } from './view'
 
 // Wails v3 在资源服务器根上提供 /wails/runtime.js。
 //
@@ -43,6 +43,17 @@ export const api = {
   // 后端可能加 json tag 也可能不加，解析器两种大小写都认。
   // 绑定尚未上线时调用会抛错，调用方必须按"全部 supported"处理。
   features: () => call<unknown>('Features'),
+
+  // ── 素材与活动（P3）────────────────────────────────────
+  //
+  // 绑定可能还没上线（后端并行实现）。调用点必须走 lib/artwork.ts 的
+  // loadArtwork / loadActivity：那里把"方法缺失"和"调用抛错"都降级成
+  // unavailable Field，界面显示占位而不是崩溃或空白。
+  artwork: (gameId: string) => call<ArtworkView>('Artwork', gameId),
+  setArtwork: (gameId: string, kind: string, srcPath: string) =>
+    call<string>('SetArtwork', gameId, kind, srcPath),
+  resetArtwork: (gameId: string, kind: string) => call<string>('ResetArtwork', gameId, kind),
+  activity: () => call<ActivityView>('Activity'),
 
   snapshot: () => call<State>('Snapshot'),
   startPrivate: () => call<string>('StartPrivate'),

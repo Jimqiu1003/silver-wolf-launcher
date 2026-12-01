@@ -22,6 +22,8 @@ vi.mock('./lib/api', () => ({
     startPrivate: vi.fn(),
     startOfficial: vi.fn(),
     stopServer: vi.fn(),
+    artwork: vi.fn(),
+    activity: vi.fn(),
   },
   errText: (e: unknown) => String(e),
 }))
@@ -141,6 +143,17 @@ beforeEach(() => {
   vi.mocked(api.proxyLog).mockResolvedValue([] as never)
   vi.mocked(api.checkUpdate).mockResolvedValue({ error: '' } as never)
   vi.mocked(api.checkComponents).mockResolvedValue([] as never)
+  // P3 新增绑定：默认按"后端未就绪"返回，页面必须能降级
+  vi.mocked(api.artwork).mockResolvedValue({
+    State: 'unavailable',
+    Message: '素材服务尚未就绪',
+    Value: null,
+  } as never)
+  vi.mocked(api.activity).mockResolvedValue({
+    State: 'unavailable',
+    Message: '还没有操作记录',
+    Value: null,
+  } as never)
 })
 
 // 顶栏标题是位置指示（非 h1），页面自己拥有 h1
@@ -175,9 +188,26 @@ describe('外壳接管导航', () => {
 })
 
 describe('现有页面继续渲染', () => {
-  it('dashboard → Home', async () => {
+  // P3：dashboard 从"复用 Home"换成独立的 Dashboard。
+  // 这是本次唯一改动的路由映射（Home.svelte 保留为回归参照，未删除）。
+  it('dashboard → Dashboard', async () => {
     await mountApp()
-    expect(screen.getByText('官方客户端与本地私服共用同一份安装。')).toBeTruthy()
+    expect(screen.getByText('当前游戏')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '崩坏：星穹铁道' })).toBeTruthy()
+    // Home 的关键功能必须还在：启动、停止、会话日志
+    expect(screen.getByRole('button', { name: '启动私服' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '官方客户端' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '停止服务端' })).toBeTruthy()
+    expect(await screen.findByText(/暂无会话日志/)).toBeTruthy()
+  })
+
+  // P3：library 从占位换成真正的游戏库
+  it('library → Library（卡片网格）', async () => {
+    await mountApp()
+    await fireEvent.click(screen.getByRole('button', { name: '游戏库' }))
+    expect(await screen.findByRole('heading', { name: '游戏库' })).toBeTruthy()
+    expect(await screen.findByText('原神')).toBeTruthy()
+    expect(topTitle()).toBe('游戏库')
   })
 
   it('components → Components', async () => {
@@ -221,12 +251,6 @@ describe('现有页面继续渲染', () => {
 })
 
 describe('未实现页面给占位而不是空白', () => {
-  it('library 说明将在 P3 实现', async () => {
-    await mountApp()
-    await fireEvent.click(screen.getByRole('button', { name: '游戏库' }))
-    expect(await screen.findByText(/游戏增删与安装管理将在 P3 实现/)).toBeTruthy()
-  })
-
   it('downloads 说明将在 P4 实现', async () => {
     await mountApp()
     await fireEvent.click(screen.getByRole('button', { name: '下载' }))
@@ -237,6 +261,31 @@ describe('未实现页面给占位而不是空白', () => {
     await mountApp()
     await fireEvent.click(screen.getByRole('button', { name: 'MOD' }))
     expect(await screen.findByText(/MOD 启停与冲突提示将在 P3 实现/)).toBeTruthy()
+  })
+})
+
+describe('后端结构的两种命名都要认', () => {
+  // uiview 的结构体没有 json tag（导出名大写），internal/app.State 有 tag（小写）。
+  // 少了这层兼容，真实 WebView 里游戏列表会被判成"读不到"。
+  it('Go 导出字段名（大写）也能解析出游戏与能力', async () => {
+    vi.mocked(api.games).mockResolvedValue({
+      State: 'ok',
+      Message: '',
+      Value: [
+        {
+          ID: 'hsr',
+          Name: '崩坏：星穹铁道',
+          Capabilities: ['profile', 'mod-injection', 'external-server'],
+          MissingCapabilities: [],
+          Installs: { State: 'ok', Value: [] },
+        },
+      ],
+    } as never)
+
+    await mountApp()
+    expect(screen.getByRole('heading', { name: '崩坏：星穹铁道' })).toBeTruthy()
+    // 能力解析成功才会出现 MOD 入口
+    expect(screen.getByRole('button', { name: 'MOD' })).toBeTruthy()
   })
 })
 

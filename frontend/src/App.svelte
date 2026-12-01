@@ -3,9 +3,10 @@
   import { api, errText } from './lib/api'
   import type { State } from './lib/types'
   import type { GameEntry } from './lib/view'
+  import { normalizeGames, pickField } from './lib/view'
   import { parseReadiness } from './lib/readiness'
   import type { AppFeature, Readiness, Workspace } from './lib/nav'
-  import { visibleNavFor } from './lib/nav'
+  import { DEFAULT_GAME_ROUTE, visibleNavFor } from './lib/nav'
   import {
     createWorkspace,
     navigateGame,
@@ -17,7 +18,8 @@
 
   import AppShell from './shell/AppShell.svelte'
   import StateBlock from './components/StateBlock.svelte'
-  import Home from './pages/Home.svelte'
+  import Dashboard from './pages/Dashboard.svelte'
+  import Library from './pages/Library.svelte'
   import Network from './pages/Network.svelte'
   import Servers from './pages/Servers.svelte'
   import SettingsPage from './pages/Settings.svelte'
@@ -31,17 +33,21 @@
   //   2. 不得自动启动或停止游戏 → 装配层只在挂载时读快照，不做动作；
   //   3. 保留每个游戏的导航状态 → routeByGame 由 workspace store 维护。
   //
-  // 页面映射（P2 阶段，尚未实现的页面给占位而不是空白）：
-  //   dashboard → Home
+  // 页面映射（P3）：
+  //   dashboard → Dashboard（P3 新增，替代 P2 复用的 Home）
+  //   library → Library（P3 新增，替代占位）
   //   components / packages → Components（packages 暂复用）
   //   game-settings → Settings + Network（原 Network 已并入本页）
   //   settings → Settings
   //   logs / server → Servers（暂复用，日志读取已在其中）
-  //   其余 → StateBlock unavailable，注明将在 P3/P4 实现
+  //   其余 → StateBlock，注明将在后续阶段实现
+  //
+  // Home.svelte 保留不删：它是 P3 之后回归对照的参照物（见 P3 验收清单 F1）。
 
   /** 顶栏副标题。空字符串表示不显示。 */
   const SUBTITLES: Record<string, string> = {
     dashboard: '启动与状态',
+    library: '安装与切换',
     components: '版本与来源',
     packages: '版本与来源',
     'game-settings': '路径、代理与开关',
@@ -52,10 +58,6 @@
 
   /** 尚未实现的页面：给出"什么时候会有"，而不是一句"操作失败"。 */
   const PLACEHOLDERS: Record<string, { title: string; note: string }> = {
-    library: {
-      title: '游戏库',
-      note: '游戏增删与安装管理将在 P3 实现。当前 api.games() 只提供只读列表。',
-    },
     downloads: {
       title: '下载',
       note: '下载队列后端已就绪（54 项测试），界面将在 P4 实现。',
@@ -132,9 +134,13 @@
     gamesLoading = true
     try {
       const view = await api.games()
-      // 只有 ok 才是真实列表：读不到就是读不到，不把空数组当"没有游戏"
-      games = view.state === 'ok' ? view.value : null
-      gamesMessage = view.state === 'ok' ? '' : (view.message ?? '')
+      // 只有 ok 才是真实列表：读不到就是读不到，不把空数组当"没有游戏"。
+      // pickField / normalizeGames 同时认 Go 的导出字段名与小写 json tag
+      //（uiview 没有 tag，internal/app 的 State 有 tag，两种都在用）。
+      const field = pickField<unknown[]>(view, [])
+      const ok = field.state === 'ok'
+      games = ok ? normalizeGames(field.value) : null
+      gamesMessage = ok ? '' : (field.message ?? '')
       reconcileActiveGame(games)
     } catch (e) {
       games = null
@@ -187,6 +193,11 @@
     // 纯状态变更：不启动、不停止、不清空任何后台任务
     ws = switchGame(ws, id)
   }
+
+  /** 从游戏库选游戏：切换后回到该游戏的总览（库的语义是"进这个游戏"）。 */
+  function openGame(id: string) {
+    ws = navigateGame(switchGame(ws, id), DEFAULT_GAME_ROUTE)
+  }
 </script>
 
 <AppShell
@@ -233,7 +244,15 @@
     <StateBlock state="loading" title="正在读取状态" />
   {:else if state}
     {#if route === 'dashboard'}
-      <Home {state} onRefresh={refresh} />
+      <Dashboard {state} game={activeGame} onRefresh={refresh} />
+    {:else if route === 'library'}
+      <Library
+        {games}
+        loading={gamesLoading}
+        message={gamesMessage}
+        activeGameId={ws.activeGameId}
+        onSelect={openGame}
+      />
     {:else if route === 'components' || route === 'packages'}
       <Components {state} />
     {:else if route === 'game-settings'}

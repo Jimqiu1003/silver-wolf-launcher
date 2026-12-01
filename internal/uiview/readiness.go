@@ -57,10 +57,10 @@ const (
 
 // FeatureStatus 是一个功能的就绪度结论。
 type FeatureStatus struct {
-	Feature   AppFeature
-	Readiness Readiness
+	Feature   AppFeature `json:"feature"`
+	Readiness Readiness  `json:"readiness"`
 	// Message 是可展示的原因，界面直接把它显示在功能旁边。
-	Message string
+	Message string `json:"message"`
 }
 
 // Navigable 报告该功能是否应该出现在导航里。

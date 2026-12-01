@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canStart, modeLabel, phaseLabel, phaseTone, sessionBlocksStart } from './session'
+import { canStart, modeLabel, phaseLabel, phaseTone, sessionBlocksStart, startGate } from './session'
 
 describe('phaseLabel', () => {
   it('翻译已知阶段', () => {
@@ -60,5 +60,47 @@ describe('phaseTone', () => {
     expect(phaseTone('failed')).toBe('bad')
     expect(phaseTone('running')).toBe('ok')
     expect(phaseTone('starting')).toBe('ok')
+  })
+})
+
+describe('startGate（总览启动中心）', () => {
+  it('一切正常时两个主操作都可用，且没有原因文案', () => {
+    const gate = startGate({ session: false, sessionPhase: '', game: false, blockers: [] })
+    expect(gate.official).toBe(true)
+    expect(gate.private).toBe(true)
+    expect(gate.officialReason).toBe('')
+    expect(gate.privateReason).toBe('')
+  })
+
+  it('会话运行中时两个都禁用并说明原因', () => {
+    const gate = startGate({ session: true, sessionPhase: 'running', game: false, blockers: [] })
+    expect(gate.official).toBe(false)
+    expect(gate.private).toBe(false)
+    expect(gate.privateReason).toContain('会话')
+  })
+
+  it('会话状态未知时按禁用处理（不把读不到当成没有会话）', () => {
+    const gate = startGate({ session: false, sessionPhase: 'unknown', game: false, blockers: [] })
+    expect(gate.official).toBe(false)
+    expect(gate.private).toBe(false)
+    expect(gate.privateReason).toContain('未知')
+  })
+
+  it('游戏运行中时两个都禁用', () => {
+    const gate = startGate({ session: false, sessionPhase: 'running', game: true, blockers: [] })
+    expect(gate.official).toBe(false)
+    expect(gate.private).toBe(false)
+  })
+
+  it('有阻断项时只挡私服，官方模式仍可用（它不改代理不注入）', () => {
+    const gate = startGate({
+      session: false,
+      sessionPhase: '',
+      game: false,
+      blockers: ['端口不一致', '链路未就绪'],
+    })
+    expect(gate.official).toBe(true)
+    expect(gate.private).toBe(false)
+    expect(gate.privateReason).toContain('2')
   })
 })

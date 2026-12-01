@@ -13,6 +13,14 @@ export type BlockState =
   | 'unavailable'
   | 'partial'
   | 'unknown'
+  /**
+   * 后端没做，不是"现在不行"。
+   *
+   * 单列一态是因为措辞完全不同：unavailable 暗示"再配一下可能就行"，
+   * not-implemented 的真相是"这一段还没写"，用户该做的事是等或者换路径。
+   * 导航层已经据此隐藏入口（nav.ts），这里给还没接后端的入口一个统一出口。
+   */
+  | 'not-implemented'
 
 /** 每种状态的默认标题与色调。 */
 export const STATE_DEFAULTS: Record<BlockState, { title: string; tone: 'none' | 'warn' | 'bad' }> = {
@@ -23,6 +31,7 @@ export const STATE_DEFAULTS: Record<BlockState, { title: string; tone: 'none' | 
   unavailable: { title: '当前不可用', tone: 'warn' },
   partial: { title: '部分内容不可用', tone: 'warn' },
   unknown: { title: '状态未知', tone: 'warn' },
+  'not-implemented': { title: '尚未实现', tone: 'warn' },
 }
 
 /**

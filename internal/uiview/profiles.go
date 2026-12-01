@@ -17,17 +17,17 @@ type ProfilesView struct {
 
 // ProfilesData 是 Profile 列表与激活项。
 type ProfilesData struct {
-	Profiles []ProfileView
+	Profiles []ProfileView `json:"profiles"`
 	// Active 是当前激活的 Profile。没有激活时是 Unavailable，不是零值。
-	Active Field[ProfileView]
+	Active Field[ProfileView] `json:"active"`
 }
 
 // ProfileView 是单个 Profile 的可见信息。
 type ProfileView struct {
-	ID        string
-	Name      string
-	IsActive  bool
-	CreatedAt string
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	IsActive  bool   `json:"isActive"`
+	CreatedAt string `json:"createdAt"`
 }
 
 // ProfileInput 是构造视图的输入。
@@ -35,10 +35,10 @@ type ProfileView struct {
 // 刻意不复用 store.Profile：视图层不依赖数据库包，
 // 存储结构变化时界面契约不必跟着改。
 type ProfileInput struct {
-	ID        string
-	Name      string
-	IsActive  bool
-	CreatedAt string
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	IsActive  bool   `json:"isActive"`
+	CreatedAt string `json:"createdAt"`
 }
 
 // BuildProfiles 把存储层的 Profile 记录转成视图。

@@ -73,7 +73,8 @@
   }
   .state-block[data-state='unavailable'],
   .state-block[data-state='partial'],
-  .state-block[data-state='unknown'] {
+  .state-block[data-state='unknown'],
+  .state-block[data-state='not-implemented'] {
     border-color: var(--color-warning-border);
     background: var(--color-warning-soft);
   }

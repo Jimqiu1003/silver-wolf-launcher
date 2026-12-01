@@ -11,25 +11,25 @@ type PackagesView struct {
 
 // PackageView 是一个包的可见状态。
 type PackageView struct {
-	Key  string
-	Name string
+	Key  string `json:"key"`
+	Name string `json:"name"`
 	// Verdict 是三态结论的字符串形式（current / update-available / ...）。
-	Verdict string
+	Verdict string `json:"verdict"`
 	// Message 是可直接展示的一句话。
-	Message string
+	Message string `json:"message"`
 	// Prompt 表示界面是否需要主动提示（只有"可更新"为真）。
-	Prompt bool
+	Prompt bool `json:"prompt"`
 
-	Latest   string
-	Deployed string
-	Skipped  string
+	Latest   string `json:"latest"`
+	Deployed string `json:"deployed"`
+	Skipped  string `json:"skipped"`
 }
 
 // PackageInput 是构造视图的输入。
 type PackageInput struct {
-	Key   string
-	Name  string
-	State packages.State
+	Key   string         `json:"key"`
+	Name  string         `json:"name"`
+	State packages.State `json:"state"`
 }
 
 // BuildPackages 把包状态转成视图。

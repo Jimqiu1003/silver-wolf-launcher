@@ -12,19 +12,19 @@ import "silver-wolf-launcher/internal/artwork"
 // ArtworkImage 是一张可直接渲染的图。
 type ArtworkImage struct {
 	// URI 是 data: URI，直接进 <img src>，不需要额外协议挂载。
-	URI    string
-	Width  int
-	Height int
+	URI    string `json:"uri"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
 	// IsDefault 为真表示这是内置占位图（不是用户上传的替换图）。
 	// 界面据此显示「使用默认图 / 更换」的不同措辞。
-	IsDefault bool
+	IsDefault bool `json:"isDefault"`
 }
 
 // ArtworkView 是一个游戏的两张图。
 type ArtworkView struct {
-	GameID string
-	Hero   Field[ArtworkImage]
-	Card   Field[ArtworkImage]
+	GameID string              `json:"gameId"`
+	Hero   Field[ArtworkImage] `json:"hero"`
+	Card   Field[ArtworkImage] `json:"card"`
 }
 
 // ArtworkField 把一次解析结果落成四态字段。
