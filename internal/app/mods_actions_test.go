@@ -30,6 +30,7 @@ func modsScenario(t *testing.T) string {
 }
 
 func TestToggleModDisable(t *testing.T) {
+	useTempStore(t) // 启停成功会写活动历史，把数据库指到临时目录
 	modsDir := modsScenario(t)
 	if err := os.MkdirAll(filepath.Join(modsDir, "SkinA"), 0o755); err != nil {
 		t.Fatal(err)
@@ -54,6 +55,7 @@ func TestToggleModDisable(t *testing.T) {
 }
 
 func TestToggleModEnable(t *testing.T) {
+	useTempStore(t) // 同上：成功的启停会写活动历史
 	modsDir := modsScenario(t)
 	if err := os.MkdirAll(filepath.Join(modsDir, "DISABLEDSkinB"), 0o755); err != nil {
 		t.Fatal(err)

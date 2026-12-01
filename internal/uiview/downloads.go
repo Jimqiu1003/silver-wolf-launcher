@@ -301,6 +301,29 @@ func activityKindLabel(kind string) string {
 		return "下载失败"
 	case strings.HasPrefix(kind, "download."):
 		return "下载：" + strings.TrimPrefix(kind, "download.")
+	// 会话 / 服务端 / 组件 / Profile / MOD：0.9.5 补入的写入点。
+	// 字面量与 app 包的 OpKind* 常量成对出现，由 app 包的
+	// TestActivityKindsHaveLabels 盯着，漏一个就会红。
+	case kind == "session.start.official":
+		return "启动官方模式"
+	case kind == "session.start.private":
+		return "启动私服模式"
+	case kind == "server.stop":
+		return "停止服务端"
+	case kind == "server.switch":
+		return "切换服务端版本"
+	case kind == "components.check":
+		return "检查组件更新"
+	case kind == "profile.create":
+		return "新建 Profile"
+	case kind == "profile.activate":
+		return "切换 Profile"
+	case kind == "profile.delete":
+		return "删除 Profile"
+	case kind == "mod.enable":
+		return "启用 MOD"
+	case kind == "mod.disable":
+		return "禁用 MOD"
 	case kind == "":
 		return "未分类操作"
 	default:

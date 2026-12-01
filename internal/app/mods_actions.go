@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	hsradapter "silver-wolf-launcher/internal/adapters/hsr"
 	"silver-wolf-launcher/internal/mods"
 )
 
@@ -44,7 +45,11 @@ func (l *Launcher) ToggleMod(relPath string, enabled bool) (string, error) {
 
 	name := mods.DisplayName(newPath)
 	if enabled {
+		l.recordOperation(OpKindModEnable, hsradapter.GameID,
+			fmt.Sprintf("启用 MOD「%s」（%s）", name, newPath))
 		return fmt.Sprintf("已启用 MOD「%s」（目录 %s）", name, newPath), nil
 	}
+	l.recordOperation(OpKindModDisable, hsradapter.GameID,
+		fmt.Sprintf("禁用 MOD「%s」（%s → %s）", name, relPath, newPath))
 	return fmt.Sprintf("已禁用 MOD「%s」（目录已重命名为 %s，3DMigoto 会跳过它）", name, newPath), nil
 }

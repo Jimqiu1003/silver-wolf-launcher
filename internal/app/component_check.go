@@ -42,13 +42,23 @@ func (l *Launcher) CheckComponents() ([]ComponentRow, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 
-	l.updateChecker().RefreshComponents(ctx, repos)
+	cc := l.updateChecker().RefreshComponents(ctx, repos)
 
 	cfg, err := config.Load()
 	if err != nil {
 		return nil, err
 	}
-	return l.resolveComponents(cfg), nil
+	rows := l.resolveComponents(cfg)
+
+	// 记录一次「查过了」。查询本身失败（HTTP 403、限流）仍算这次检查做完了：
+	// 界面确实拿到了新结论（哪些取不到），不记反而会让历史与界面不一致。
+	detail := fmt.Sprintf("检查 %d 个外部组件的上游发布", len(repos))
+	if n := len(cc.Errors); n > 0 {
+		detail += fmt.Sprintf("，其中 %d 个查询失败", n)
+	}
+	l.recordOperation(OpKindComponentsCheck, "", detail)
+
+	return rows, nil
 }
 
 // applyComponentLatest 把缓存里的上游版本合并进组件行。

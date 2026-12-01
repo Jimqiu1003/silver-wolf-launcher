@@ -123,6 +123,8 @@ func (l *Launcher) CreateProfile(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	l.recordOperation(OpKindProfileCreate, hsradapter.GameID,
+		fmt.Sprintf("新建 Profile「%s」", p.Name))
 	return p.ID, nil
 }
 
@@ -148,6 +150,8 @@ func (l *Launcher) ActivateProfile(profileID string) (string, error) {
 	if err := r.ActivateProfile(hsradapter.GameID, p.ID); err != nil {
 		return "", err
 	}
+	l.recordOperation(OpKindProfileActivate, hsradapter.GameID,
+		fmt.Sprintf("切换激活 Profile 到「%s」", p.Name))
 	return fmt.Sprintf("已激活 Profile「%s」", p.Name), nil
 }
 
@@ -176,6 +180,8 @@ func (l *Launcher) DeleteProfile(profileID string) (string, error) {
 	if err := r.DeleteProfile(p.ID); err != nil {
 		return "", err
 	}
+	l.recordOperation(OpKindProfileDelete, hsradapter.GameID,
+		fmt.Sprintf("删除 Profile「%s」", p.Name))
 	return fmt.Sprintf("已删除 Profile「%s」", p.Name), nil
 }
 

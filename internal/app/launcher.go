@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	hsradapter "silver-wolf-launcher/internal/adapters/hsr"
 	"silver-wolf-launcher/internal/config"
 	"silver-wolf-launcher/internal/downloads"
 	"silver-wolf-launcher/internal/hsr"
@@ -440,7 +441,14 @@ func (l *Launcher) StartPrivate() (string, error) {
 	if s, ok := l.activeSession(); ok {
 		return "", fmt.Errorf("已有%s会话在运行（%s），不能再启动", modeLabel(s.Mode), s.Phase)
 	}
-	return l.spawnSession("private", "已请求启动私服会话，确认 UAC 后游戏会自动拉起。")
+	msg, err := l.spawnSession("private", "已请求启动私服会话，确认 UAC 后游戏会自动拉起。")
+	if err != nil {
+		return "", err
+	}
+	// 只在拉起成功后记录：UAC 被拒、互斥未过都会走上面的错误返回，不写历史。
+	l.recordOperation(OpKindSessionStartPrivate, hsradapter.GameID,
+		"以私服模式启动会话（注入 + 代理 + 本地服务端）")
+	return msg, nil
 }
 
 // StartOfficial 以会话形式打开官方启动器。
@@ -466,7 +474,13 @@ func (l *Launcher) StartOfficial() (string, error) {
 	if s, ok := l.activeSession(); ok {
 		return "", fmt.Errorf("已有%s会话在运行（%s），不能再启动", modeLabel(s.Mode), s.Phase)
 	}
-	return l.spawnSession("official", "已请求打开官方启动器。官方模式不做任何代理或注入改动。")
+	msg, err := l.spawnSession("official", "已请求打开官方启动器。官方模式不做任何代理或注入改动。")
+	if err != nil {
+		return "", err
+	}
+	l.recordOperation(OpKindSessionStartOfficial, hsradapter.GameID,
+		"以官方模式打开启动器（不注入、不改代理、不装证书）")
+	return msg, nil
 }
 
 // spawnSession 拉起自身的一个会话子进程，并先写一份占位状态。
@@ -542,6 +556,9 @@ func (l *Launcher) StopServer() (string, error) {
 	if err := hsr.StopGraceful(pid, 20*time.Second); err != nil {
 		return "", err
 	}
+	// 只有真的停掉一个进程才记。「本来就没在跑」不是活动，写进去只会是噪音。
+	l.recordOperation(OpKindServerStop, hsradapter.GameID,
+		fmt.Sprintf("停止服务端 PID %d（%s）", pid, filepath.Dir(exe)))
 	return fmt.Sprintf("服务端 PID %d（%s）已退出。", pid, filepath.Dir(exe)), nil
 }
 
@@ -596,6 +613,10 @@ func (l *Launcher) ServerUse(target string) (string, error) {
 	if err := cfg.Save(); err != nil {
 		return "", err
 	}
+	// 配置落盘成功才记：写盘失败时用户看到的是错误，配置其实没变。
+	l.recordOperation(OpKindServerSwitch, hsradapter.GameID,
+		fmt.Sprintf("服务端切换到 %s（%s），HTTP 端口 %d、游戏端口 %d",
+			picked.Name, filepath.Clean(picked.Dir), cfg.HTTPPort, cfg.GamePort))
 	return "已切换到 " + picked.Name + "，端口已按该服务端配置对齐。", nil
 }
 
