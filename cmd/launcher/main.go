@@ -50,6 +50,8 @@ func main() {
 		err = cmdLogs(os.Args[2:])
 	case "games":
 		err = cmdGames(os.Args[2:])
+	case "db":
+		err = cmdDB(os.Args[2:])
 	case "version", "-v", "--version":
 		fmt.Printf("Silver Wolf Launcher CLI %s\n", version)
 	case "help", "-h", "--help":
