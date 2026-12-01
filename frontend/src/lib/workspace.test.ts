@@ -5,10 +5,12 @@ import {
   currentRoute,
   navigateGame,
   navigateGlobal,
+  resolveRoute,
   routeAvailable,
   routeLabel,
   switchGame,
 } from './workspace'
+import { visibleNavFor } from './nav'
 
 // 任务书 §4 的三条硬要求：
 //   切换游戏不重置后台任务、不自动启停游戏、保留每游戏导航状态。
@@ -33,15 +35,15 @@ describe('切换游戏', () => {
     // 切到另一个游戏
     s = switchGame(s, 'genshin')
     expect(currentGameRoute(s)).toBe('dashboard') // 新游戏回到默认落点
-    s = navigateGame(s, 'packages')
+    s = navigateGame(s, 'game-settings')
 
     // 切回 hsr —— 必须回到 mods
     s = switchGame(s, 'hsr')
     expect(currentGameRoute(s)).toBe('mods')
 
-    // 再切回 genshin —— 必须回到 packages
+    // 再切回 genshin —— 必须回到 game-settings
     s = switchGame(s, 'genshin')
-    expect(currentGameRoute(s)).toBe('packages')
+    expect(currentGameRoute(s)).toBe('game-settings')
   })
 
   it('切到新游戏时不会再问已记录的路由', () => {
@@ -58,16 +60,16 @@ describe('全局区与游戏区互不干扰', () => {
   it('去全局区再回来，游戏区位置不变', () => {
     let s = createWorkspace()
     s = switchGame(s, 'hsr')
-    s = navigateGame(s, 'components')
+    s = navigateGame(s, 'dashboard')
 
     s = navigateGlobal(s, 'downloads')
     expect(s.workspace).toBe('global')
     expect(currentRoute(s)).toBe('downloads')
 
     // 回到游戏区（通过导航到一个游戏页）
-    s = navigateGame(s, 'components')
+    s = navigateGame(s, 'dashboard')
     expect(s.workspace).toBe('game')
-    expect(currentRoute(s)).toBe('components')
+    expect(currentRoute(s)).toBe('dashboard')
   })
 
   it('全局区位置在切换游戏时保留', () => {
@@ -137,5 +139,60 @@ describe('顶栏标题', () => {
 
     s = navigateGlobal(s, 'downloads')
     expect(routeLabel(s)).toBe('下载')
+  })
+})
+
+describe('就绪度门控后的路由合法性', () => {
+  it('not-implemented 的全局页不再合法', () => {
+    const s = navigateGlobal(createWorkspace(), 'activity')
+    // 缺省 readiness：不隐藏，页面合法
+    expect(routeAvailable(s, [])).toBe(true)
+    expect(routeAvailable(s, [], { activity: 'not-implemented' })).toBe(false)
+  })
+
+  it('其余就绪度不使页面非法', () => {
+    const s = navigateGlobal(createWorkspace(), 'downloads')
+    for (const readiness of ['supported', 'not-configured', 'unavailable', 'unsupported'] as const) {
+      expect(routeAvailable(s, [], { downloads: readiness })).toBe(true)
+    }
+  })
+
+  it('游戏设置页受 APP:settings 就绪度门控', () => {
+    let s = createWorkspace()
+    s = switchGame(s, 'hsr')
+    s = navigateGame(s, 'game-settings')
+    expect(routeAvailable(s, [])).toBe(true)
+    expect(routeAvailable(s, [], { settings: 'not-implemented' })).toBe(false)
+  })
+})
+
+describe('路由回落', () => {
+  it('当前页合法时原样返回', () => {
+    let s = createWorkspace()
+    s = switchGame(s, 'hsr')
+    s = navigateGame(s, 'dashboard')
+    expect(resolveRoute(s, visibleNavFor([]))).toBe('dashboard')
+  })
+
+  it('当前页被隐藏时回落到本工作区默认落点', () => {
+    const s = navigateGlobal(createWorkspace(), 'activity')
+    const nav = visibleNavFor([], { activity: 'not-implemented' })
+    expect(resolveRoute(s, nav)).toBe('library')
+  })
+
+  it('默认落点也被隐藏时取第一个可见项（不渲染空白内容区）', () => {
+    // 先站在全局区的默认落点上（library）
+    const s = navigateGlobal(createWorkspace(), 'library')
+    expect(s.globalRoute).toBe('library')
+    const nav = visibleNavFor([], { library: 'not-implemented' })
+    expect(resolveRoute(s, nav)).toBe('downloads')
+  })
+
+  it('能力变化后游戏区回落到 dashboard', () => {
+    let s = createWorkspace()
+    s = switchGame(s, 'hsr')
+    s = navigateGame(s, 'mods')
+    // 该游戏不再声明 mod-injection
+    expect(resolveRoute(s, visibleNavFor([]))).toBe('dashboard')
   })
 })

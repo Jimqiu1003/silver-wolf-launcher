@@ -39,6 +39,10 @@ export const api = {
   games: () => call<GamesView>('Games'),
   mods: () => call<ModsView>('Mods'),
   packages: () => call<PackagesView>('Packages'),
+  // 就绪度（AppFeature → Readiness）。返回形状见 lib/readiness.ts 的 parseReadiness：
+  // 后端可能加 json tag 也可能不加，解析器两种大小写都认。
+  // 绑定尚未上线时调用会抛错，调用方必须按"全部 supported"处理。
+  features: () => call<unknown>('Features'),
 
   snapshot: () => call<State>('Snapshot'),
   startPrivate: () => call<string>('StartPrivate'),

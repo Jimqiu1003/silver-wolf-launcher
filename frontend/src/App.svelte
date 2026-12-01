@@ -2,26 +2,98 @@
   import { onMount, onDestroy } from 'svelte'
   import { api, errText } from './lib/api'
   import type { State } from './lib/types'
+  import type { GameEntry } from './lib/view'
+  import { parseReadiness } from './lib/readiness'
+  import type { AppFeature, Readiness, Workspace } from './lib/nav'
+  import { visibleNavFor } from './lib/nav'
+  import {
+    createWorkspace,
+    navigateGame,
+    navigateGlobal,
+    resolveRoute,
+    switchGame,
+    type WorkspaceView,
+  } from './lib/workspace'
+
+  import AppShell from './shell/AppShell.svelte'
+  import StateBlock from './components/StateBlock.svelte'
   import Home from './pages/Home.svelte'
   import Network from './pages/Network.svelte'
   import Servers from './pages/Servers.svelte'
   import SettingsPage from './pages/Settings.svelte'
   import Components from './pages/Components.svelte'
 
-  type Tab = 'home' | 'network' | 'servers' | 'components' | 'settings'
+  // 应用装配层：把外壳、导航模型、工作区状态和现有页面接起来。
+  //
+  // 三条硬要求（任务书 §4）在这里落地：
+  //   1. 切换游戏不得终止/重置后台任务 → switchGame 是纯状态变更，本文件里
+  //      没有任何启动/停止调用跟着游戏走；
+  //   2. 不得自动启动或停止游戏 → 装配层只在挂载时读快照，不做动作；
+  //   3. 保留每个游戏的导航状态 → routeByGame 由 workspace store 维护。
+  //
+  // 页面映射（P2 阶段，尚未实现的页面给占位而不是空白）：
+  //   dashboard → Home
+  //   components / packages → Components（packages 暂复用）
+  //   game-settings → Settings + Network（原 Network 已并入本页）
+  //   settings → Settings
+  //   logs / server → Servers（暂复用，日志读取已在其中）
+  //   其余 → StateBlock unavailable，注明将在 P3/P4 实现
 
-  const nav: { id: Tab; label: string; sub: string }[] = [
-    { id: 'home', label: '总览', sub: '启动与状态' },
-    { id: 'network', label: '网络', sub: '代理与请求' },
-    { id: 'servers', label: '服务端', sub: '版本与运行配置' },
-    { id: 'components', label: '组件', sub: '版本与来源' },
-    { id: 'settings', label: '设置', sub: '路径与开关' },
-  ]
+  /** 顶栏副标题。空字符串表示不显示。 */
+  const SUBTITLES: Record<string, string> = {
+    dashboard: '启动与状态',
+    components: '版本与来源',
+    packages: '版本与来源',
+    'game-settings': '路径、代理与开关',
+    settings: '路径与开关',
+    logs: '会话与代理日志',
+    server: '版本与运行配置',
+  }
 
-  let tab: Tab = 'home'
+  /** 尚未实现的页面：给出"什么时候会有"，而不是一句"操作失败"。 */
+  const PLACEHOLDERS: Record<string, { title: string; note: string }> = {
+    library: {
+      title: '游戏库',
+      note: '游戏增删与安装管理将在 P3 实现。当前 api.games() 只提供只读列表。',
+    },
+    downloads: {
+      title: '下载',
+      note: '下载队列后端已就绪（54 项测试），界面将在 P4 实现。',
+    },
+    updates: {
+      title: '更新',
+      note: '独立更新页将在 P4 实现。当前可在「组件」页检查、下载与应用更新。',
+    },
+    activity: {
+      title: '活动',
+      note: '活动流需要后端补齐写入点（目前只有下载会写入），将在 P4 实现。',
+    },
+    profiles: {
+      title: '配置',
+      note: '配置档切换将在 P3 实现。后端 api 已就绪，前端尚未接线。',
+    },
+    mods: {
+      title: 'MOD',
+      note: 'MOD 启停与冲突提示将在 P3 实现。后端 api 已就绪，前端尚未接线。',
+    },
+    search: {
+      title: '搜索',
+      note: '全局搜索将在 P6 实现。',
+    },
+  }
+
+  let ws: WorkspaceView = createWorkspace()
   let state: State | null = null
   let loading = true
   let fatal = ''
+
+  let games: GameEntry[] | null = null
+  let gamesLoading = false
+  let gamesMessage = ''
+
+  let readiness: Partial<Record<AppFeature, Readiness>> = {}
+
+  let searchOpen = false
 
   async function refresh() {
     try {
@@ -34,148 +106,187 @@
     }
   }
 
+  /**
+   * 就绪度。绑定可能还不存在（后端子代理在加 Features），
+   * 因此这里三重兜底：方法缺失、调用抛错、解析不出 → 一律 {}。
+   * {} 的语义是"全部 supported"，刻意不隐藏任何入口。
+   */
+  async function loadReadiness(): Promise<Partial<Record<AppFeature, Readiness>>> {
+    try {
+      const fn = (api as { features?: () => Promise<unknown> }).features
+      if (typeof fn !== 'function') return {}
+      return parseReadiness(await fn())
+    } catch {
+      return {}
+    }
+  }
+
+  /** 切到该游戏上次的页面；游戏列表变化后校正当前选中项。 */
+  function reconcileActiveGame(list: GameEntry[] | null) {
+    if (!list || !list.length) return
+    if (ws.activeGameId && list.some((g) => g.id === ws.activeGameId)) return
+    ws = switchGame(ws, list[0].id)
+  }
+
+  async function loadGames() {
+    gamesLoading = true
+    try {
+      const view = await api.games()
+      // 只有 ok 才是真实列表：读不到就是读不到，不把空数组当"没有游戏"
+      games = view.state === 'ok' ? view.value : null
+      gamesMessage = view.state === 'ok' ? '' : (view.message ?? '')
+      reconcileActiveGame(games)
+    } catch (e) {
+      games = null
+      gamesMessage = errText(e)
+    } finally {
+      gamesLoading = false
+    }
+  }
+
   let timer: ReturnType<typeof setInterval> | null = null
+
+  function onKeydown(e: KeyboardEvent) {
+    // Ctrl+K 只是快捷键占位：真正的搜索在 P6。这里只开关提示层。
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault()
+      searchOpen = !searchOpen
+    }
+  }
+
   onMount(() => {
     refresh()
+    loadGames()
+    loadReadiness().then((table) => (readiness = table))
     timer = setInterval(refresh, 2000)
+    window.addEventListener('keydown', onKeydown)
   })
-  onDestroy(() => { if (timer) clearInterval(timer) })
+
+  onDestroy(() => {
+    if (timer) clearInterval(timer)
+    window.removeEventListener('keydown', onKeydown)
+  })
+
+  // ── 派生状态 ────────────────────────────────────────────
+  $: activeGame = games?.find((g) => g.id === ws.activeGameId) ?? null
+  $: capabilities = activeGame?.capabilities ?? []
+  $: nav = visibleNavFor(capabilities, readiness)
+  // 当前路由可能因为能力/就绪度变化而不再合法，这里回落到本工作区的默认落点
+  $: route = resolveRoute(ws, nav)
+  $: currentItem = [...nav.global, ...nav.game].find((item) => item.id === route) ?? null
+  $: title = currentItem?.label ?? ''
+  $: subtitle = SUBTITLES[route] ?? ''
+  $: status = state ? { game: state.running.game, server: state.running.server } : null
+  $: placeholder = PLACEHOLDERS[route] ?? null
+
+  function go(workspace: Workspace, id: string) {
+    ws = workspace === 'global' ? navigateGlobal(ws, id) : navigateGame(ws, id)
+  }
+
+  function pickGame(id: string) {
+    // 纯状态变更：不启动、不停止、不清空任何后台任务
+    ws = switchGame(ws, id)
+  }
 </script>
 
-<div class="shell">
-  <aside class="rail">
-    <div class="brand">
-      <div class="mark">银狼</div>
-      <div class="mark-sub mono">SILVER WOLF</div>
-    </div>
+<AppShell
+  navGroups={nav}
+  activeRoute={route}
+  {title}
+  {subtitle}
+  {games}
+  {gamesLoading}
+  {gamesMessage}
+  activeGameId={ws.activeGameId}
+  {status}
+  version={state?.version ?? ''}
+  onNavigate={go}
+  onSwitchGame={pickGame}
+>
+  <svelte:fragment slot="topbar-right">
+    <div class="search">
+      <button
+        class="quiet search-button"
+        aria-expanded={searchOpen}
+        aria-keyshortcuts="Control+K"
+        on:click={() => (searchOpen = !searchOpen)}
+      >
+        <span>搜索</span>
+        <span class="kbd mono">Ctrl K</span>
+      </button>
 
-    <nav>
-      {#each nav as item}
-        <button
-          class="nav-item"
-          class:active={tab === item.id}
-          on:click={() => (tab = item.id)}
-        >
-          <span class="nav-label">{item.label}</span>
-          <span class="nav-sub">{item.sub}</span>
-        </button>
-      {/each}
-    </nav>
-
-    <div class="rail-foot">
-      {#if state}
-        <div class="foot-row">
-          <span class="dot" data-tone={state.running.game ? 'ok' : undefined} />
-          <span>游戏 {state.running.game ? '运行中' : '未运行'}</span>
-        </div>
-        <div class="foot-row">
-          <span class="dot" data-tone={state.running.server ? 'ok' : undefined} />
-          <span>服务端 {state.running.server ? '运行中' : '未运行'}</span>
+      {#if searchOpen}
+        <div class="search-pop">
+          <StateBlock
+            state="unavailable"
+            title="全局搜索"
+            message="快捷键已接通，检索本身将在 P6 实现。"
+          />
         </div>
       {/if}
-      <div class="foot-note mono">v{state?.version ?? '—'}</div>
     </div>
-  </aside>
+  </svelte:fragment>
 
-  <main class="content">
-    {#if fatal}
-      <div class="banner bad">与后端通信失败：{fatal}</div>
-    {:else if loading}
-      <div class="hint">正在读取状态…</div>
-    {:else if state}
-      {#if tab === 'home'}
-        <Home {state} onRefresh={refresh} />
-      {:else if tab === 'network'}
-        <Network {state} />
-      {:else if tab === 'servers'}
-        <Servers {state} onRefresh={refresh} />
-      {:else if tab === 'components'}
-        <Components {state} />
-      {:else}
-        <SettingsPage {state} onRefresh={refresh} />
-      {/if}
+  {#if fatal}
+    <StateBlock state="error" title="与后端通信失败" message={fatal} />
+  {:else if loading}
+    <StateBlock state="loading" title="正在读取状态" />
+  {:else if state}
+    {#if route === 'dashboard'}
+      <Home {state} onRefresh={refresh} />
+    {:else if route === 'components' || route === 'packages'}
+      <Components {state} />
+    {:else if route === 'game-settings'}
+      <SettingsPage {state} onRefresh={refresh} />
+      <Network {state} />
+    {:else if route === 'settings'}
+      <SettingsPage {state} onRefresh={refresh} />
+    {:else if route === 'logs' || route === 'server'}
+      <Servers {state} onRefresh={refresh} />
+    {:else if placeholder}
+      <StateBlock state="unavailable" title={placeholder.title} message={placeholder.note} />
+    {:else}
+      <StateBlock state="unavailable" title={title} message="该页面尚未实现。" />
     {/if}
-  </main>
-</div>
+  {/if}
+</AppShell>
 
 <style>
-  .shell {
-    display: grid;
-    grid-template-columns: 232px 1fr;
-    height: 100%;
+  .search {
+    position: relative;
   }
 
-  .rail {
+  .search-button {
     display: flex;
-    flex-direction: column;
-    padding: 26px 14px 18px;
-    border-right: 1px solid var(--line-soft);
+    align-items: center;
+    gap: var(--space-2);
+    padding: 6px 10px;
+    font-size: var(--text-sm);
+    color: var(--color-text-secondary);
+  }
+
+  .kbd {
+    padding: 1px 5px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--space-1);
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+  }
+
+  .search-pop {
+    position: absolute;
+    top: calc(100% + var(--space-2));
+    right: 0;
+    z-index: var(--z-popover);
+    width: 340px;
+    padding: var(--space-2);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-card);
     background: var(--color-base-bg);
+    box-shadow: 0 16px 40px var(--color-scrim);
   }
 
-  .brand { padding: 0 12px 26px; }
-  .mark {
-    font-size: 19px;
-    font-weight: 600;
-    letter-spacing: 0.14em;
-  }
-  .mark-sub {
-    margin-top: 3px;
-    font-size: 10px;
-    letter-spacing: 0.22em;
-    color: var(--dim);
-  }
-
-  nav { display: flex; flex-direction: column; gap: 2px; }
-
-  .nav-item {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 1px;
-    padding: 9px 12px;
-    border: 1px solid transparent;
-    background: transparent;
-    border-radius: var(--r-sm);
-    text-align: left;
-  }
-  .nav-item:hover { background: var(--color-surface-hover); border-color: transparent; }
-  .nav-item.active { background: var(--accent-soft); border-color: var(--color-border-brand); }
-  .nav-label { font-size: 14px; }
-  .nav-sub { font-size: 11px; color: var(--dim); }
-  .nav-item.active .nav-sub { color: var(--color-brand-hover); }
-
-  .rail-foot {
-    margin-top: auto;
-    padding: 16px 12px 0;
-    border-top: 1px solid var(--line-soft);
-    font-size: 12px;
-    color: var(--muted);
-  }
-  .foot-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-  .foot-note { margin-top: 10px; font-size: 11px; color: var(--dim); }
-
-  .content {
-    overflow: auto;
-    padding: 34px 40px 48px;
-  }
-
-  .hint { color: var(--muted); }
-
-  .banner {
-    padding: 12px 16px;
-    border-radius: var(--r-sm);
-    border: 1px solid var(--color-danger-border);
-    background: var(--color-danger-soft);
-    color: var(--bad);
-    font-size: 13px;
+  @media (max-width: 1180px) {
+    .kbd { display: none; }
   }
 </style>
-
-
-
-
-
-
-
-

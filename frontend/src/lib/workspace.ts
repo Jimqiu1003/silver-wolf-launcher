@@ -13,7 +13,15 @@
 //
 // 所以这个 store 只有一个方法会改变状态，且不做任何 IO。
 
-import { DEFAULT_GAME_ROUTE, DEFAULT_GLOBAL_ROUTE, findNav } from './nav'
+import {
+  DEFAULT_GAME_ROUTE,
+  DEFAULT_GLOBAL_ROUTE,
+  findNav,
+  isNavVisible,
+  type AppFeature,
+  type NavItem,
+  type Readiness,
+} from './nav'
 
 export type WorkspaceView = {
   /** 当前游戏 ID；null 表示还没选过 */
@@ -93,20 +101,42 @@ export function currentRoute(state: WorkspaceView): string {
 }
 
 /**
- * 判断当前路由是否对应该游戏可见。
+ * 判断当前路由是否对应该游戏可见（两轴）。
  *
- * 用于"能力变了以后当前页面不再合法"的情况（例如某个游戏不再声明 mod-injection）。
- * 返回 false 时界面应回落到 dashboard，而不是渲染一个不该出现的页面。
+ * 用于"能力或就绪度变了以后当前页面不再合法"的情况（例如某个游戏不再声明
+ * mod-injection，或某功能被标成 not-implemented）。
+ * 返回 false 时界面应回落到该工作区的默认落点，而不是渲染一个不该出现的页面。
+ *
+ * readiness 缺省为空对象：缺省项视为 supported，与 nav.ts 的规则一致。
  */
 export function routeAvailable(
   state: WorkspaceView,
   capabilities: readonly string[],
+  readiness: Partial<Record<AppFeature, Readiness>> = {},
 ): boolean {
-  const id = currentRoute(state)
-  const item = findNav(id)
+  const item = findNav(currentRoute(state))
   if (!item) return false
-  if (!item.capability) return true
-  return capabilities.includes(item.capability)
+  return isNavVisible(item, capabilities, readiness)
+}
+
+/**
+ * 解析出真正该渲染的路由 id。
+ *
+ * 当前路由被隐藏时按"本工作区默认落点 → 本工作区第一个可见项"回落，
+ * 而不是把用户留在空白页上。默认落点本身也被隐藏时（例如 library 未实现）
+ * 取第一个可见项，避免出现"导航有项、内容区空白"。
+ */
+export function resolveRoute(
+  state: WorkspaceView,
+  nav: { global: NavItem[]; game: NavItem[] },
+): string {
+  const group = state.workspace === 'global' ? nav.global : nav.game
+  const id = currentRoute(state)
+  if (group.some((item) => item.id === id)) return id
+
+  const preferred = state.workspace === 'global' ? DEFAULT_GLOBAL_ROUTE : DEFAULT_GAME_ROUTE
+  if (group.some((item) => item.id === preferred)) return preferred
+  return group[0]?.id ?? preferred
 }
 
 /** 面板标题与副标题，供顶栏显示。 */

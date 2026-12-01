@@ -1,0 +1,295 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// App 是装配层：外壳 + 导航两轴 + 工作区状态 + 现有页面。
+// 这里整体替换绑定，只验证"哪条路由渲染哪个页面"以及"切换游戏没有副作用"。
+
+vi.mock('./lib/api', () => ({
+  api: {
+    snapshot: vi.fn(),
+    games: vi.fn(),
+    features: vi.fn(),
+    sessionLog: vi.fn(),
+    proxyLog: vi.fn(),
+    serverUse: vi.fn(),
+    openFolder: vi.fn(),
+    saveSettings: vi.fn(),
+    checkUpdate: vi.fn(),
+    checkComponents: vi.fn(),
+    downloadUpdate: vi.fn(),
+    applyUpdate: vi.fn(),
+    rollbackUpdate: vi.fn(),
+    startPrivate: vi.fn(),
+    startOfficial: vi.fn(),
+    stopServer: vi.fn(),
+  },
+  errText: (e: unknown) => String(e),
+}))
+
+import App from './App.svelte'
+import { api } from './lib/api'
+import type { GameEntry } from './lib/view'
+
+afterEach(cleanup)
+
+const GAMES: GameEntry[] = [
+  {
+    id: 'hsr',
+    name: '崩坏：星穹铁道',
+    capabilities: ['profile', 'mod-injection', 'external-server'],
+    missingCapabilities: [],
+    installs: { state: 'ok', value: [] },
+  },
+  {
+    id: 'gi',
+    name: '原神',
+    capabilities: [],
+    missingCapabilities: ['profile', 'mod-injection', 'external-server'],
+    installs: { state: 'ok', value: [] },
+  },
+]
+
+function baseState(over: Record<string, unknown> = {}) {
+  return {
+    version: '0.9.5',
+    client: { path: '', version: '', ready: true, note: '' },
+    server: { path: '', version: '', ready: true, note: '' },
+    declared: '',
+    compatible: true,
+    compatMsg: '一致',
+    servers: [],
+    chain: {
+      caPath: '',
+      hookDLL: '',
+      srmiDir: '',
+      modsEnabled: false,
+      modCount: 0,
+      ready: true,
+      problem: '',
+    },
+    ports: {
+      httpPort: 443,
+      gamePort: 23301,
+      httpOpen: false,
+      gameOpen: false,
+      mismatch: false,
+      mismatchMsg: '',
+      httpOwner: 0,
+      gameOwner: 0,
+      ownerMsg: '',
+    },
+    net: {
+      notes: [],
+      tunnelUp: false,
+      proxyOn: false,
+      proxyAddr: '',
+      loopbackOnly: true,
+      loopbackMsg: '',
+    },
+    running: {
+      game: false,
+      server: false,
+      session: false,
+      gamePid: 0,
+      srvPid: 0,
+      sessionMode: '',
+      sessionPhase: '',
+      sessionPid: 0,
+      sessionMsg: '',
+    },
+    serverRun: {
+      running: false,
+      pid: 0,
+      exe: '',
+      dir: '',
+      version: '',
+      mismatch: false,
+      message: '',
+    },
+    components: [],
+    update: {
+      checkedAt: '',
+      channel: '',
+      current: '0.9.5',
+      latest: '',
+      available: false,
+      url: '',
+      notes: '',
+      error: '',
+    },
+    updateTrustConfigured: true,
+    config: {
+      gamePath: '',
+      serverPath: '',
+      httpPort: 443,
+      gamePort: 23301,
+      caPath: '',
+      hookDLL: '',
+      proxyPort: 0,
+      srmiDir: '',
+      enableMods: false,
+    },
+    ...over,
+  }
+}
+
+beforeEach(() => {
+  vi.mocked(api.snapshot).mockResolvedValue(baseState() as never)
+  vi.mocked(api.games).mockResolvedValue({ state: 'ok', value: GAMES } as never)
+  vi.mocked(api.features).mockResolvedValue({ state: 'ok', value: [] } as never)
+  vi.mocked(api.sessionLog).mockResolvedValue('' as never)
+  vi.mocked(api.proxyLog).mockResolvedValue([] as never)
+  vi.mocked(api.checkUpdate).mockResolvedValue({ error: '' } as never)
+  vi.mocked(api.checkComponents).mockResolvedValue([] as never)
+})
+
+// 顶栏标题是位置指示（非 h1），页面自己拥有 h1
+function topTitle(): string {
+  return document.querySelector('.topbar .title')?.textContent ?? ''
+}
+
+async function mountApp() {
+  const result = render(App)
+  // 等首帧快照落地：加载态消失即说明装配完成
+  await waitFor(() => expect(screen.queryByText('正在读取状态')).toBeNull())
+  return result
+}
+
+describe('外壳接管导航', () => {
+  it('渲染侧栏 13 个入口与顶栏标题', async () => {
+    await mountApp()
+    // 全局 8 + 游戏 5（hsr 声明了三个能力）
+    expect(topTitle()).toBe('总览')
+    const nav = screen.getByRole('navigation', { name: '主导航' })
+    expect(within(nav).getByText('全局')).toBeTruthy()
+    expect(within(nav).getByText('游戏')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'MOD' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '游戏库' })).toBeTruthy()
+  })
+
+  it('缺省就绪度（features 返回空表）不隐藏任何入口', async () => {
+    await mountApp()
+    // 矩阵里标了 NI 的活动页仍然在（后端还没上线就绪度绑定，不能误藏）
+    expect(screen.getByRole('button', { name: '活动' })).toBeTruthy()
+  })
+})
+
+describe('现有页面继续渲染', () => {
+  it('dashboard → Home', async () => {
+    await mountApp()
+    expect(screen.getByText('官方客户端与本地私服共用同一份安装。')).toBeTruthy()
+  })
+
+  it('components → Components', async () => {
+    await mountApp()
+    await fireEvent.click(screen.getByRole('button', { name: '组件' }))
+    expect(await screen.findByText('没有读到组件登记表。')).toBeTruthy()
+    expect(topTitle()).toBe('组件')
+  })
+
+  it('packages → Components（暂复用）', async () => {
+    await mountApp()
+    await fireEvent.click(screen.getByRole('button', { name: '包' }))
+    expect(await screen.findByText('没有读到组件登记表。')).toBeTruthy()
+  })
+
+  it('game-settings → Settings + Network（原 Network 并入本页）', async () => {
+    await mountApp()
+    await fireEvent.click(screen.getByRole('button', { name: '游戏设置' }))
+    expect(await screen.findByText('所有路径都会被校验；填错时保存会被拒绝并说明原因。')).toBeTruthy()
+    expect(screen.getByText('本次请求')).toBeTruthy()
+  })
+
+  it('settings → Settings（全局区，不含网络面板）', async () => {
+    await mountApp()
+    await fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    expect(await screen.findByText('所有路径都会被校验；填错时保存会被拒绝并说明原因。')).toBeTruthy()
+    expect(screen.queryByText('本次请求')).toBeNull()
+  })
+
+  it('logs → Servers（暂复用）', async () => {
+    await mountApp()
+    await fireEvent.click(screen.getByRole('button', { name: '日志' }))
+    expect(await screen.findByText('当前运行配置')).toBeTruthy()
+  })
+
+  it('server → Servers（保留服务端版本与运行配置）', async () => {
+    await mountApp()
+    await fireEvent.click(screen.getByRole('button', { name: '服务端' }))
+    expect(await screen.findByText('当前运行配置')).toBeTruthy()
+  })
+})
+
+describe('未实现页面给占位而不是空白', () => {
+  it('library 说明将在 P3 实现', async () => {
+    await mountApp()
+    await fireEvent.click(screen.getByRole('button', { name: '游戏库' }))
+    expect(await screen.findByText(/游戏增删与安装管理将在 P3 实现/)).toBeTruthy()
+  })
+
+  it('downloads 说明将在 P4 实现', async () => {
+    await mountApp()
+    await fireEvent.click(screen.getByRole('button', { name: '下载' }))
+    expect(await screen.findByText(/下载队列后端已就绪/)).toBeTruthy()
+  })
+
+  it('mods 说明将在 P3 实现', async () => {
+    await mountApp()
+    await fireEvent.click(screen.getByRole('button', { name: 'MOD' }))
+    expect(await screen.findByText(/MOD 启停与冲突提示将在 P3 实现/)).toBeTruthy()
+  })
+})
+
+describe('切换游戏', () => {
+  it('只换当前游戏，不调用任何启动/停止接口', async () => {
+    await mountApp()
+
+    await fireEvent.click(screen.getByRole('button', { name: '崩坏：星穹铁道' }))
+    await fireEvent.click(screen.getByRole('button', { name: /原神/ }))
+
+    expect(api.startPrivate).not.toHaveBeenCalled()
+    expect(api.startOfficial).not.toHaveBeenCalled()
+    expect(api.stopServer).not.toHaveBeenCalled()
+    expect(api.serverUse).not.toHaveBeenCalled()
+
+    // 原神没有声明任何游戏能力 → MOD 入口消失，且当前页回落到总览
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'MOD' })).toBeNull())
+    expect(topTitle()).toBe('总览')
+  })
+
+  it('切回原游戏时回到它上次停留的页面', async () => {
+    await mountApp()
+
+    // hsr 上先切到服务端
+    await fireEvent.click(screen.getByRole('button', { name: '服务端' }))
+    await screen.findByText('当前运行配置')
+
+    // 换到原神再换回来
+    await fireEvent.click(screen.getByRole('button', { name: '崩坏：星穹铁道' }))
+    await fireEvent.click(screen.getByRole('button', { name: /原神/ }))
+    await waitFor(() => expect(topTitle()).toBe('总览'))
+
+    await fireEvent.click(screen.getByRole('button', { name: '原神' }))
+    await fireEvent.click(screen.getByRole('button', { name: /崩坏：星穹铁道 hsr/ }))
+    // 回到 hsr 上次停留的服务端页
+    expect(await screen.findByText('当前运行配置')).toBeTruthy()
+  })
+})
+
+describe('顶栏搜索占位', () => {
+  it('点击搜索按钮给出 P6 提示', async () => {
+    await mountApp()
+    await fireEvent.click(screen.getByRole('button', { name: /搜索/ }))
+    expect(await screen.findByText(/检索本身将在 P6 实现/)).toBeTruthy()
+  })
+
+  it('Ctrl+K 只做快捷键监听占位', async () => {
+    await mountApp()
+    await fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    expect(await screen.findByText(/检索本身将在 P6 实现/)).toBeTruthy()
+
+    // 再按一次收起
+    await fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    await waitFor(() => expect(screen.queryByText(/检索本身将在 P6 实现/)).toBeNull())
+  })
+})
