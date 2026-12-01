@@ -87,10 +87,25 @@ func (s *Scanner) Scan() ([]Mod, error) {
 	if strings.TrimSpace(s.ModsDir) == "" {
 		return nil, fmt.Errorf("%w: MOD 目录为空", ErrNotExist)
 	}
-	entries, err := os.ReadDir(s.ModsDir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+	// 先 Stat 再 ReadDir。
+	//
+	// 不能只靠 ReadDir 的错误判断目录是否存在：Windows 上对一个**文件**调用
+	// os.ReadDir 返回的是 ERROR_PATH_NOT_FOUND，而 errors.Is(err, os.ErrNotExist)
+	// 对它判为 true。若直接用 ReadDir，那么"路径指向一个文件"会被当成
+	// "目录不存在"，界面就会显示"没有 MOD"——把配置错误伪装成正常状态，
+	// 正是 ADR-012 规则 7 禁止的静默错误答案。
+	st, statErr := os.Stat(s.ModsDir)
+	if errors.Is(statErr, os.ErrNotExist) {
+		return nil, nil // 真的没有这个目录：还没装 MOD，正常
 	}
+	if statErr != nil {
+		return nil, fmt.Errorf("读取 MOD 目录失败: %w", statErr)
+	}
+	if !st.IsDir() {
+		return nil, fmt.Errorf("%w: 路径不是目录: %s", ErrNotExist, s.ModsDir)
+	}
+
+	entries, err := os.ReadDir(s.ModsDir)
 	if err != nil {
 		return nil, fmt.Errorf("读取 MOD 目录失败: %w", err)
 	}
