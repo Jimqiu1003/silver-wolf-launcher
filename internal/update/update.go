@@ -78,7 +78,31 @@ func (c *Checker) apiClient() *http.Client {
 	if c.Client != nil {
 		return c.Client
 	}
-	return &http.Client{Timeout: 10 * time.Second}
+	// 必须显式给 Transport：http.Client{} 的零值会退到 http.DefaultTransport，
+	// 而 DefaultTransport 的 Proxy 是 ProxyFromEnvironment——即读取 HTTP_PROXY。
+	// 见 ADR-006 / ADR-011：更新检查必须直连，不跟随环境代理。
+	return &http.Client{
+		Timeout:   10 * time.Second,
+		Transport: directTransport(),
+	}
+}
+
+// directTransport 返回一个**不使用任何代理**的 Transport。
+//
+// 为什么不能直接用 &http.Transport{}：零值的 Proxy 字段是 nil，
+// 但 http.Transport 在 Proxy 为 nil 时行为等同于「不用代理」——
+// 这一点容易与 DefaultTransport 混淆，所以这里显式写出 Proxy: nil 并加注释，
+// 让"我们刻意不用代理"成为可读的意图而不是依赖零值语义。
+func directTransport() *http.Transport {
+	return &http.Transport{
+		Proxy:                 nil,
+		DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+		ExpectContinueTimeout: 5 * time.Second,
+		IdleConnTimeout:       60 * time.Second,
+		ForceAttemptHTTP2:     true,
+	}
 }
 
 // downloadClient 用于更新包下载。
@@ -90,17 +114,7 @@ func (c *Checker) downloadClient() *http.Client {
 	if c.Client != nil {
 		return c.Client
 	}
-	return &http.Client{
-		Transport: &http.Transport{
-			Proxy:                 http.ProxyFromEnvironment,
-			DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-			TLSHandshakeTimeout:   15 * time.Second,
-			ResponseHeaderTimeout: 30 * time.Second,
-			ExpectContinueTimeout: 5 * time.Second,
-			IdleConnTimeout:       60 * time.Second,
-			ForceAttemptHTTP2:     true,
-		},
-	}
+	return &http.Client{Transport: directTransport()}
 }
 
 func (c *Checker) apiBase() string {
