@@ -49,5 +49,7 @@
 | [ADR-009](ADR-009-path-trust.md) | 本地路径信任用 DPAPI，不复用 Ed25519 发布密钥 | 冻结（0.9.0） |
 | [ADR-010](ADR-010-multi-game-config.md) | 单库按 Game ID 分区 + 静态 Game Adapter | 冻结（0.9.0） |
 | [ADR-011](ADR-011-network-policy.md) | 保持 ADR-006 网络策略，不引入通用代理配置 | 冻结（0.9.0） |
+| [ADR-012](ADR-012-xxmi-importer-authority.md) | XXMI Importer 路径以 XXMI 配置为唯一运行时权威 | 冻结（U3-2） |
 
 历史摘要（ADR-001 ~ ADR-007）保留在 `docs/ARCHITECTURE.md` §2，未迁移、未改写。
+

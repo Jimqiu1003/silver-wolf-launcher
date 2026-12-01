@@ -197,6 +197,28 @@ ADR-008、ADR-009、U1
 
 ### 范围
 - `internal/adapters/hsr/importer/`：importer 定位、版本、健康检查
+- `internal/xxmi/`：**已实现**（U3-2 路径管理，见下）
+
+### U3-2 路径管理（已冻结，ADR-012）
+
+XXMI 配置是唯一运行时权威，Silver Wolf 只缓存不覆盖：
+
+| 规则 | 实现 | 测试 |
+|---|---|---|
+| 配置为唯一权威 | `xxmi.Resolve(configPath, "SRMI")` | `TestResolveRelativeFolder` |
+| 相对 importer_folder 以配置目录为基准 | `filepath.Join(filepath.Dir(config), folder)` | 同上 |
+| 绝对路径直接使用 | `filepath.IsAbs` 分支 | `TestResolveAbsoluteFolder` |
+| Mods 由 importer 根派生 | `Resolved.ModsDir` | 同上（无独立字段） |
+| 缓存不覆盖配置 | `ResolveWithCache` 先解析后写缓存 | `TestCacheRefreshedWhenConfigChanges` |
+| 配置变化可重新识别 | SHA-256 指纹 | `TestFingerprintChangesWithConfig` |
+| **不回退到旧路径** | 三类错误直接返回 | `TestConfigCorruptDoesNotFallBackToCache` 等 3 项 |
+| 受控写入 | `SetImporterFolder`（已实现、无调用方） | 6 项测试含"失败必还原" |
+| MOD 操作由 SW 负责 | U3-3 ~ U3-8 | — |
+
+三类失败必须区分措辞：未安装（`ErrConfigMissing`）/ 配置损坏（`ErrConfigCorrupt`）/
+目录无效（`ErrPathInvalid`）。
+
+`Mods` 子目录不存在是**正常状态**（还没装 MOD），不是错误。
 - `internal/mods/`：MOD 扫描、启用/禁用（`DISABLED*` 约定）、元数据、冲突检测
 - `internal/profile/`：Profile 与 MOD 集合、切换时同步 `d3dx.ini`
 - 组件三态：`latest / skipped / deployed`（M-05）
@@ -434,5 +456,6 @@ U0 中没有可靠证据的项目保持 `Unverified`：
 | **合计** | **37** | |
 
 拆分原则：每个 Issue 可在一次会话内完成并独立验证；跨 Issue 的依赖写进 Issue 描述。
+
 
 
