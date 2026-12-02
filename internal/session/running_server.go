@@ -19,13 +19,31 @@ import (
 //   - ok=true, exe=""     在跑但读不到路径（权限不足），调用方必须拒绝而不是放行
 //   - ok=true, exe=path   身份确定
 func RunningServer() (pid int, exe string, ok bool) {
-	p, _, err := FindServer()
-	if err != nil {
+	return runningServerIn(
+		func() ([]proc.Info, error) { return proc.FindByName("March7thHoney") },
+		proc.ImagePath,
+		proc.Alive,
+	)
+}
+
+// runningServerIn 是 RunningServer 的可注入版本。
+//
+// 这里必须再确认一次 alive：进程表快照只能证明「快照那一刻它还在」，
+// 抓到正要退出的进程很常见（用户自己关掉服务端就是这种时序）。若把陈旧的
+// 结果当成 running，界面会亮着一个注定失败的「停止服务端」按钮，
+// 用户点下去只会得到错误。
+func runningServerIn(
+	listFn func() ([]proc.Info, error),
+	imagePath func(int) (string, error),
+	alive func(int) bool,
+) (int, string, bool) {
+	p, _, err := findServerIn(listFn, imagePath)
+	if err != nil || p == nil {
 		// 身份不明时按「没找到」返回，让上层走「自己去启动」的路径。
 		// 上层若需要区分，用 FindServer。
 		return 0, "", false
 	}
-	if p == nil {
+	if !alive(p.Pid) {
 		return 0, "", false
 	}
 	return p.Pid, p.Path, true

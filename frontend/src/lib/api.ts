@@ -1,4 +1,6 @@
 import type { ProxyRow, Settings, State } from './types'
+import type { ActivityView, ArtworkView, GamesView, ModsView, PackagesView } from './view'
+import type { ProfilesView } from './profiles'
 
 // Wails v3 在资源服务器根上提供 /wails/runtime.js。
 //
@@ -31,6 +33,46 @@ async function call<T>(method: string, ...args: unknown[]): Promise<T> {
 }
 
 export const api = {
+  // ── 界面视图（U6 / 0.9.5 契约）────────────────────────
+  //
+  // 这些方法返回带状态的值，不是裸数据：
+  // 界面必须按 field.state 分支渲染，不能直接读 field.value。
+  games: () => call<GamesView>('Games'),
+  mods: () => call<ModsView>('Mods'),
+  packages: () => call<PackagesView>('Packages'),
+  // 就绪度（AppFeature → Readiness）。返回形状见 lib/readiness.ts 的 parseReadiness：
+  // 后端可能加 json tag 也可能不加，解析器两种大小写都认。
+  // 绑定尚未上线时调用会抛错，调用方必须按"全部 supported"处理。
+  features: () => call<unknown>('Features'),
+
+  // ── 素材与活动（P3）────────────────────────────────────
+  //
+  // 绑定可能还没上线（后端并行实现）。调用点必须走 lib/artwork.ts 的
+  // loadArtwork / loadActivity：那里把"方法缺失"和"调用抛错"都降级成
+  // unavailable Field，界面显示占位而不是崩溃或空白。
+  artwork: (gameId: string) => call<ArtworkView>('Artwork', gameId),
+  setArtwork: (gameId: string, kind: string, srcPath: string) =>
+    call<string>('SetArtwork', gameId, kind, srcPath),
+  resetArtwork: (gameId: string, kind: string) => call<string>('ResetArtwork', gameId, kind),
+  activity: () => call<ActivityView>('Activity'),
+
+  // ── 管理（P4）──────────────────────────────────────────
+  //
+  // Profile 与 MOD 的后端在 0.9.0 就已实现（internal/app/profiles.go、
+  // mods_actions.go），P4 之前没有任何前端绑定，界面无从调用。
+  // 这里补齐绑定；页面逻辑在 pages/Profiles.svelte、pages/Mods.svelte。
+  profiles: () => call<ProfilesView>('Profiles'),
+  createProfile: (name: string) => call<string>('CreateProfile', name),
+  activateProfile: (profileId: string) => call<string>('ActivateProfile', profileId),
+  deleteProfile: (profileId: string) => call<string>('DeleteProfile', profileId),
+  // relPath 是相对 SRMI\Mods 的目录名，不是绝对路径：后端只在这个根下改名。
+  toggleMod: (relPath: string, enabled: boolean) =>
+    call<string>('ToggleMod', relPath, enabled),
+
+  // 组件是**应用级**资源（schema 允许 game_id 为空），首屏读本地状态，
+  // 不联网。checkComponents 才是主动刷新上游版本的动作用，耗时以秒计。
+  components: () => call<import('./view').ComponentsView>('Components'),
+
   snapshot: () => call<State>('Snapshot'),
   startPrivate: () => call<string>('StartPrivate'),
   startOfficial: () => call<string>('StartOfficial'),
@@ -47,11 +89,45 @@ export const api = {
   rollbackUpdate: () => call<import('./types').UpdateProgress>('RollbackUpdate'),
 }
 
+/**
+ * 把 Wails 抛出来的错误还原成人话。
+ *
+ * Wails v3 的调用失败常常不是 Error，而是一个 JSON 字符串：
+ *
+ *	{"message":"发送停止信号失败…: The handle is invalid.","cause":{},"kind":"RuntimeError"}
+ *
+ * 旧实现直接 `String(e)` 返回，于是这串 JSON 原样显示在界面上（真机截图确认）。
+ * 用户看到的是 `{"message":…,"kind":…}`，既读不懂也不知道下一步做什么。
+ * 这里把 message 拆出来；拆不出来就原样返回，绝不吞掉信息。
+ */
 export function errText(e: unknown): string {
   if (e instanceof Error) return e.message
-  if (typeof e === 'string') return e
+
+  if (typeof e === 'string') return unwrapOrKeep(e)
+
+  if (e && typeof e === 'object') {
+    const o = e as Record<string, unknown>
+    if (typeof o.message === 'string' && o.message.trim() !== '') return o.message
+  }
+
   return String(e)
 }
+
+/** 若是 Wails 的 JSON 错误串就取 message，否则原样返回。 */
+function unwrapOrKeep(s: string): string {
+  const t = s.trim()
+  if (!t.startsWith('{')) return s
+  try {
+    const o = JSON.parse(t) as Record<string, unknown>
+    if (o && typeof o.message === 'string' && o.message.trim() !== '') {
+      return o.message
+    }
+  } catch {
+    // 不是合法 JSON（或者不是这个形状），保持原文——不要因为解析失败就丢消息。
+  }
+  return s
+}
+
 
 
 

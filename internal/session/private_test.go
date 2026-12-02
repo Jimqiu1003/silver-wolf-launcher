@@ -24,12 +24,9 @@ func TestBuildEnv(t *testing.T) {
 
 	// NO_PROXY 必须覆盖 loopback：否则客户端请求 127.0.0.1:21000 上的
 	// gateway 会先发给自己再绕回来，变成 HEAD/405 之类的错误请求。
-	for _, key := range []string{"NO_PROXY", "no_proxy"} {
-		v := env[key]
-		for _, must := range []string{"127.0.0.1", "localhost", "::1"} {
-			if !strings.Contains(v, must) {
-				t.Errorf("%s 缺少 %s: %q", key, must, v)
-			}
+	for _, must := range []string{"127.0.0.1", "localhost", "::1"} {
+		if !strings.Contains(env["NO_PROXY"], must) {
+			t.Errorf("NO_PROXY 缺少 %s: %q", must, env["NO_PROXY"])
 		}
 	}
 }

@@ -1,0 +1,145 @@
+/* ─────────────────────────────────────────────────────────────
+   Design System v1.0 — 令牌唯一定义处
+   ─────────────────────────────────────────────────────────────
+
+   规则（任务书 §3）：
+     · 品牌色与语义色只在本文件出现，组件与页面一律用 var()。
+     · 派生态颜色必须由基础令牌合成，不引入新色相。
+
+   为什么派生色用 rgba：
+     设计系统冻结了 11 个颜色，但边框、悬停、状态底色是任何界面都需要的。
+     用 `基础色 + 透明度` 表达它们，可以在不新增色相的前提下得到全部中间态，
+     也让"改一个品牌色，整站跟着变"成立。写死一个 #2a3145 就做不到了。
+
+   字体只声明栈，不打包字体文件：
+     Inter / Cascadia Code 在部分机器上不存在，必须有系统回退；
+     为了"看起来一致"而内嵌几 MB 字体并不划算（§8.9 避免不必要的依赖）。
+   ───────────────────────────────────────────────────────────── */
+
+:root {
+  /* ── 基础色（冻结值）──────────────────────────────────── */
+  --color-app-bg: #11131a;
+  --color-base-bg: #181b25;
+  --color-surface: #222634;
+  --color-elevated: #303648;
+
+  /* ── 品牌（固定紫色）──────────────────────────────────── */
+  --color-brand: #8174e8;
+  --color-brand-hover: #a49aff;
+
+  /* ── 文本 ─────────────────────────────────────────────── */
+  --color-text: #f3f4fa;
+  --color-text-secondary: #b5bbcb;
+  --color-text-muted: #81899c;
+
+  /* ── 语义 ─────────────────────────────────────────────── */
+  --color-success: #55c99a;
+  --color-warning: #e9b65d;
+  --color-danger: #e56b78;
+
+  /* ── 派生：边框（由文本色降透明度，不新增色相）────────── */
+  --color-border: rgba(243, 244, 250, 0.08);
+  --color-border-strong: rgba(243, 244, 250, 0.14);
+  --color-border-brand: rgba(129, 116, 232, 0.42);
+
+  /* ── 派生：状态底色与描边 ─────────────────────────────── */
+  --color-brand-soft: rgba(129, 116, 232, 0.14);
+  --color-brand-softer: rgba(129, 116, 232, 0.08);
+  --color-success-soft: rgba(85, 201, 154, 0.12);
+  --color-success-border: rgba(85, 201, 154, 0.32);
+  --color-warning-soft: rgba(233, 182, 93, 0.12);
+  --color-warning-border: rgba(233, 182, 93, 0.32);
+  --color-danger-soft: rgba(229, 107, 120, 0.12);
+  --color-danger-border: rgba(229, 107, 120, 0.32);
+
+  /* ── 派生：表面层次（悬停、选中、输入框）──────────────── */
+  --color-surface-hover: rgba(243, 244, 250, 0.04);
+  --color-surface-active: rgba(243, 244, 250, 0.07);
+  --color-input-bg: rgba(0, 0, 0, 0.22);
+  --color-scrim: rgba(0, 0, 0, 0.56);
+
+  /* ── 布局 ─────────────────────────────────────────────── */
+  --layout-sidebar-w: 224px;
+  --layout-topbar-h: 64px;
+  --layout-pad-x: 32px;
+  --layout-pad-y: 28px;
+  --layout-card-gap: 16px;
+  --layout-drawer-w: 480px;
+
+  /* ── 圆角 ─────────────────────────────────────────────── */
+  --radius-card: 12px;
+  --radius-hero: 16px;
+  --radius-control: 8px;
+  --radius-pill: 999px;
+
+  /* ── 字体 ─────────────────────────────────────────────── */
+  --font-ui: Inter, "Microsoft YaHei UI", "Microsoft YaHei", -apple-system,
+    "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Code", "Cascadia Mono", Consolas, "JetBrains Mono",
+    ui-monospace, monospace;
+
+  /* ── 字号阶梯（宽松密度，任务书 §2 Information density: Spacious）── */
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-2xl: 28px;
+  --text-hero: 36px;
+
+  /* 行高 */
+  --leading-tight: 1.25;
+  --leading-normal: 1.6;
+  --leading-loose: 1.75;
+
+  /* 字重 */
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* ── 间距阶梯（4 的倍数）──────────────────────────────── */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* ── 动效 ─────────────────────────────────────────────── */
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --duration-fast: 120ms;
+  --duration: 160ms;
+  --duration-slow: 240ms;
+
+  /* ── 层级 ─────────────────────────────────────────────── */
+  --z-drawer: 40;
+  --z-popover: 60;
+  --z-toast: 80;
+  --z-dialog: 100;
+
+  /* ─────────────────────────────────────────────────────────
+     兼容别名：0.8.x 页面仍在用旧变量名。
+     保留映射而不是逐个改页面，是为了让 P1 只动令牌、不动页面逻辑
+     （§8.10 不为了风格一致而重写能工作的模块）。
+     P2 重做外壳时新代码应直接使用上面的 --color-* / --layout-* 新名字。
+     ───────────────────────────────────────────────────────── */
+  --bg: var(--color-app-bg);
+  --panel: var(--color-base-bg);
+  --panel-2: var(--color-surface);
+  --line: var(--color-border);
+  --line-soft: var(--color-border);
+  --text: var(--color-text);
+  --muted: var(--color-text-secondary);
+  --dim: var(--color-text-muted);
+  --accent: var(--color-brand);
+  --accent-soft: var(--color-brand-soft);
+  --ok: var(--color-success);
+  --warn: var(--color-warning);
+  --bad: var(--color-danger);
+  --r: var(--radius-card);
+  --r-sm: var(--radius-control);
+}

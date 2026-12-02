@@ -55,6 +55,10 @@
 
 ## 2. 关键决策（ADR 摘要）
 
+> **编号说明**：本节 ADR-001 ~ ADR-007 为历史决策摘要，保持不变。
+> 0.9.0 架构冻结的四项重大决策因编号冲突续编为 **ADR-008 ~ ADR-011**，
+> 全文见 [`docs/adr/`](adr/README.md)——其中 ADR-011 重申本节 ADR-006 / ADR-007。
+
 ### ADR-001 复用 Cyrene 的 patch-proxy，不自研 MITM
 
 - 结论：复用 `Mar7thDev/CyreneLauncher v1.3.0` 的 `pkg/patch-proxy`（MIT），**以 vendored 源码方式**纳入 `internal/upstream/cyrene/`。
@@ -396,3 +400,4 @@ adapters/srmi/         SRMI 定位与配置
 1. 系统代理接管 vs Clash 规则，需 P2 实测对比（见 4.3）。
 2. 崩溃后系统代理残留的自动恢复策略（启动时检测 + 手动入口）。
 3. 是否保留 AstaPS（原神）能力：现有代码有，但依赖的 `Launcher/Start-Cyrene.cmd` 已被删除，实际已失效。
+

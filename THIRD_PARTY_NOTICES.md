@@ -39,7 +39,7 @@ Wails 的间接依赖（`go.mod` 中标记为 indirect 的 40 余个模块，含
 
 | 来源 | 许可 | 范围 |
 |---|---|---|
-| [CyreneLauncher](https://github.com/Firefly-Shelter/CyreneLauncher) | MIT | `internal/upstream/cyrene/patchproxy`（HTTPS MITM 代理）派生自其 `pkg/patch-proxy`；本项目的改动在文件内以 `SILVER-WOLF` 注释标出 |
+| [CyreneLauncher](https://github.com/Mar7thDev/CyreneLauncher) | MIT | `internal/upstream/cyrene/patchproxy`（HTTPS MITM 代理）派生自其 `pkg/patch-proxy`；本项目的改动在文件内以 `SILVER-WOLF` 注释标出 |
 | [hsr-launcher](https://github.com/Firefly-Shelter) 系列 | MIT | `internal/platform/win/inject_windows.go` 的挂起启动 + DLL 注入骨架，改造为多 DLL 注入 |
 
 派生部分的原始版权声明保留在 `LICENSE` 中。
@@ -103,3 +103,4 @@ dist/checksums.txt        整包 SHA-256（发布校验契约，更新器读这�
 
 发布包被替换失败或回退异常时，按 `docs/DEVELOPMENT.md` §3.5 的步骤处理。
 核心原则：`.old` 是最后一个已知可用版本，恢复完成前不要删除它。
+
