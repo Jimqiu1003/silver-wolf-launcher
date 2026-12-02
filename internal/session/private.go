@@ -282,6 +282,10 @@ func StartPrivate(o PrivateOptions) (err error) {
 	if ok, detail, aclErr := patchproxy.KeyFileACLIsPrivate(caStatus.KeyPath); aclErr == nil && !ok {
 		r.printf("警告：私钥权限过宽（%s）——建议限制为仅当前用户可读：%s", detail, caStatus.KeyPath)
 	}
+	r.printf("等待服务端应用层就绪（Dispatch 可应答）...")
+	if err := hsr.WaitDispatchReady(ctx, cfg.HTTPPort, 2*time.Minute); err != nil {
+		return err
+	}
 	target := fmt.Sprintf("http://127.0.0.1:%d", cfg.HTTPPort)
 	p, err := patchproxy.New(target, patchproxy.DefaultPatchOptions())
 	if err != nil {

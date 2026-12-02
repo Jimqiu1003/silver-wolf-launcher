@@ -246,7 +246,8 @@ func (p *Proxy) handle(conn net.Conn) {
 		// Wrap so any bytes bufio already read past the CONNECT line (e.g. a
 		// pipelined TLS ClientHello) are not lost by the TLS server / tunnel.
 		bc := &bufferedConn{r: br, Conn: conn}
-		if p.matchRedirect(hostname) {
+		// The client's official bootstrap keeps its end-to-end TLS connection.
+		if !strings.EqualFold(hostname, "globaldp-prod-cn01.bhsr.com") && p.matchRedirect(hostname) {
 			p.mitm(bc, hostname)
 		} else {
 			p.tunnel(bc, host)

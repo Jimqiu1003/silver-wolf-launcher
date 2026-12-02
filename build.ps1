@@ -41,6 +41,11 @@ if (Test-Path (Join-Path $fe 'node_modules')) {
     Write-Warning 'frontend/node_modules 不存在，跳过前端；界面将显示「前端尚未构建」提示页'
 }
 
+Write-Host '构建 Rust 网络组件…'
+& cargo build --release --locked --manifest-path .\network\Cargo.toml
+if ($LASTEXITCODE -ne 0) { throw "Rust 网络组件构建失败 ($LASTEXITCODE)" }
+Copy-Item -LiteralPath .\network\target\release\silverwolf-network.exe -Destination .\bin\silverwolf-network.exe
+
 Write-Host '构建 CLI…'
 & go build -trimpath -o .\bin\silverwolf-cli.exe .\cmd\launcher
 if ($LASTEXITCODE -ne 0) { throw "CLI 构建失败 ($LASTEXITCODE)" }
