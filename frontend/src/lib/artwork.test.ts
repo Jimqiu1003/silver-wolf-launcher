@@ -158,13 +158,50 @@ describe('loadActivity 的降级', () => {
     expect(view.value).toEqual([])
   })
 
-  it('正常返回时逐条解析', () => {
+  it('按后端真实形状（camelCase）逐字段解析', () => {
+    const view = normalizeActivity({
+      state: 'ok',
+      value: [
+        {
+          id: '1',
+          kind: 'session.start.private',
+          kindLabel: '启动私服模式',
+          gameId: 'hsr',
+          detail: '已启动',
+          result: 'ok',
+          resultLabel: '成功',
+          createdAt: '2026-12-01T19:00:00Z',
+        },
+      ],
+    })
+    expect(view.state).toBe('ok')
+    expect(view.value).toHaveLength(1)
+    // 每个字段都要落到正确的键上：只验一个字段会漏掉"其余读成 undefined"
+    expect(view.value[0]).toEqual({
+      id: '1',
+      kind: 'session.start.private',
+      kindLabel: '启动私服模式',
+      gameId: 'hsr',
+      detail: '已启动',
+      result: 'ok',
+      resultLabel: '成功',
+      createdAt: '2026-12-01T19:00:00Z',
+    })
+  })
+
+  it('PascalCase 输入也能读（与服务其它归一函数一致）', () => {
     const view = normalizeActivity({
       State: 'ok',
       Value: [{ ID: '1', Kind: 'session.start.private', KindLabel: '启动私服模式', Result: 'ok' }],
     })
     expect(view.state).toBe('ok')
+    expect(view.value[0].kindLabel).toBe('启动私服模式')
+    expect(view.value[0].id).toBe('1')
+  })
+
+  it('无法标识的条目被丢弃，不渲染空行', () => {
+    const view = normalizeActivity({ state: 'ok', value: [null, 42, 'x', {}, { id: '9' }] })
     expect(view.value).toHaveLength(1)
-    expect(view.value[0].KindLabel).toBe('启动私服模式')
+    expect(view.value[0].id).toBe('9')
   })
 })

@@ -16,6 +16,8 @@ vi.mock('./lib/api', () => ({
     saveSettings: vi.fn(),
     checkUpdate: vi.fn(),
     checkComponents: vi.fn(),
+    components: vi.fn(),
+    packages: vi.fn(),
     downloadUpdate: vi.fn(),
     applyUpdate: vi.fn(),
     rollbackUpdate: vi.fn(),
@@ -143,6 +145,28 @@ beforeEach(() => {
   vi.mocked(api.proxyLog).mockResolvedValue([] as never)
   vi.mocked(api.checkUpdate).mockResolvedValue({ error: '' } as never)
   vi.mocked(api.checkComponents).mockResolvedValue([] as never)
+  // P4：组件页首屏读快路径（不联网）。这里给一行真实结构，
+  // 让 App 的路由断言能认出"确实渲染了组件页"而不是占位块。
+  vi.mocked(api.components).mockResolvedValue({
+    state: 'ok',
+    value: [
+      {
+        id: 'launcher',
+        name: 'Silver Wolf Launcher',
+        kind: 'self',
+        source: 'github:Jimqiu1003/silver-wolf-launcher',
+        check: 'release',
+        localVersion: '0.9.5',
+        localPath: '',
+        status: 'ok',
+        message: '',
+        note: '',
+        latestVersion: '',
+        latestUrl: '',
+      },
+    ],
+    message: '',
+  } as never)
   // P3 新增绑定：默认按"后端未就绪"返回，页面必须能降级
   vi.mocked(api.artwork).mockResolvedValue({
     State: 'unavailable',
@@ -213,14 +237,18 @@ describe('现有页面继续渲染', () => {
   it('components → Components', async () => {
     await mountApp()
     await fireEvent.click(screen.getByRole('button', { name: '组件' }))
-    expect(await screen.findByText('没有读到组件登记表。')).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: '组件' })).toBeTruthy()
+    // 首屏走 api.components()（快路径），渲染登记表里的组件
+    expect(await screen.findByText('Silver Wolf Launcher')).toBeTruthy()
     expect(topTitle()).toBe('组件')
   })
 
-  it('packages → Components（暂复用）', async () => {
+  it('packages → Packages（P4 起是独立页面，不再复用组件页）', async () => {
     await mountApp()
     await fireEvent.click(screen.getByRole('button', { name: '包' }))
-    expect(await screen.findByText('没有读到组件登记表。')).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: '包' })).toBeTruthy()
+    // 组件页的 heading 是「组件」，两者必须区分开，否则说明路由没接上
+    expect(screen.queryByRole('heading', { name: '组件' })).toBeNull()
   })
 
   it('game-settings → Settings + Network（原 Network 并入本页）', async () => {
@@ -251,16 +279,25 @@ describe('现有页面继续渲染', () => {
 })
 
 describe('未实现页面给占位而不是空白', () => {
-  it('downloads 说明将在 P4 实现', async () => {
+  it('downloads 说明将在 P5 实现', async () => {
     await mountApp()
     await fireEvent.click(screen.getByRole('button', { name: '下载' }))
     expect(await screen.findByText(/下载队列后端已就绪/)).toBeTruthy()
   })
 
-  it('mods 说明将在 P3 实现', async () => {
+  it('mods 已有真实页面，不再是占位', async () => {
     await mountApp()
     await fireEvent.click(screen.getByRole('button', { name: 'MOD' }))
-    expect(await screen.findByText(/MOD 启停与冲突提示将在 P3 实现/)).toBeTruthy()
+    // P4 起 MOD 页有真实内容：读不到列表时必须说"读不到"，不能落成空列表
+    expect(await screen.findByRole('heading', { name: 'MOD 管理' })).toBeTruthy()
+    expect(screen.queryByText(/将在 P3 实现/)).toBeNull()
+  })
+
+  it('profiles 已有真实页面，不再是占位', async () => {
+    await mountApp()
+    await fireEvent.click(screen.getByRole('button', { name: '配置' }))
+    expect(await screen.findByRole('heading', { name: '配置档' })).toBeTruthy()
+    expect(screen.queryByText(/将在 P3 实现/)).toBeNull()
   })
 })
 

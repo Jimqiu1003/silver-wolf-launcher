@@ -70,14 +70,22 @@ export type GamesView = Field<GameEntry[]>
 
 // ── 后端 → 前端的归一 ─────────────────────────────────────
 //
-// 为什么需要一层：Go 侧的 uiview 结构体（Field、GameEntry、InstallView）
-// **没有 json tag**，Wails 序列化出来的键是导出名（State/Value/ID/Installs…），
-// 而 internal/app 的 State 有 tag（小写）。同一个应用里两种命名同时存在。
+// 为什么需要一层：这里做两件事——把后端零值折成"没有"，以及兼容键名大小写。
 //
-// 少了这一层，`games.state === 'ok'` 在真实 WebView 里恒为假——
-// 界面会把"读到了两个游戏"渲染成"读不到游戏列表"。
-// 这正是本项目反复踩的同一个坑（把读不到当成没有），所以归一放在这里统一做，
-// 不在每个页面里各写一遍。
+// 【已修复，保留说明】P3 之前 Go 侧的 uiview 结构体（Field、GameEntry、InstallView）
+// **没有 json tag**，Wails 序列化出来的键是导出名（State/Value/ID/Installs…），
+// 而 internal/app 的 State 有 tag（小写），同一个应用里两种命名同时存在。
+// 后果是 `games.state === 'ok'` 在真实 WebView 里恒为假——界面把"读到了两个游戏"
+// 渲染成"读不到游戏列表"，也就是本项目反复踩的"把读不到当成没有"。
+//
+// P3 已给 uiview 全部 109 个导出字段补上 camelCase tag，并用
+// internal/uiview/json_contract_test.go 钉住线上格式（含 PascalCase 键扫描）。
+// 因此**新代码可以只认 camelCase**。
+//
+// 这里的 pick(id, 'id', 'ID') 式双写保留下来只作防御，不再是为兼容而兼容：
+// 归一函数同时被测试夹具和真实返回值喂数据，双写让两者都能走同一条路径。
+// 这层不该继续膨胀——新的视图类型请只写单一 camelCase 读取。
+
 
 function str(v: unknown): string {
   return typeof v === 'string' ? v : ''
@@ -199,16 +207,16 @@ export type ArtworkView = {
 // 界面据 value 是否为空决定渲染空态，据 state 决定措辞。
 
 export type ActivityEntry = {
-  ID: string
-  Kind: string
+  id: string
+  kind: string
   /** 给人看的类型名，例如"启动私服模式"。 */
-  KindLabel: string
-  GameID: string
-  Detail: string
-  Result: string
+  kindLabel: string
+  gameId: string
+  detail: string
+  result: string
   /** "成功 / 失败"这类可直接展示的结论。 */
-  ResultLabel: string
-  CreatedAt: string
+  resultLabel: string
+  createdAt: string
 }
 
 export type ActivityView = Field<ActivityEntry[]>
@@ -227,3 +235,34 @@ export type PackageView = {
   deployed: string
   skipped: string
 }
+
+/**
+ * 组件视图（P4）。
+ *
+ * 与 PackageView 的区别：包看的是"XXMI 里登记的版本三态"，组件看的是
+ * "装没装、路径在不在、本地版本多少、来源是谁"。前者是版本决策，后者是实况。
+ *
+ * 首屏用 api.components()（本地状态，不联网）；api.checkComponents() 是
+ * 主动刷新检查上游的动作，耗时以秒计，不能放在首屏路径上。
+ */
+export type ComponentsView = Field<ComponentEntry[]>
+
+export type ComponentEntry = {
+  id: string
+  name: string
+  /** importer / hook / server / game 之一，用于分组。 */
+  kind: string
+  source: string
+  /** 检查方式说明（本地文件 / GitHub release 等），解释为什么读不出。 */
+  check: string
+  localVersion: string
+  localPath: string
+  /** ok / update / unknown / warning / missing */
+  status: string
+  message: string
+  note: string
+  /** 仅"检查更新"之后有值；首屏为空是正常的，不是缺失。 */
+  latestVersion: string
+  latestUrl: string
+}
+

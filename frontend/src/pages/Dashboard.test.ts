@@ -141,6 +141,25 @@ beforeEach(() => {
 })
 
 describe('启动中心', () => {
+  it('运行中的服务端与配置不一致时不显示版本一致', () => {
+    const state = baseState()
+    renderDash({
+      state: {
+        ...state,
+        compatible: true,
+        serverRun: {
+          ...state.serverRun,
+          running: true,
+          mismatch: true,
+          message: '运行中的服务端与配置指向的目录不一致',
+        },
+      },
+    })
+    expect(screen.getByText('运行目标不一致')).toBeTruthy()
+    expect(screen.queryByText('版本一致')).toBeNull()
+  })
+
+
   it('空闲时两个主操作都可用', async () => {
     renderDash()
     const priv = screen.getByRole('button', { name: '启动私服' }) as HTMLButtonElement
@@ -250,25 +269,30 @@ describe('最近活动', () => {
   })
 
   it('有记录时按条目渲染', async () => {
+    // 夹具用**后端真实序列化形状**（camelCase）。P3 时这里写的是 PascalCase，
+    // 于是"字段读成 undefined"这个缺陷被假形状掩盖了，直到真机跑起来才暴露。
     activityFn.mockResolvedValue({
-      State: 'ok',
-      Value: [
+      state: 'ok',
+      value: [
         {
-          ID: '1',
-          Kind: 'session.start.private',
-          KindLabel: '启动私服模式',
-          GameID: 'hsr',
-          Detail: '已启动',
-          Result: 'ok',
-          ResultLabel: '成功',
-          CreatedAt: '2026-12-01T19:00:00Z',
+          id: '1',
+          kind: 'session.start.private',
+          kindLabel: '启动私服模式',
+          gameId: 'hsr',
+          detail: '已启动',
+          result: 'ok',
+          resultLabel: '成功',
+          createdAt: '2026-12-01T19:00:00Z',
         },
       ],
     })
     renderDash()
-    expect(await screen.findByText('启动私服模式')).toBeTruthy()
+    // 逐字段断言，任何一项读成 undefined 都会红
+    expect(await screen.findByText('已启动')).toBeTruthy()
+    expect(screen.getByText('启动私服模式')).toBeTruthy()
     expect(screen.getByText('成功')).toBeTruthy()
     expect(screen.getByText('2026-12-01 19:00')).toBeTruthy()
+    expect(screen.queryByText(/undefined/)).toBeNull()
     expect(screen.queryByText('还没有活动记录')).toBeNull()
   })
 
@@ -337,7 +361,13 @@ describe('Home 功能对照（不得丢）', () => {
     // 「服务端」既是面板标题也是运行状态里的行标签
     expect(screen.getAllByText('服务端').length).toBeGreaterThan(0)
     expect(screen.getByText('运行状态')).toBeTruthy()
-    expect(screen.getByText('TCP 443 / UDP 23301', { exact: false })).toBeTruthy()
+    // 端口必须同时给出**配置值**与**实际监听状态**：
+    // 配置里写了端口不等于服务在听，只显示配置值会把"没起来"说成正常。
+    expect(screen.getByText(/HTTP\s*端口/)).toBeTruthy()
+    expect(screen.getByText(/UDP\s*端口/)).toBeTruthy()
+    expect(screen.getByText('443', { exact: false })).toBeTruthy()
+    expect(screen.getByText('23301', { exact: false })).toBeTruthy()
+    expect(screen.getAllByText('未监听').length).toBe(2)
   })
 
   it('配置缺失时说明「未配置」而不是显示 0', async () => {
@@ -360,7 +390,48 @@ describe('Home 功能对照（不得丢）', () => {
     })
     expect(screen.getByText('版本未知')).toBeTruthy()
     expect(screen.getByText('路径未配置')).toBeTruthy()
-    expect(screen.getByText(/TCP 未配置/, { exact: false })).toBeTruthy()
+    // 端口为 0 时必须说「未配置」，不能把 0 当成一个端口号显示出来
+    expect(screen.getAllByText('未配置').length).toBeGreaterThanOrEqual(2)
+    expect(screen.queryByText('0', { exact: true })).toBeNull()
+  })
+
+  it('从未检查过时不显示假日期，而是「尚未检查更新」', async () => {
+    // Go 的 time.Time 零值序列化成 0001-01-01T00:00:00Z，不是空串。
+    // 直接展示会变成"上次检查 0001-01-01 00:00"，把没检查过说成一个具体时间。
+    renderDash({
+      state: baseState({
+        update: {
+          checkedAt: '0001-01-01T00:00:00Z',
+          channel: '',
+          current: '0.9.5',
+          latest: '',
+          available: false,
+          url: '',
+          notes: '',
+          error: '',
+        },
+      }),
+    })
+    expect(screen.getByText('尚未检查更新')).toBeTruthy()
+    expect(screen.queryByText(/0001-01-01/)).toBeNull()
+  })
+
+  it('检查过时显示检查时间', async () => {
+    renderDash({
+      state: baseState({
+        update: {
+          checkedAt: '2026-12-01T10:24:00Z',
+          channel: 'release',
+          current: '0.9.5',
+          latest: '0.9.5',
+          available: false,
+          url: '',
+          notes: '',
+          error: '',
+        },
+      }),
+    })
+    expect(screen.getByText(/上次检查 2026-12-01 10:24/)).toBeTruthy()
   })
 
   it('运行中显示 PID', async () => {

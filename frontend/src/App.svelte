@@ -24,6 +24,9 @@
   import Servers from './pages/Servers.svelte'
   import SettingsPage from './pages/Settings.svelte'
   import Components from './pages/Components.svelte'
+  import Packages from './pages/Packages.svelte'
+  import Profiles from './pages/Profiles.svelte'
+  import Mods from './pages/Mods.svelte'
 
   // 应用装配层：把外壳、导航模型、工作区状态和现有页面接起来。
   //
@@ -48,6 +51,8 @@
   const SUBTITLES: Record<string, string> = {
     dashboard: '启动与状态',
     library: '安装与切换',
+    profiles: '存档与路径快照',
+    mods: '注入与启用状态',
     components: '版本与来源',
     packages: '版本与来源',
     'game-settings': '路径、代理与开关',
@@ -60,23 +65,15 @@
   const PLACEHOLDERS: Record<string, { title: string; note: string }> = {
     downloads: {
       title: '下载',
-      note: '下载队列后端已就绪（54 项测试），界面将在 P4 实现。',
+      note: '下载队列后端已就绪（54 项测试），界面将在 P5 实现。',
     },
     updates: {
       title: '更新',
-      note: '独立更新页将在 P4 实现。当前可在「组件」页检查、下载与应用更新。',
+      note: '独立更新页将在 P5 实现。当前可在「组件」页检查、下载与应用更新。',
     },
     activity: {
       title: '活动',
-      note: '活动流需要后端补齐写入点（目前只有下载会写入），将在 P4 实现。',
-    },
-    profiles: {
-      title: '配置',
-      note: '配置档切换将在 P3 实现。后端 api 已就绪，前端尚未接线。',
-    },
-    mods: {
-      title: 'MOD',
-      note: 'MOD 启停与冲突提示将在 P3 实现。后端 api 已就绪，前端尚未接线。',
+      note: '活动流界面将在 P5 实现。当前可在总览页看到最近记录。',
     },
     search: {
       title: '搜索',
@@ -184,6 +181,8 @@
   $: subtitle = SUBTITLES[route] ?? ''
   $: status = state ? { game: state.running.game, server: state.running.server } : null
   $: placeholder = PLACEHOLDERS[route] ?? null
+  // 当前可见路由 id 的集合。快捷入口据此过滤：做不到的事不出现在快捷区。
+  $: navIds = [...nav.global, ...nav.game].map((item) => item.id)
 
   function go(workspace: Workspace, id: string) {
     ws = workspace === 'global' ? navigateGlobal(ws, id) : navigateGame(ws, id)
@@ -244,7 +243,7 @@
     <StateBlock state="loading" title="正在读取状态" />
   {:else if state}
     {#if route === 'dashboard'}
-      <Dashboard {state} game={activeGame} onRefresh={refresh} />
+      <Dashboard {state} game={activeGame} onRefresh={refresh} {navIds} onNavigate={go} />
     {:else if route === 'library'}
       <Library
         {games}
@@ -253,8 +252,14 @@
         activeGameId={ws.activeGameId}
         onSelect={openGame}
       />
-    {:else if route === 'components' || route === 'packages'}
+    {:else if route === 'profiles'}
+      <Profiles />
+    {:else if route === 'mods'}
+      <Mods />
+    {:else if route === 'components'}
       <Components {state} />
+    {:else if route === 'packages'}
+      <Packages />
     {:else if route === 'game-settings'}
       <SettingsPage {state} onRefresh={refresh} />
       <Network {state} />

@@ -93,10 +93,54 @@ export async function loadArtwork(gameId: string): Promise<ArtworkView> {
   }
 }
 
+/**
+ * 单条活动记录的归一。
+ *
+ * 后端（internal/uiview/downloads.go）的 ActivityEntry 带 camelCase tag，
+ * 线上真实键是 id / kindLabel / detail / resultLabel / createdAt。
+ *
+ * 【为什么必须有这一层】P3 交付时 ActivityEntry 的 TS 类型写成了 PascalCase，
+ * normalizeActivity 又只包了外层 Field、没有逐字段归一。结果是：活动为空时
+ * 一切正常，一旦有真实记录就渲染成 "undefined"——字段名对不上，读到的全是
+ * undefined。这个缺陷直到游戏真的跑起来、库里真有记录才暴露。
+ *
+ * 同时兼容 PascalCase 输入：与服务其它归一函数（pickField、imageOf）一致，
+ * 让测试夹具与真实返回值都能走同一条路径。
+ */
+function activityEntryOf(raw: unknown): ActivityEntry | null {
+  if (!raw || typeof raw !== 'object') return null
+  const o = raw as Record<string, unknown>
+  const str = (...keys: string[]): string => {
+    for (const k of keys) {
+      const v = o[k]
+      if (typeof v === 'string') return v
+    }
+    return ''
+  }
+  const entry: ActivityEntry = {
+    id: str('id', 'ID'),
+    kind: str('kind', 'Kind'),
+    kindLabel: str('kindLabel', 'KindLabel'),
+    gameId: str('gameId', 'GameID'),
+    detail: str('detail', 'Detail'),
+    result: str('result', 'Result'),
+    resultLabel: str('resultLabel', 'ResultLabel'),
+    createdAt: str('createdAt', 'CreatedAt'),
+  }
+  // 连 id 都没有的条目无法作为列表 key，也无法定位，丢弃而不是渲染空行。
+  return entry.id === '' && entry.kind === '' ? null : entry
+}
+
 /** 把后端原样返回的 ActivityView 归一。 */
 export function normalizeActivity(raw: unknown): ActivityView {
-  const field = pickField<ActivityEntry[]>(raw, [])
-  return { ...field, value: Array.isArray(field.value) ? field.value : [] }
+  const field = pickField<unknown[]>(raw, [])
+  const list = Array.isArray(field.value) ? field.value : []
+  const value: ActivityEntry[] = []
+  for (const item of list) {
+    const e = activityEntryOf(item)
+    if (e) value.push(e)
+  }
+  return { ...field, value }
 }
 
 /**
