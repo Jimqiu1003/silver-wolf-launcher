@@ -20,8 +20,11 @@
 
 <aside class="sidebar">
   <div class="brand">
-    <span class="mark">银狼</span>
-    <span class="mark-sub mono">SILVER WOLF</span>
+    <img class="brand-mark" src="/brand-mark.png" alt="" />
+    <div class="brand-type">
+      <span class="brand-a">SILVER</span>
+      <span class="brand-b">WOLF</span>
+    </div>
   </div>
 
   <div class="switcher">
@@ -88,27 +91,48 @@
     width: var(--layout-sidebar-w);
     height: 100%;
     min-height: 0;
+    /* 子元素（切换器下拉、长路径）偶尔比栏宽，溢出会顶到窗口左缘露出被裁的字。 */
+    overflow-x: hidden;
     padding: var(--space-6) var(--space-3) var(--space-4);
     background: var(--color-base-bg);
     border-right: 1px solid var(--color-border);
   }
 
   .brand {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
     padding: 0 var(--space-2) var(--space-5);
   }
-  .mark {
-    font-size: var(--text-lg);
-    font-weight: var(--weight-semibold);
-    letter-spacing: 0.14em;
-    color: var(--color-text);
+  /* 品牌区：方形标 + 矢量字标。
+     位图锁定版在 224px 栏里头像过重、字标过细，比例不匀；改成图形当标、
+     文字走矢量后，字重和字距都能按栏宽精确控制，也不会随缩放发糊。 */
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 0 var(--space-2) var(--space-4);
   }
-  .mark-sub {
-    font-size: var(--text-xs);
+  .brand-mark {
+    display: block;
+    flex: none;
+    width: 40px;
+    height: 40px;
+  }
+  .brand-type {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1;
+  }
+  .brand-a {
+    font-size: 10px;
     letter-spacing: 0.22em;
     color: var(--color-text-muted);
+  }
+  .brand-b {
+    margin-top: 3px;
+    font-size: 14px;
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.16em;
+    color: var(--color-text);
   }
 
   /* 游戏切换器由 AppShell 传入，这里只负责位置 */
