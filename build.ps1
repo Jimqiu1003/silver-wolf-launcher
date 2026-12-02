@@ -41,6 +41,23 @@ if (Test-Path (Join-Path $fe 'node_modules')) {
     Write-Warning 'frontend/node_modules 不存在，跳过前端；界面将显示「前端尚未构建」提示页'
 }
 
+# 图标资源。
+#
+# Windows 的可执行文件图标不是链接期从 .ico 读的，必须先把图标编进一个 .syso
+# 资源对象，Go 链接时才会带上。仓库里已提交的 rsrc_windows_*.syso 让新克隆
+# 无需额外工具也能构建出带图标的 exe；但如果换了 build\windows\icon.ico 而没
+# 重新生成 syso，exe 会静默沿用旧图标。
+#
+# 所以：装了 go-winres 就每次按当前 ico 重新生成（幂等，换图标不会漏），
+# 没装则沿用仓库里的 syso 并明确提示。
+$winres = Join-Path (& go env GOPATH) 'bin\go-winres.exe'
+if (Test-Path $winres) {
+    & $winres simply --icon 'build\windows\icon.ico' 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { Write-Warning '图标资源生成失败，沿用仓库中的 .syso' }
+} else {
+    Write-Host '未安装 go-winres，沿用仓库中的 .syso（改了 icon.ico 也不会生效）'
+}
+
 Write-Host '构建 CLI…'
 & go build -trimpath -o .\bin\silverwolf-cli.exe .\cmd\launcher
 if ($LASTEXITCODE -ne 0) { throw "CLI 构建失败 ($LASTEXITCODE)" }
