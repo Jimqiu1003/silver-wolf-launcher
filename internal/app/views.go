@@ -72,12 +72,7 @@ func (l *Launcher) modsDir() (string, error) {
 		return "", errNoSRMI
 	}
 
-	candidate := filepath.Join(filepath.Dir(filepath.Clean(srmiDir)), "XXMI Launcher Config.json")
-	if _, statErr := filepath.Abs(candidate); statErr != nil {
-		return "", statErr
-	}
-
-	if found, _ := xxmi.FindConfig([]string{candidate}); found != "" {
+	if found := xxmiConfigPath(cfg); found != "" {
 		res, rerr := xxmi.Resolve(found, "SRMI")
 		if rerr != nil {
 			return "", rerr
@@ -94,14 +89,19 @@ var errNoSRMI = errors.New("未配置 SRMI 目录")
 
 // Packages 返回组件与包的三态视图。
 //
-// 数据来源是快照里的 ComponentRow（本地版本 + 上次检查到的上游版本），
-// 判定逻辑委托给 packages.Evaluate —— 界面不能自己算版本。
+// 数据来源与判定分工：
+//   - 本地/上游版本与「已跳过版本」都来自 XXMI 配置的 Packages 段
+//     （latest_version / skipped_version / deployed_version）；
+//   - 判定委托给 packages.Evaluate —— 界面与这里都不自己算版本。
 //
-// **已知缺口**：`skipped` 目前恒为空。跳过记录存在数据库里，
-// 而应用层尚未打开数据库（U2 的迁移入口只在 CLI 用）。因此
-// "已跳过某版本"在界面上暂时表现为"可更新"。
-// 这不是静默降级：评估结果本身仍是正确的，
-// 只是少了一个用户偏好。接上数据库后由 U5 补齐。
+// 为什么三个版本值要么全取 XXMI、要么全取本程序的：跳过判决是
+// 「skipped == latest」的相等比较，两个值来自不同源（一边是 XXMI 的包版本，
+// 一边是 GitHub release tag / DLL 版本号）时永远不相等，
+// 于是「已跳过」会被判决成「可更新」——那正是这一处此前恒空的后果。
+//
+// 没有 XXMI 对应包的组件（ca / cyrenehook / server）退回本程序的
+// 上游最新 + 本地版本，skipped 留空：它们本来就没有「跳过某版」这个概念，
+// 不编一个出来。
 func (l *Launcher) Packages() uiview.PackagesView {
 	cfg, err := config.Load()
 	if err != nil {
@@ -115,19 +115,63 @@ func (l *Launcher) Packages() uiview.PackagesView {
 			"没有识别到任何组件；请先在「设置」中指定 XXMI / SRMI 位置")}
 	}
 
+	pkgs := l.xxmiPackages(cfg)
 	inputs := make([]uiview.PackageInput, 0, len(rows))
 	for _, r := range rows {
-		inputs = append(inputs, uiview.PackageInput{
-			Key:  r.ID,
-			Name: r.Name,
-			State: packages.State{
-				Latest:   r.LatestVersion,
-				Deployed: r.LocalVersion,
-				Skipped:  "",
-			},
-		})
+		state := packages.State{
+			Latest:   r.LatestVersion,
+			Deployed: r.LocalVersion,
+			Skipped:  "",
+		}
+		// XXMI 里确实有这个包、且它自己记着版本值 → 三个值一起用它。
+		if key, ok := xxmiPackageKey[r.ID]; ok {
+			if p, found := pkgs[key]; found && (p.Latest != "" || p.Deployed != "" || p.Skipped != "") {
+				state = packages.State{Latest: p.Latest, Deployed: p.Deployed, Skipped: p.Skipped}
+			}
+		}
+		inputs = append(inputs, uiview.PackageInput{Key: r.ID, Name: r.Name, State: state})
 	}
 	return uiview.BuildPackages(inputs)
+}
+
+// xxmiPackageKey 把组件 ID 映射到 XXMI Packages 段里的包名。
+//
+// 只映射语义确实相同的：srmi ↔ SRMI 是同一个 3DMigoto importer 包。
+// launcher **不**映射：XXMI 的 Launcher 包是 XXMI 启动器自己，不是本程序，
+// 拿它的 skipped 去判本程序的版本只会产生假结论。
+// ca（本地生成）、cyrenehook（随 Cyrene 分发）、server（March7thHoney）
+// 在 XXMI 里没有对应包。
+var xxmiPackageKey = map[string]string{"srmi": "SRMI"}
+
+// xxmiPackages 读出 XXMI 配置里每个包的三个版本值。
+//
+// 读不到就返回空 map：没装 XXMI、配置损坏都只意味着「没有可用的跳过记录」，
+// 界面此时仍要能显示本程序自己查到的版本结论（而不是整块报错）。
+func (l *Launcher) xxmiPackages(cfg config.Config) map[string]xxmi.Package {
+	path := xxmiConfigPath(cfg)
+	if path == "" {
+		return nil
+	}
+	pkgs, err := xxmi.Packages(path)
+	if err != nil {
+		return nil
+	}
+	return pkgs
+}
+
+// xxmiConfigPath 找 XXMI 配置文件。
+//
+// 只认一个位置：SRMIDir 的父目录下（XXMI 的常见布局就是
+// <XXMI-Launcher>\SRMI\ 与 <XXMI-Launcher>\XXMI Launcher Config.json 并列）。
+// 不写死任何本机路径，也不用缓存——派生而不是另存一份。
+func xxmiConfigPath(cfg config.Config) string {
+	srmiDir := strings.TrimSpace(cfg.SRMIDir)
+	if srmiDir == "" {
+		return ""
+	}
+	candidate := filepath.Join(filepath.Dir(filepath.Clean(srmiDir)), "XXMI Launcher Config.json")
+	found, _ := xxmi.FindConfig([]string{candidate})
+	return found
 }
 
 // modsDirReason 把内部错误翻译成用户可以行动的一句话。

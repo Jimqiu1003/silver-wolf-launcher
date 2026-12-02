@@ -12,3 +12,7 @@
 
 # 发布包产物
 dist/
+
+# 代理运行时生成的 MITM 根证书（含私钥），由 patchproxy.getCA() 按工作目录相对创建。
+# 绝不能入库：私钥泄露等于别人可以伪造本机信任的任何站点。
+/internal/upstream/cyrene/patchproxy/patch/

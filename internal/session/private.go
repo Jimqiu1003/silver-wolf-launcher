@@ -22,6 +22,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -263,6 +264,24 @@ func StartPrivate(o PrivateOptions) (err error) {
 	}
 	m.Record(fmt.Sprintf("TCP %d / UDP %d 就绪", cfg.HTTPPort, cfg.GamePort))
 
+	// 端口 listen ≠ 应用就绪。
+	//
+	// 服务端在监听端口之后还要加载数据库与资源缓存（实测 2.7s+），这段窗口内
+	// 它会对到达的 dispatch 请求回 404。客户端拿到 404 不会无限重试，而是回落
+	// 到内置的官方地址——官服走 UDP，不经过本代理，于是"私服起来了但游戏进了
+	// 官服"。实测见 internal/hsr/ready.go 顶部的时间线。
+	//
+	// 所以这里必须再等一次**真实应答**，拿到 200 才允许拉起游戏。
+	r.printf("等待服务端应用层就绪（dispatch 可应答）...")
+	if err := hsr.WaitDispatchReady(ctx, cfg.HTTPPort, 2*time.Minute); err != nil {
+		_ = m.To(lifecycle.StateFailed)
+		if serverStarted {
+			r.printf("提示：服务端端口已开但 dispatch 未应答，可用 `silverwolf-cli stop` 收尾")
+		}
+		return fmt.Errorf("服务端 dispatch 接口未就绪，已中止启动以免客户端回落到官服: %w", err)
+	}
+	m.Record("dispatch 接口已应答（服务端应用层就绪）")
+
 	// 校验端口确实归我们启动的那个服务端：覆盖「启动前检查通过、之后端口被抢走」的竞态。
 	if serverStarted {
 		if err := verifyPortOwnership(cfg.HTTPPort, cfg.GamePort, serverPID); err != nil {
@@ -289,6 +308,43 @@ func StartPrivate(o PrivateOptions) (err error) {
 		return fmt.Errorf("初始化代理失败: %w", err)
 	}
 
+	// 载入 security_file 缓存。
+	//
+	// 客户端 4.7.0 在 query_dispatch 之前必须先拿到 /query_security_file，
+	// 拿不到就中止整条登录流程（连 SDK 登录页都不请求）；而 March7thHoney
+	// 4.7.0 没有这个路由，只能回 404。
+	//
+	// 该响应按客户端版本固定——实测同一 file_key 连续三次请求字节完全一致
+	// （SHA256 84A5EECC...），不带 nonce——所以缓存后可以直接重放。
+	//
+	// 缓存文件名就是 file_key：<AppData>/cache/security/<file_key>.json
+	// 这样代理只按 file_key 查表，不需要理解 blob 内容。
+	if base, err := config.Dir(); err == nil {
+		dir := filepath.Join(base, "cache", "security")
+		// 即使当前没有缓存也设置目录：客户端升级后出现新 file_key 时，
+		// 代理会转发并在成功后自动落盘，下次启动就不必再联网。
+		p.SetSecurityCacheDir(dir)
+		loaded := 0
+		if entries, err := os.ReadDir(dir); err == nil {
+			for _, e := range entries {
+				if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+					continue
+				}
+				body, err := os.ReadFile(filepath.Join(dir, e.Name()))
+				if err != nil || len(body) == 0 {
+					continue
+				}
+				patchproxy.SetSecurityBody(strings.TrimSuffix(e.Name(), ".json"), body)
+				loaded++
+			}
+		}
+		if loaded > 0 {
+			r.printf("security_file 缓存已载入 %d 项", loaded)
+		} else {
+			r.printf("注意：security_file 无缓存，首次请求会转发到官方并自动缓存")
+		}
+	}
+
 	logFile, logPath, err := r.openLog(o.LogDir)
 	if err != nil {
 		_ = m.To(lifecycle.StateFailed)
@@ -303,6 +359,7 @@ func StartPrivate(o PrivateOptions) (err error) {
 		_ = m.To(lifecycle.StateFailed)
 		return fmt.Errorf("启动代理失败: %w", err)
 	}
+	defer p.Stop()
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	r.printf("代理监听 %s → %s", addr, target)
 	r.printf("请求日志 %s", logPath)
@@ -346,7 +403,6 @@ func StartPrivate(o PrivateOptions) (err error) {
 		}
 	}
 	if err != nil {
-		p.Stop()
 		_ = m.To(lifecycle.StateFailed)
 		return fmt.Errorf("启动或注入失败: %w", err)
 	}
@@ -356,19 +412,14 @@ func StartPrivate(o PrivateOptions) (err error) {
 	if err := m.To(lifecycle.StateRunning); err != nil {
 		return err
 	}
-	report("running", "游戏已启动，私服链路就绪", int(gameProc.Pid()))
+	report("running", "游戏已启动，等待客户端连接私服", int(gameProc.Pid()))
 
 	r.printf("")
-	r.printf("私服模式已就绪。游戏退出后本进程会自动收尾。")
+	r.printf("游戏已启动，等待客户端连接私服。游戏退出后本进程会自动收尾。")
 	r.printf("关闭游戏时请从游戏内正常退出，避免存档只写一半。")
 	r.printf("")
 
-	done := make(chan struct{})
-	go func() {
-		gameProc.Wait()
-		close(done)
-	}()
-	<-done
+	gameProc.Wait()
 	gameProc.Close()
 
 	// ---------------- 清理 ----------------
@@ -411,7 +462,6 @@ func BuildEnv(proxyAddr, target string) map[string]string {
 		"HTTP_PROXY":        "http://" + proxyAddr,
 		"HTTPS_PROXY":       "http://" + proxyAddr,
 		"NO_PROXY":          "127.0.0.1,localhost,::1",
-		"no_proxy":          "127.0.0.1,localhost,::1",
 	}
 }
 
@@ -505,6 +555,7 @@ func (r *runner) handleEvent(e patchproxy.Event) {
 		}
 	}
 
-	r.printf("  %-6s %-42s → %-16s %s %d %dms",
-		e.Route, e.Host, e.Upstream, e.TLS, e.Status, e.DurMS)
+	// 请求方法取自客户端，保留 HEAD 探测和正式 GET 的差异。
+	r.printf("  %-6s %s %s%s → %s %s %d %dms",
+		e.Route, e.Method, e.Host, e.Path, e.Upstream, e.TLS, e.Status, e.DurMS)
 }

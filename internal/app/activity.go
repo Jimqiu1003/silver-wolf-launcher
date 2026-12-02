@@ -37,6 +37,10 @@ const (
 	OpKindProfileDelete        = "profile.delete"
 	OpKindModEnable            = "mod.enable"
 	OpKindModDisable           = "mod.disable"
+	// OpKindGameClose 记录"为收尾而请求游戏退出"这个动作本身。
+	// 与 server.stop 分开，是因为两者可能只发生其一：
+	// 游戏被安全关掉但服务端本来就没在跑，这时也该留下记录。
+	OpKindGameClose = "game.close"
 )
 
 // recordOperation 尽力追加一条活动历史。

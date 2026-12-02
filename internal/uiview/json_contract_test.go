@@ -120,6 +120,7 @@ func TestNoPascalCaseKeysAnywhere(t *testing.T) {
 			Conflicts: []ConflictView{{Kind: "k", Names: []string{"a"}}},
 		})},
 		PackagesView{Field: NewOK([]PackageView{{Key: "k"}})},
+		ComponentsView{Field: NewOK([]ComponentView{{ID: "c", LatestVersion: ""}})},
 		ProfilesView{Field: NewOK(ProfilesData{
 			Profiles: []ProfileView{{ID: "p"}}, Active: NewUnavailable[ProfileView]("x"),
 		})},

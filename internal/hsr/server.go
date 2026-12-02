@@ -2,7 +2,6 @@ package hsr
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,12 +10,10 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"golang.org/x/sys/windows"
 
 	"silver-wolf-launcher/internal/platform/win"
-	"silver-wolf-launcher/internal/proc"
 )
 
 // Server 描述一个本地 March7thHoney 服务端安装。
@@ -175,8 +172,11 @@ type StartOptions struct {
 
 // Start 启动服务端并立即返回进程句柄，不等待其就绪。
 //
-// 用 CREATE_NEW_PROCESS_GROUP 启动：服务端继承当前控制台，但拥有独立进程组，
-// 这样 StopGraceful 可以用 GenerateConsoleCtrlEvent 精确地向它发 CTRL_BREAK。
+// 用 CREATE_NEW_PROCESS_GROUP 启动：服务端拥有独立进程组（组 ID 即它的 PID），
+// 这样在**共享控制台**的场景（CLI 模式）里 StopGraceful 可以直接向该组发
+// CTRL_BREAK，而不会误伤同控制台上的其他进程。GUI 模式（-H=windowsgui，
+// 本进程没有控制台）下服务端另起自己的控制台，StopGraceful 会先 AttachConsole
+// 再发事件——两条路径都在 stop.go 里，这里只负责把进程组关系建立好。
 func (s Server) Start(opts StartOptions) (*exec.Cmd, error) {
 	cmd := exec.Command(s.Exe())
 	cmd.Dir = s.Dir
@@ -198,38 +198,6 @@ func (s Server) Start(opts StartOptions) (*exec.Cmd, error) {
 		return nil, fmt.Errorf("启动服务端失败: %w", err)
 	}
 	return cmd, nil
-}
-
-// StopGraceful 请求服务端正常退出：向它所在的进程组发 CTRL_BREAK，等待自行结束。
-//
-// 不用 taskkill：控制台程序不接受 WM_CLOSE，taskkill 会要求 /F 强杀；而强杀会
-// 跳过服务端的数据库保存与 ProcessExit 处理。这里依赖 Start 时的
-// CREATE_NEW_PROCESS_GROUP，因此只对"由本 CLI 启动"的服务端有效。
-func StopGraceful(pid int, timeout time.Duration) error {
-	if err := sendCtrlBreak(pid); err != nil {
-		return fmt.Errorf("发送停止信号失败（该服务端可能不是由本 CLI 启动）: %w", err)
-	}
-
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if !proc.Alive(pid) {
-			return nil
-		}
-		time.Sleep(300 * time.Millisecond)
-	}
-	return errors.New("服务端未在超时内退出，请在其控制台窗口手动按 Ctrl+C 以免丢失存档")
-}
-
-const ctrlBreakEvent = 1
-
-var procGenerateConsoleCtrlEvent = windows.NewLazySystemDLL("kernel32.dll").NewProc("GenerateConsoleCtrlEvent")
-
-func sendCtrlBreak(processGroupID int) error {
-	r, _, err := procGenerateConsoleCtrlEvent.Call(uintptr(ctrlBreakEvent), uintptr(processGroupID))
-	if r == 0 {
-		return err
-	}
-	return nil
 }
 
 func isFile(path string) bool {

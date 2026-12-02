@@ -141,9 +141,11 @@ func DefaultFeatureStatuses() []FeatureStatus {
 		{Feature: FeatureComponents, Readiness: ReadySupported,
 			Message: "组件页可用：本地状态来自登记表，上游版本需手动检查"},
 
-		// 依据：Packages()。skipped 字段恒为空（views.go 里写死 ""），
-		// 所以"已跳过某版本"在界面上暂时表现为"可更新"。
+		// 依据：Packages()。skipped 已接 XXMI 配置的 skipped_version
+		// （app/views.go 的 xxmiPackageKey 映射），所以"已跳过某版本"能显示出来。
+		// 只有 XXMI 里没有对应包的组件（ca / cyrenehook / server）仍留空，
+		// 那是上游没有这个信息，不是本项目没接。
 		{Feature: FeaturePackages, Readiness: ReadySupported,
-			Message: "组件与包可用；「已跳过版本」尚未接线（skipped 字段恒空），会显示为可更新"},
+			Message: "组件与包可用；「已跳过版本」来自 XXMI 配置，未登记的组件没有这项信息"},
 	}
 }

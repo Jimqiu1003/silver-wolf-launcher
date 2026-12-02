@@ -21,6 +21,7 @@ import (
 	"silver-wolf-launcher/internal/downloads"
 	"silver-wolf-launcher/internal/hsr"
 	"silver-wolf-launcher/internal/netenv"
+	"silver-wolf-launcher/internal/platform/win"
 	"silver-wolf-launcher/internal/proc"
 	"silver-wolf-launcher/internal/session"
 	"silver-wolf-launcher/internal/srmi"
@@ -545,21 +546,72 @@ func modeLabel(mode string) string {
 //
 // 游戏运行期间禁止停服：服务端一停，游戏侧只会表现为断线或卡死，
 // 玩家多半已经进了场景，损失的是存档而不是时间。
-func (l *Launcher) StopServer() (string, error) {
-	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
-		return "", fmt.Errorf("游戏正在运行（PID %d），请先从游戏内正常退出，再停止服务端", g[0].Pid)
+// gameExitTimeout 是"请求游戏退出"之后等它自己走完流程的上限。
+// 星铁退出时要写存档、上报、关资源，正常几秒；给 45 秒是留足慢盘与卡顿的余量。
+const gameExitTimeout = 45 * time.Second
+
+// waitGameExit 轮询等待游戏进程消失。
+//
+// 用轮询而不是 WaitForSingleObject：我们要等的是"游戏自己退完"，中途可能弹
+// 存档提示或确认框，界面已经不在了但进程还活着。轮询如实反映进程是否仍在。
+func waitGameExit(timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if g, _ := proc.FindByName("StarRail"); len(g) == 0 {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(400 * time.Millisecond)
 	}
+}
+
+// StopServer 安全收尾：先把游戏请出去（让它写存档），再停服务端。
+//
+// 为什么不是"拒绝并让用户自己关"：用户在界面点的是「停止服务端」，
+// 期望是把这次私服会话收干净。之前的实现只回一句"请先从游戏内正常退出"，
+// 等于把这个动作整个推回给用户，而游戏窗口此时可能已经切走、找不到路。
+//
+// 为什么不是强制结束：Unity 游戏只有在**正常退出流程**里才把存档落盘，
+// TerminateProcess 打断的就是这一步，留下"只写一半"的存档，比不退出更糟。
+// 所以这里只请求、只等待；超时就明确报错并保持现状，交回用户决定。
+func (l *Launcher) StopServer() (string, error) {
+	closedNote := ""
+
+	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
+		gamePid := g[0].Pid
+		if _, err := win.CloseMainWindow(uint32(gamePid)); err != nil {
+			return "", fmt.Errorf(
+				"游戏正在运行（PID %d），但无法请求它安全退出：%w。请从游戏内正常退出后重试", gamePid, err)
+		}
+		if !waitGameExit(gameExitTimeout) {
+			return "", fmt.Errorf(
+				"已请求游戏（PID %d）退出，但 %s 内仍未退出。为避免存档只写一半，不强制结束；请从游戏内正常退出后重试",
+				gamePid, gameExitTimeout)
+		}
+		l.recordOperation(OpKindGameClose, hsradapter.GameID,
+			fmt.Sprintf("安全关闭游戏 PID %d（等待其自行退出以完成存档）", gamePid))
+		closedNote = fmt.Sprintf("游戏（PID %d）已安全退出。", gamePid)
+	}
+
 	pid, exe, running := session.RunningServer()
 	if !running {
+		if closedNote != "" {
+			return closedNote + "服务端未在运行。", nil
+		}
 		return "服务端未在运行。", nil
 	}
-	if err := hsr.StopGraceful(pid, 20*time.Second); err != nil {
+	mode, err := hsr.StopGraceful(pid, 20*time.Second)
+	if err != nil {
 		return "", err
 	}
 	// 只有真的停掉一个进程才记。「本来就没在跑」不是活动，写进去只会是噪音。
+	// 记下**用的哪一级**：强制结束与优雅停止的代价不同，历史里必须能区分，
+	// 否则用户事后无法判断某次进度丢失是不是停止操作造成的。
 	l.recordOperation(OpKindServerStop, hsradapter.GameID,
-		fmt.Sprintf("停止服务端 PID %d（%s）", pid, filepath.Dir(exe)))
-	return fmt.Sprintf("服务端 PID %d（%s）已退出。", pid, filepath.Dir(exe)), nil
+		fmt.Sprintf("停止服务端 PID %d（%s）· %s", pid, filepath.Dir(exe), mode.Describe()))
+	return closedNote + fmt.Sprintf("服务端 PID %d（%s）已退出。%s", pid, filepath.Dir(exe), mode.Describe()), nil
 }
 
 // ServerUse 切换服务端版本，并对齐端口。

@@ -17,6 +17,8 @@ package win
 import (
 	"fmt"
 	"path/filepath"
+	"sort"
+	"strings"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
@@ -242,25 +244,34 @@ func injectDLL(hProcess windows.Handle, dllPath string) error {
 // buildEnvBlock returns a UTF-16 environment block (each entry NULL-terminated,
 // double-NULL at the end) merging os.Environ with overrides.
 func buildEnvBlock(overrides map[string]string) []uint16 {
+	// Windows looks up environment names case-insensitively and expects the
+	// environment block in case-insensitive name order.
 	merged := map[string]string{}
-	for _, e := range syscall.Environ() {
-		k, v, ok := splitEnv(e)
+	for _, entry := range syscall.Environ() {
+		key, _, ok := splitEnv(entry)
 		if ok {
-			merged[k] = v
+			merged[strings.ToUpper(key)] = entry
 		}
 	}
-	for k, v := range overrides {
-		merged[k] = v
+	for key, value := range overrides {
+		merged[strings.ToUpper(key)] = key + "=" + value
 	}
 
+	keys := make([]string, 0, len(merged))
+	for key := range merged {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+
 	var out []uint16
-	for k, v := range merged {
-		entry := k + "=" + v
-		out = append(out, utf16.Encode([]rune(entry))...)
+	for _, key := range keys {
+		out = append(out, utf16.Encode([]rune(merged[key]))...)
 		out = append(out, 0)
 	}
-	out = append(out, 0)
-	return out
+	if len(out) == 0 {
+		out = append(out, 0)
+	}
+	return append(out, 0)
 }
 
 func splitEnv(e string) (string, string, bool) {

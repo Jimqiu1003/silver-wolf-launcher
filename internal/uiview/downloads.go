@@ -307,7 +307,7 @@ func activityKindLabel(kind string) string {
 	case kind == "session.start.official":
 		return "启动官方模式"
 	case kind == "session.start.private":
-		return "启动私服模式"
+		return "请求启动私服"
 	case kind == "server.stop":
 		return "停止服务端"
 	case kind == "server.switch":

@@ -42,6 +42,11 @@ type rawConfig struct {
 		Packages map[string]struct {
 			DeployedVersion string `json:"deployed_version"`
 			LatestVersion   string `json:"latest_version"`
+			// SkippedVersion 是「用户主动跳过的那一版」。
+			// XXMI 每个包都写这个字段（实测 Launcher / XXMI / SRMI / GIMI /
+			// ZZMI / Updater 均有），本项目此前没解析它，于是包页的
+			// 「已跳过」状态永远显示不出来。
+			SkippedVersion string `json:"skipped_version"`
 		} `json:"packages"`
 	} `json:"Packages"`
 	Importers map[string]struct {
@@ -176,6 +181,37 @@ func Resolve(configPath, importerKey string) (Resolved, error) {
 		res.ModsMissing = true
 	}
 	return res, nil
+}
+
+// Package 是一个包在 XXMI 配置里的三个版本值。
+//
+// 命名与 internal/packages.State 一致（latest / skipped / deployed）：
+// 判决逻辑在 packages 包，这里只负责把配置文件里的原值读出来。
+type Package struct {
+	Latest   string
+	Skipped  string
+	Deployed string
+}
+
+// Packages 读取配置 Packages 段里所有包的版本值（键是 XXMI 的包名，如 SRMI）。
+//
+// 只读，不发起网络请求。配置不存在或损坏时返回错误——调用方据此表达
+// 「跳过信息不可知」，而不是把它当成「没有跳过」。
+func Packages(configPath string) (map[string]Package, error) {
+	rc, _, err := ReadConfig(configPath)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make(map[string]Package, len(rc.Packages.Packages))
+	for key, p := range rc.Packages.Packages {
+		out[key] = Package{
+			Latest:   strings.TrimSpace(p.LatestVersion),
+			Skipped:  strings.TrimSpace(p.SkippedVersion),
+			Deployed: strings.TrimSpace(p.DeployedVersion),
+		}
+	}
+	return out, nil
 }
 
 // FindConfig 在常见位置找 XXMI 配置文件。

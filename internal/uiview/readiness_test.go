@@ -75,14 +75,18 @@ func TestOnlyNotImplementedIsHidden(t *testing.T) {
 	}
 }
 
-// packages 的 skipped 缺口要写在说明里，不能安静地少一个结论。
-func TestPackagesMessageMentionsSkippedGap(t *testing.T) {
+// packages 的说明必须交代「已跳过版本」这件事，不能安静地少一个结论。
+//
+// 历史：skipped 曾经在 views.go 里被写死成空串，那时这条断言的意思是
+// "把缺口写在说明里"。现在 skipped 已接 XXMI 配置的 skipped_version，
+// 断言保留但含义变了——说明里仍要说清这项信息从哪来、哪些组件没有。
+func TestPackagesMessageExplainsSkipped(t *testing.T) {
 	for _, s := range DefaultFeatureStatuses() {
 		if s.Feature != FeaturePackages {
 			continue
 		}
 		if !strings.Contains(s.Message, "跳过") {
-			t.Fatalf("说明应指出 skipped 字段未接线，实际 %q", s.Message)
+			t.Fatalf("说明应交代「已跳过版本」的来源，实际 %q", s.Message)
 		}
 		return
 	}

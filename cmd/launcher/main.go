@@ -368,10 +368,13 @@ func cmdStop() error {
 	}
 	for _, p := range list {
 		fmt.Printf("请求停止 PID %d ...\n", p.Pid)
-		if err := hsr.StopGraceful(p.Pid, 20*time.Second); err != nil {
+		mode, err := hsr.StopGraceful(p.Pid, 20*time.Second)
+		if err != nil {
 			return err
 		}
-		fmt.Printf("PID %d 已退出\n", p.Pid)
+		// 必须把实际用到的那一级和它的代价说清楚：强制结束会丢最近 5 分钟的进度，
+		// 只打一句「已退出」是在替用户隐瞒风险。
+		fmt.Printf("PID %d 已退出（%s）\n", p.Pid, mode.Describe())
 	}
 	return nil
 }

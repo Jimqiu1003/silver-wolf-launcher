@@ -3,7 +3,6 @@
 package win
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -35,8 +34,7 @@ func TestSplitEnv(t *testing.T) {
 func TestBuildEnvBlockOverrides(t *testing.T) {
 	// 放一个与 override 同名的变量进当前进程环境
 	key := "SILVERWOLF_TEST_OVERRIDE"
-	os.Setenv(key, "old-value")
-	defer os.Unsetenv(key)
+	t.Setenv(strings.ToLower(key), "old-value")
 
 	block := buildEnvBlock(map[string]string{key: "new-value"})
 	if len(block) == 0 {
@@ -58,7 +56,7 @@ func TestBuildEnvBlockOverrides(t *testing.T) {
 
 	var matches []string
 	for _, e := range found {
-		if strings.HasPrefix(e, key+"=") {
+		if strings.HasPrefix(strings.ToUpper(e), key+"=") {
 			matches = append(matches, e)
 		}
 	}
