@@ -1,5 +1,5 @@
 import type { ProxyRow, Settings, State } from './types'
-import type { ActivityView, ArtworkView, GamesView, ModsView, PackagesView } from './view'
+import type { ActivityView, ArtworkView, DownloadsView, GamesView, ModsView, PackagesView } from './view'
 import type { ProfilesView } from './profiles'
 
 // Wails v3 在资源服务器根上提供 /wails/runtime.js。
@@ -55,6 +55,11 @@ export const api = {
     call<string>('SetArtwork', gameId, kind, srcPath),
   resetArtwork: (gameId: string, kind: string) => call<string>('ResetArtwork', gameId, kind),
   activity: () => call<ActivityView>('Activity'),
+  downloads: () => call<DownloadsView>('Downloads'),
+  pauseDownload: (id: string) => call<void>('PauseDownload', id),
+  resumeDownload: (id: string) => call<void>('ResumeDownload', id),
+  retryDownload: (id: string) => call<void>('RetryDownload', id),
+  cancelDownload: (id: string) => call<void>('CancelDownload', id),
 
   // ── 管理（P4）──────────────────────────────────────────
   //

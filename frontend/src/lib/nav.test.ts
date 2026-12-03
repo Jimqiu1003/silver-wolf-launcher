@@ -15,8 +15,7 @@ import { ALL_NAV, GAME_NAV, GLOBAL_NAV, findNav, isNavVisible, visibleNav, visib
 describe('轴二：游戏能力门控', () => {
   it('未声明能力的项始终显示', () => {
     const ids = visibleNav(GAME_NAV, []).map((i) => i.id)
-    // dashboard 与 game-settings 不依赖适配器能力
-    expect(ids).toEqual(['dashboard', 'game-settings'])
+    expect(ids).toEqual(['dashboard'])
   })
 
   it('能力缺失时不显示对应入口', () => {
@@ -35,7 +34,7 @@ describe('轴二：游戏能力门控', () => {
     expect(ids).toContain('server')
   })
 
-  it('HSR 的实测能力集得到 5 个游戏入口', () => {
+  it('HSR 的实测能力集得到 4 个游戏入口', () => {
     const hsr = ['private-server', 'mod-injection', 'profile', 'network-hook', 'external-server']
     const { game } = visibleNavFor(hsr)
     expect(game.map((i) => i.id)).toEqual([
@@ -43,11 +42,10 @@ describe('轴二：游戏能力门控', () => {
       'profiles',
       'mods',
       'server',
-      'game-settings',
     ])
   })
 
-  it('network 已并入 game-settings，不再是独立入口', () => {
+  it('network 已并入诊断，不再是独立入口', () => {
     const { game } = visibleNavFor(['network-hook'])
     expect(game.map((i) => i.id)).not.toContain('network')
   })
@@ -57,7 +55,7 @@ describe('轴一：应用级就绪度门控', () => {
   it('缺省 readiness 不隐藏任何入口', () => {
     const { global } = visibleNavFor([])
     expect(global.map((i) => i.id)).toEqual(GLOBAL_NAV.map((i) => i.id))
-    expect(global).toHaveLength(8)
+    expect(global).toHaveLength(5)
   })
 
   it('not-implemented 的项不出现（不是灰掉）', () => {
@@ -65,24 +63,15 @@ describe('轴一：应用级就绪度门控', () => {
     const ids = global.map((i) => i.id)
     // 直接不出现：列表里既没有禁用态也没有占位
     expect(ids).not.toContain('activity')
-    expect(ids).toEqual(['library', 'downloads', 'updates', 'logs', 'settings', 'components', 'packages'])
+    expect(ids).toEqual(['library', 'resources', 'settings', 'tasks'])
   })
 
-  it('其余四态一律仍然显示', () => {
-    const states: Readiness[] = ['supported', 'not-configured', 'unavailable', 'unsupported']
+  it('需要配置或暂不可用时仍显示', () => {
+    const states: Readiness[] = ['supported', 'not-configured', 'unavailable']
     for (const readiness of states) {
       const ids = visibleNavFor([], { downloads: readiness }).global.map((i) => i.id)
-      expect(ids).toContain('downloads')
+      expect(ids).toContain('tasks')
     }
-  })
-
-  it('game-settings 受 APP:settings 就绪度门控', () => {
-    const visible = visibleNavFor([]).game.map((i) => i.id)
-    expect(visible).toContain('game-settings')
-
-    const hidden = visibleNavFor([], { settings: 'not-implemented' }).game.map((i) => i.id)
-    expect(hidden).not.toContain('game-settings')
-    expect(hidden).toContain('dashboard')
   })
 
   it('全局区与游戏区都走同一套就绪度规则', () => {
@@ -100,11 +89,18 @@ describe('两轴同时生效', () => {
   it('就绪度隐藏全局项，能力缺失隐藏游戏项，互不影响', () => {
     const { global, game } = visibleNavFor([], {
       activity: 'not-implemented',
-      updates: 'not-configured',
+      downloads: 'not-configured',
     })
     expect(global.map((i) => i.id)).not.toContain('activity')
-    expect(global.map((i) => i.id)).toContain('updates') // 需要配置 ≠ 未实现
-    expect(game.map((i) => i.id)).toEqual(['dashboard', 'game-settings'])
+    expect(global.map((i) => i.id)).toContain('tasks') // 需要配置 ≠ 未实现
+    expect(game.map((i) => i.id)).toEqual(['dashboard'])
+  })
+
+  it('组件和包均不可用时隐藏资源中心，至少一项可用时保留', () => {
+    expect(visibleNavFor([], { components: 'unsupported', packages: 'not-implemented' }).global
+      .some((item) => item.id === 'resources')).toBe(false)
+    expect(visibleNavFor([], { components: 'unsupported' }).global
+      .some((item) => item.id === 'resources')).toBe(true)
   })
 
   it('两个轴都满足才出现', () => {
@@ -134,10 +130,10 @@ describe('两轴同时生效', () => {
 })
 
 describe('导航表结构', () => {
-  it('13 个入口：全局 8 + 游戏 5', () => {
-    expect(GLOBAL_NAV).toHaveLength(8)
-    expect(GAME_NAV).toHaveLength(5)
-    expect(ALL_NAV).toHaveLength(13)
+  it('9 个路由：全局 5 + 游戏 4', () => {
+    expect(GLOBAL_NAV).toHaveLength(5)
+    expect(GAME_NAV).toHaveLength(4)
+    expect(ALL_NAV).toHaveLength(9)
   })
 
   it('没有重复 id', () => {

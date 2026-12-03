@@ -17,6 +17,7 @@ func TestCapabilities(t *testing.T) {
 
 	want := map[core.Capability]bool{
 		core.CapPrivateServer:  true,
+		core.CapGameSettings:   true,
 		core.CapModInjection:   true,
 		core.CapProfile:        true,
 		core.CapNetworkHook:    true,

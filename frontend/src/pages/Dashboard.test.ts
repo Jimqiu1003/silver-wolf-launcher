@@ -311,7 +311,7 @@ describe('素材降级', () => {
     expect((await screen.findAllByText(/素材服务尚未就绪/)).length).toBeGreaterThan(0)
     // 关键内容不因素材缺失而消失
     expect(screen.getByRole('button', { name: '启动私服' })).toBeTruthy()
-    expect(screen.getByText('打开日志目录')).toBeTruthy()
+    expect(screen.getByText('刷新环境')).toBeTruthy()
   })
 
   it('绑定缺失时也不抛错', async () => {
@@ -324,37 +324,18 @@ describe('素材降级', () => {
 })
 
 describe('快捷操作', () => {
-  it('打开日志目录调用 openFolder 并显示返回文案', async () => {
-    ;(api.openFolder as unknown as ReturnType<typeof vi.fn>).mockResolvedValue('已打开日志目录')
-    renderDash()
-    await fireEvent.click(screen.getByRole('button', { name: '打开日志目录' }))
-    expect(api.openFolder).toHaveBeenCalledWith('logs')
-    expect(await screen.findByText('已打开日志目录')).toBeTruthy()
-  })
-
-  it('检查更新把上游版本显示出来', async () => {
-    ;(api.checkUpdate as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
-      error: '',
-      available: true,
-      latest: '0.9.6',
-      current: '0.9.5',
-      url: '',
-      checkedAt: '',
-      channel: 'release',
-      notes: '',
-    })
-    renderDash()
-    await fireEvent.click(screen.getByRole('button', { name: '检查更新' }))
-    expect(await screen.findByText('发现新版本 0.9.6（当前 0.9.5）')).toBeTruthy()
+  it('只显示实际动作，刷新调用现有快照', async () => {
+    const onRefresh = vi.fn().mockResolvedValue(undefined)
+    renderDash({ onRefresh, navIds: ['mods', 'profiles', 'resources'] })
+    await fireEvent.click(screen.getByRole('button', { name: '刷新环境' }))
+    expect(onRefresh).toHaveBeenCalledOnce()
+    for (const label of ['管理 MOD', '配置档', '管理组件', '检查更新']) {
+      expect(screen.queryByRole('button', { name: label })).toBeNull()
+    }
   })
 })
 
-describe('Home 功能对照（不得丢）', () => {
-  it('会话日志区存在，空日志给引导文案', async () => {
-    renderDash()
-    expect(await screen.findByText(/暂无会话日志/)).toBeTruthy()
-  })
-
+describe('环境概览', () => {
   it('三块环境信息都在：客户端 / 服务端 / 运行状态', async () => {
     renderDash()
     expect(screen.getByText('客户端')).toBeTruthy()
@@ -393,45 +374,6 @@ describe('Home 功能对照（不得丢）', () => {
     // 端口为 0 时必须说「未配置」，不能把 0 当成一个端口号显示出来
     expect(screen.getAllByText('未配置').length).toBeGreaterThanOrEqual(2)
     expect(screen.queryByText('0', { exact: true })).toBeNull()
-  })
-
-  it('从未检查过时不显示假日期，而是「尚未检查更新」', async () => {
-    // Go 的 time.Time 零值序列化成 0001-01-01T00:00:00Z，不是空串。
-    // 直接展示会变成"上次检查 0001-01-01 00:00"，把没检查过说成一个具体时间。
-    renderDash({
-      state: baseState({
-        update: {
-          checkedAt: '0001-01-01T00:00:00Z',
-          channel: '',
-          current: '0.9.5',
-          latest: '',
-          available: false,
-          url: '',
-          notes: '',
-          error: '',
-        },
-      }),
-    })
-    expect(screen.getByText('尚未检查更新')).toBeTruthy()
-    expect(screen.queryByText(/0001-01-01/)).toBeNull()
-  })
-
-  it('检查过时显示检查时间', async () => {
-    renderDash({
-      state: baseState({
-        update: {
-          checkedAt: '2026-12-01T10:24:00Z',
-          channel: 'release',
-          current: '0.9.5',
-          latest: '0.9.5',
-          available: false,
-          url: '',
-          notes: '',
-          error: '',
-        },
-      }),
-    })
-    expect(screen.getByText(/上次检查 2026-12-01 10:24/)).toBeTruthy()
   })
 
   it('运行中显示 PID', async () => {

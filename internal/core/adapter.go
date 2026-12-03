@@ -38,6 +38,8 @@ var (
 type Capability string
 
 const (
+	// CapGameSettings 表示当前游戏接入启动器的游戏配置编辑器。
+	CapGameSettings Capability = "game-settings"
 	// CapPrivateServer 表示该游戏有私服链路。
 	CapPrivateServer Capability = "private-server"
 	// CapModInjection 表示支持 MOD 注入。

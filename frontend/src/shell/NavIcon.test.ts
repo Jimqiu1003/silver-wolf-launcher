@@ -6,8 +6,8 @@ import { ALL_NAV } from '../lib/nav'
 afterEach(cleanup)
 
 describe('NavIcon', () => {
-  it('13 个导航项都有专属图标（不是回落方块）', () => {
-    for (const item of ALL_NAV) {
+  it('所有侧栏导航项都有专属图标（不是回落方块）', () => {
+    for (const item of ALL_NAV.filter((item) => !item.topbar)) {
       expect(ICON_PATHS[item.id], `缺少图标：${item.id}`).toBeDefined()
       expect(ICON_PATHS[item.id]).not.toEqual(ICON_PATHS.fallback)
     }

@@ -54,11 +54,11 @@ function hostProps(overrides: Record<string, unknown> = {}) {
 }
 
 describe('AppShell 布局', () => {
-  it('侧栏按全局/游戏两组渲染全部 13 个入口', () => {
+  it('侧栏按全局/游戏两组渲染8 个入口', () => {
     render(ShellHost, { props: hostProps() })
     const buttons = screen.getAllByRole('button')
-    // 13 个导航项 + 1 个游戏切换器 + 1 个顶栏插槽按钮
-    expect(buttons).toHaveLength(15)
+    // 8 个导航项 + 1 个游戏切换器 + 1 个顶栏插槽按钮
+    expect(buttons).toHaveLength(10)
     expect(screen.getByText('全局')).toBeTruthy()
     expect(screen.getByText('游戏')).toBeTruthy()
     expect(screen.getByText('游戏库')).toBeTruthy()
@@ -80,10 +80,10 @@ describe('AppShell 布局', () => {
     expect(current[0].textContent).toContain('MOD')
   })
 
-  it('两组分区与矩阵一致：全局 8、游戏 5', () => {
+  it('两组分区与矩阵一致：全局 5、游戏 4', () => {
     const { global, game } = visibleNavFor(FULL_CAPS)
-    expect(global).toHaveLength(8)
-    expect(game).toHaveLength(5)
+    expect(global).toHaveLength(5)
+    expect(game).toHaveLength(4)
   })
 })
 
@@ -92,8 +92,8 @@ describe('AppShell 导航', () => {
     const onNavigate = vi.fn()
     render(ShellHost, { props: hostProps({ onNavigate }) })
 
-    await fireEvent.click(screen.getByRole('button', { name: '日志' }))
-    expect(onNavigate).toHaveBeenCalledWith('global', 'logs')
+    await fireEvent.click(screen.getByRole('button', { name: '资源中心' }))
+    expect(onNavigate).toHaveBeenCalledWith('global', 'resources')
 
     await fireEvent.click(screen.getByRole('button', { name: '服务端' }))
     expect(onNavigate).toHaveBeenCalledWith('game', 'server')

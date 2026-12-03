@@ -115,13 +115,14 @@ func capStrings(caps []core.Capability) []string {
 	return out
 }
 
-// allCapabilities 是 0.9.0 定义的全部能力，用于计算"缺什么"。
+// allCapabilities 用于计算适配器未声明的能力。
 var allCapabilities = []core.Capability{
 	core.CapPrivateServer,
 	core.CapModInjection,
 	core.CapProfile,
 	core.CapNetworkHook,
 	core.CapExternalServer,
+	core.CapGameSettings,
 }
 
 func missingCaps(have []core.Capability) []string {

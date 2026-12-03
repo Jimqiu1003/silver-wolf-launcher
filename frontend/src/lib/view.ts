@@ -266,3 +266,17 @@ export type ComponentEntry = {
   latestUrl: string
 }
 
+
+export type DownloadTask = {
+  id: string
+  assetName: string
+  state: string
+  stateLabel: string
+  receivedBytes: number
+  percent: Field<number>
+  speedLabel: string
+  verifyLabel: string
+  error: string
+}
+
+export type DownloadsView = Field<{ active: number; queued: number; tasks: DownloadTask[] }>

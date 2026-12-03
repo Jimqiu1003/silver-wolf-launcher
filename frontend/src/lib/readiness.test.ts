@@ -99,7 +99,7 @@ describe('parseReadiness：整表状态', () => {
 
 describe('parseReadiness 与导航的联动', () => {
   it('缺省表不隐藏入口', () => {
-    expect(visibleNavFor([], parseReadiness(null)).global).toHaveLength(8)
+    expect(visibleNavFor([], parseReadiness(null)).global).toHaveLength(5)
   })
 
   it('解析出的 not-implemented 真的隐藏入口', () => {
@@ -114,7 +114,7 @@ describe('parseReadiness 与导航的联动', () => {
 
   it('读不到（非 ok）时不隐藏任何入口', () => {
     const table = parseReadiness({ state: 'error', value: [] })
-    expect(visibleNavFor([], table).global).toHaveLength(8)
+    expect(visibleNavFor([], table).global).toHaveLength(5)
   })
 })
 

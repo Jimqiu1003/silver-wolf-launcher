@@ -19,6 +19,7 @@ export type Workspace = 'global' | 'game'
 /** 后端 core.Capability 的字符串形式（游戏级，由适配器声明）。 */
 export type Capability =
   | 'private-server'
+  | 'game-settings'
   | 'mod-injection'
   | 'profile'
   | 'network-hook'
@@ -52,38 +53,30 @@ export type NavItem = {
   appFeature?: AppFeature
   /** 游戏能力门控：未指定表示不依赖能力。 */
   capability?: Capability
+  /** 任一独立资源区可用时显示资源中心。 */
+  anyFeatures?: AppFeature[]
+  /** 可通过顶栏打开的全局路由。 */
+  topbar?: boolean
 }
 
-/**
- * 全局工作区。
- *
- * 顺序即界面顺序（矩阵 §5）：日志从游戏区移入；组件与包是**应用级共享资源**
- * （schema 允许 game_id 为空），同样放在全局区，按当前游戏过滤展示但不门控。
- */
 export const GLOBAL_NAV: NavItem[] = [
   { id: 'library', label: '游戏库', workspace: 'global', appFeature: 'library' },
-  { id: 'downloads', label: '下载', workspace: 'global', appFeature: 'downloads' },
-  { id: 'updates', label: '更新', workspace: 'global', appFeature: 'updates' },
   { id: 'activity', label: '活动', workspace: 'global', appFeature: 'activity' },
-  { id: 'logs', label: '日志', workspace: 'global', appFeature: 'logs' },
+  { id: 'resources', label: '资源中心', workspace: 'global', anyFeatures: ['components', 'packages'] },
   { id: 'settings', label: '设置', workspace: 'global', appFeature: 'settings' },
-  { id: 'components', label: '组件', workspace: 'global', appFeature: 'components' },
-  { id: 'packages', label: '包', workspace: 'global', appFeature: 'packages' },
+  { id: 'tasks', label: '任务中心', workspace: 'global', appFeature: 'downloads', topbar: true },
 ]
 
-/**
- * 游戏工作区（HSR 实测 5 项）。
- *
- * `network` 不在列表里：按 B-3 已并入 `game-settings`。
- * 游戏设置门控的是 `APP:settings`（矩阵 §2），不是游戏能力——"不支持设置的游戏"不存在。
- */
 export const GAME_NAV: NavItem[] = [
   { id: 'dashboard', label: '总览', workspace: 'game' },
   { id: 'profiles', label: '配置', workspace: 'game', capability: 'profile' },
   { id: 'mods', label: 'MOD', workspace: 'game', capability: 'mod-injection' },
   { id: 'server', label: '服务端', workspace: 'game', capability: 'external-server' },
-  { id: 'game-settings', label: '游戏设置', workspace: 'game', appFeature: 'settings' },
 ]
+
+export function featureVisible(feature: AppFeature, readiness: Partial<Record<AppFeature, Readiness>>) {
+  return readiness[feature] !== 'not-implemented' && readiness[feature] !== 'unsupported'
+}
 
 /** 全部导航项。 */
 export const ALL_NAV: NavItem[] = [...GLOBAL_NAV, ...GAME_NAV]
@@ -94,9 +87,8 @@ export function isNavVisible(
   capabilities: readonly string[],
   readiness: Partial<Record<AppFeature, Readiness>> = {},
 ): boolean {
-  // 轴一：应用级就绪度。只有 not-implemented 隐藏；其余四态一律显示
-  //（not-configured / unavailable 由页面内部提示用户该去配置什么）。
-  if (item.appFeature && readiness[item.appFeature] === 'not-implemented') return false
+  if (item.appFeature && !featureVisible(item.appFeature, readiness)) return false
+  if (item.anyFeatures && !item.anyFeatures.some((feature) => featureVisible(feature, readiness))) return false
   // 轴二：游戏能力。未声明要求即不门控。
   if (!item.capability) return true
   return capabilities.includes(item.capability)

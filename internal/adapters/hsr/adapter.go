@@ -50,6 +50,7 @@ func (a *Adapter) Name() string { return "崩坏：星穹铁道" }
 func (a *Adapter) Capabilities() []core.Capability {
 	return []core.Capability{
 		core.CapPrivateServer,
+		core.CapGameSettings,
 		core.CapModInjection,
 		core.CapProfile,
 		core.CapNetworkHook,

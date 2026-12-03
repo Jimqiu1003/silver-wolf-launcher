@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { onMount, onDestroy } from 'svelte'
+  import { onMount, onDestroy, tick } from 'svelte'
   import { api, errText } from './lib/api'
   import type { State } from './lib/types'
-  import type { GameEntry } from './lib/view'
+  import type { DownloadsView, GameEntry } from './lib/view'
   import { normalizeGames, pickField } from './lib/view'
   import { parseReadiness } from './lib/readiness'
   import type { AppFeature, Readiness, Workspace } from './lib/nav'
-  import { DEFAULT_GAME_ROUTE, visibleNavFor } from './lib/nav'
+  import { DEFAULT_GAME_ROUTE, featureVisible, visibleNavFor } from './lib/nav'
   import {
     createWorkspace,
     navigateGame,
@@ -28,57 +28,19 @@
   import Profiles from './pages/Profiles.svelte'
   import Mods from './pages/Mods.svelte'
 
-  // 应用装配层：把外壳、导航模型、工作区状态和现有页面接起来。
-  //
-  // 三条硬要求（任务书 §4）在这里落地：
-  //   1. 切换游戏不得终止/重置后台任务 → switchGame 是纯状态变更，本文件里
-  //      没有任何启动/停止调用跟着游戏走；
-  //   2. 不得自动启动或停止游戏 → 装配层只在挂载时读快照，不做动作；
-  //   3. 保留每个游戏的导航状态 → routeByGame 由 workspace store 维护。
-  //
-  // 页面映射（P3）：
-  //   dashboard → Dashboard（P3 新增，替代 P2 复用的 Home）
-  //   library → Library（P3 新增，替代占位）
-  //   components / packages → Components（packages 暂复用）
-  //   game-settings → Settings + Network（原 Network 已并入本页）
-  //   settings → Settings
-  //   logs / server → Servers（暂复用，日志读取已在其中）
-  //   其余 → StateBlock，注明将在后续阶段实现
-  //
-  // Home.svelte 保留不删：它是 P3 之后回归对照的参照物（见 P3 验收清单 F1）。
+  import Activity from './pages/Activity.svelte'
+  import Diagnostics from './pages/Diagnostics.svelte'
+  import DownloadTasks from './pages/DownloadTasks.svelte'
+  import LauncherUpdate from './shell/LauncherUpdate.svelte'
+  import NavIcon from './shell/NavIcon.svelte'
 
-  /** 顶栏副标题。空字符串表示不显示。 */
   const SUBTITLES: Record<string, string> = {
     dashboard: '启动与状态',
     library: '安装与切换',
     profiles: '存档与路径快照',
     mods: '注入与启用状态',
-    components: '版本与来源',
-    packages: '版本与来源',
-    'game-settings': '路径、代理与开关',
-    settings: '路径与开关',
-    logs: '会话与代理日志',
+    resources: '组件与包',
     server: '版本与运行配置',
-  }
-
-  /** 尚未实现的页面：给出"什么时候会有"，而不是一句"操作失败"。 */
-  const PLACEHOLDERS: Record<string, { title: string; note: string }> = {
-    downloads: {
-      title: '下载',
-      note: '下载队列后端已就绪（54 项测试），界面将在 P5 实现。',
-    },
-    updates: {
-      title: '更新',
-      note: '独立更新页将在 P5 实现。当前可在「组件」页检查、下载与应用更新。',
-    },
-    activity: {
-      title: '活动',
-      note: '活动流界面将在 P5 实现。当前可在总览页看到最近记录。',
-    },
-    search: {
-      title: '搜索',
-      note: '全局搜索将在 P6 实现。',
-    },
   }
 
   let ws: WorkspaceView = createWorkspace()
@@ -93,6 +55,46 @@
   let readiness: Partial<Record<AppFeature, Readiness>> = {}
 
   let searchOpen = false
+  let panel: 'tasks' | 'updates' | null = null
+  let taskButton: HTMLButtonElement
+  let updateButton: HTMLButtonElement
+  let taskHeading: HTMLHeadingElement
+  let updateHeading: HTMLHeadingElement
+  let advanced = false
+  let resourceTab: 'components' | 'packages' = 'components'
+  let downloads: DownloadsView | null = null
+  let downloadRequest: Promise<void> | null = null
+
+  function refreshDownloads() {
+    if (!featureVisible('downloads', readiness)) return Promise.resolve()
+    return downloadRequest ??= loadDownloads().finally(() => (downloadRequest = null))
+  }
+
+  async function loadDownloads() {
+    try {
+      downloads = pickField(await api.downloads(), { active: 0, queued: 0, tasks: [] })
+    } catch (e) {
+      downloads = { state: 'error', value: { active: 0, queued: 0, tasks: [] }, message: errText(e) }
+    }
+  }
+
+  function closePanel() {
+    const trigger = panel === 'tasks' ? taskButton : updateButton
+    panel = null
+    trigger?.focus()
+  }
+
+  async function togglePanel(next: 'tasks' | 'updates') {
+    if (panel === next) {
+      closePanel()
+      return
+    }
+    panel = next
+    searchOpen = false
+    await tick()
+    const heading = next === 'tasks' ? taskHeading : updateHeading
+    heading?.focus()
+  }
 
   async function refresh() {
     try {
@@ -151,6 +153,8 @@
 
   function onKeydown(e: KeyboardEvent) {
     // Ctrl+K 只是快捷键占位：真正的搜索在 P6。这里只开关提示层。
+    if (e.key === 'Escape' && panel) closePanel()
+    if (!featureVisible('search', readiness)) return
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault()
       searchOpen = !searchOpen
@@ -160,8 +164,14 @@
   onMount(() => {
     refresh()
     loadGames()
-    loadReadiness().then((table) => (readiness = table))
-    timer = setInterval(refresh, 2000)
+    loadReadiness().then((table) => {
+      readiness = table
+      void refreshDownloads()
+    })
+    timer = setInterval(() => {
+      void refresh()
+      void refreshDownloads()
+    }, 2000)
     window.addEventListener('keydown', onKeydown)
   })
 
@@ -180,11 +190,17 @@
   $: title = currentItem?.label ?? ''
   $: subtitle = SUBTITLES[route] ?? ''
   $: status = state ? { game: state.running.game, server: state.running.server } : null
-  $: placeholder = PLACEHOLDERS[route] ?? null
-  // 当前可见路由 id 的集合。快捷入口据此过滤：做不到的事不出现在快捷区。
   $: navIds = [...nav.global, ...nav.game].map((item) => item.id)
+  $: canShowComponents = featureVisible('components', readiness)
+  $: canShowPackages = featureVisible('packages', readiness)
+  $: if (resourceTab === 'components' && !canShowComponents && canShowPackages) resourceTab = 'packages'
+  $: if (resourceTab === 'packages' && !canShowPackages && canShowComponents) resourceTab = 'components'
+  $: activeTasks = downloads?.state === 'ok' ? downloads.value.active + downloads.value.queued
+    : downloads?.state === 'unavailable' ? 0 : null
 
   function go(workspace: Workspace, id: string) {
+    if (!nav[workspace].some((item) => item.id === id)) return
+    panel = null
     ws = workspace === 'global' ? navigateGlobal(ws, id) : navigateGame(ws, id)
   }
 
@@ -214,12 +230,56 @@
   onSwitchGame={pickGame}
 >
   <svelte:fragment slot="topbar-right">
+    {#if navIds.includes('tasks')}
+      <button class="quiet top-action" bind:this={taskButton} aria-label="下载任务"
+        aria-expanded={panel === 'tasks'} aria-controls={panel === 'tasks' ? 'task-drawer' : undefined}
+        on:click={() => togglePanel('tasks')}>
+        <NavIcon name="downloads" />
+        {#if activeTasks !== null}<span class="mono" aria-label={`${activeTasks} 项进行中或排队`}>{activeTasks}</span>{/if}
+      </button>
+      {#if panel === 'tasks'}
+        <aside class="task-drawer panel" id="task-drawer" aria-labelledby="drawer-heading">
+          <header class="panel-title">
+            <h2 id="drawer-heading" tabindex="-1" bind:this={taskHeading}>下载任务</h2>
+            <button class="quiet" on:click={closePanel}>关闭</button>
+          </header>
+          <div class="overlay-body">
+            <DownloadTasks view={downloads} onRefresh={refreshDownloads} summary />
+            <button class="quiet" on:click={async () => {
+              go('global', 'tasks')
+              await tick()
+              document.getElementById('task-center-heading')?.focus()
+            }}>打开任务中心</button>
+          </div>
+        </aside>
+      {/if}
+    {/if}
+
+    {#if featureVisible('updates', readiness) && state}
+      <div class="search">
+        <button class="quiet top-action" bind:this={updateButton} aria-label={state.update?.available ? '更新，有新版本' : '更新'}
+          aria-expanded={panel === 'updates'} aria-controls="update-panel"
+          on:click={() => togglePanel('updates')}>
+          <NavIcon name="updates" />
+          {#if state.update?.available}<span class="tag" data-tone="warn">新版本</span>{/if}
+        </button>
+        <section class="search-pop updates-pop" id="update-panel" aria-labelledby="update-heading" hidden={panel !== 'updates'}>
+          <header class="panel-title">
+            <h2 id="update-heading" tabindex="-1" bind:this={updateHeading}>启动器更新</h2>
+            <button class="quiet" on:click={closePanel}>关闭</button>
+          </header>
+          <div class="overlay-body"><LauncherUpdate {state} onRefresh={refresh} /></div>
+        </section>
+      </div>
+    {/if}
+
+    {#if featureVisible('search', readiness)}
     <div class="search">
       <button
         class="quiet search-button"
         aria-expanded={searchOpen}
         aria-keyshortcuts="Control+K"
-        on:click={() => (searchOpen = !searchOpen)}
+        on:click={() => { panel = null; searchOpen = !searchOpen }}
       >
         <span>搜索</span>
         <span class="kbd mono">Ctrl K</span>
@@ -235,6 +295,7 @@
         </div>
       {/if}
     </div>
+    {/if}
   </svelte:fragment>
 
   {#if fatal}
@@ -256,26 +317,66 @@
       <Profiles />
     {:else if route === 'mods'}
       <Mods />
-    {:else if route === 'components'}
-      <Components {state} />
-    {:else if route === 'packages'}
-      <Packages />
-    {:else if route === 'game-settings'}
-      <SettingsPage {state} onRefresh={refresh} />
-      <Network {state} />
+    {:else if route === 'resources'}
+      <nav class="section-switch" aria-label="资源分类">
+        {#if canShowComponents}
+          <button class="quiet" aria-pressed={resourceTab === 'components'} on:click={() => (resourceTab = 'components')}>组件</button>
+        {/if}
+        {#if canShowPackages}
+          <button class="quiet" aria-pressed={resourceTab === 'packages'} on:click={() => (resourceTab = 'packages')}>包</button>
+        {/if}
+      </nav>
+      {#if resourceTab === 'components' && canShowComponents}
+        <Components />
+      {:else if canShowPackages}
+        <Packages />
+      {/if}
     {:else if route === 'settings'}
-      <SettingsPage {state} onRefresh={refresh} />
-    {:else if route === 'logs' || route === 'server'}
+      <h1>设置</h1>
+      <section class="panel" aria-labelledby="application-settings">
+        <div class="panel-title"><h2 id="application-settings">应用设置</h2></div>
+        <div class="overlay-body">
+          <p>启动器版本 <span class="mono">{state.version}</span></p>
+          {#if featureVisible('logs', readiness)}
+            <button class="quiet" aria-expanded={advanced} on:click={() => (advanced = !advanced)}>高级 · 诊断</button>
+          {/if}
+        </div>
+      </section>
+      {#if advanced && featureVisible('logs', readiness)}
+        <Diagnostics />
+        {#if capabilities.includes('network-hook')}
+          <Network {state} />
+        {/if}
+      {/if}
+      {#if capabilities.includes('game-settings')}
+        {#key activeGame?.id}
+          <SettingsPage {state} {capabilities} onRefresh={refresh} />
+        {/key}
+      {/if}
+    {:else if route === 'server'}
       <Servers {state} onRefresh={refresh} />
-    {:else if placeholder}
-      <StateBlock state="unavailable" title={placeholder.title} message={placeholder.note} />
-    {:else}
-      <StateBlock state="unavailable" title={title} message="该页面尚未实现。" />
+    {:else if route === 'activity'}
+      <Activity />
+    {:else if route === 'tasks'}
+      <h1 id="task-center-heading" tabindex="-1">任务中心</h1>
+      <DownloadTasks view={downloads} onRefresh={refreshDownloads} />
     {/if}
   {/if}
 </AppShell>
 
 <style>
+  .top-action, .section-switch { display: flex; align-items: center; gap: var(--space-2); }
+  .section-switch [aria-pressed='true'] { background: var(--color-brand-soft); color: var(--color-text); }
+  .task-drawer {
+    position: fixed;
+    z-index: var(--z-popover);
+    inset: var(--layout-topbar-h) 0 0 auto;
+    width: min(420px, 100vw);
+    overflow: auto;
+    box-shadow: 0 16px 40px var(--color-scrim);
+  }
+  .search-pop.updates-pop { width: min(480px, 90vw); max-height: 75vh; overflow: auto; }
+  .overlay-body { display: grid; gap: var(--space-3); padding: var(--space-3); }
   .search {
     position: relative;
   }

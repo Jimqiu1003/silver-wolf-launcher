@@ -13,9 +13,11 @@
   export let navGroups: { global: NavItem[]; game: NavItem[] } = { global: [], game: [] }
   export let activeRoute = ''
   export let onNavigate: (workspace: Workspace, id: string) => void = () => {}
-  /** 底部状态：为 null 时不渲染（状态未知时不该猜）。 */
+  /** 仅显示游戏或服务端正在运行的全局提示。 */
   export let status: { game: boolean; server: boolean } | null = null
   export let version = ''
+
+  $: globalItems = navGroups.global.filter((item) => !item.topbar)
 </script>
 
 <aside class="sidebar">
@@ -32,10 +34,10 @@
   </div>
 
   <nav class="groups" aria-label="主导航">
-    {#if navGroups.global.length}
+    {#if globalItems.length}
       <div class="group">
         <p class="group-label">全局</p>
-        {#each navGroups.global as item (item.id)}
+        {#each globalItems as item (item.id)}
           <button
             class="nav-item"
             class:active={item.id === activeRoute}
@@ -68,14 +70,10 @@
   </nav>
 
   <div class="foot">
-    {#if status}
-      <div class="foot-row">
-        <span class="dot" data-tone={status.game ? 'ok' : undefined} />
-        <span>游戏 {status.game ? '运行中' : '未运行'}</span>
-      </div>
-      <div class="foot-row">
-        <span class="dot" data-tone={status.server ? 'ok' : undefined} />
-        <span>服务端 {status.server ? '运行中' : '未运行'}</span>
+    {#if status?.game || status?.server}
+      <div class="foot-row" role="status">
+        <span class="dot" data-tone="ok" />
+        <span>{status.game && status.server ? '游戏和服务端运行中' : status.game ? '游戏运行中' : '服务端运行中'}</span>
       </div>
     {/if}
     {#if version}

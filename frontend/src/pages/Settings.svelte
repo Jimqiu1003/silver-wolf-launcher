@@ -2,6 +2,7 @@
   import { api, errText } from '../lib/api'
   import type { Settings, State } from '../lib/types'
 
+  export let capabilities: readonly string[]
   export let state: State
   export let onRefresh: () => Promise<void>
 
@@ -43,11 +44,10 @@
 
 <header class="head">
   <div>
-    <h1>设置</h1>
+    <h2>当前游戏设置</h2>
     <p class="muted sub">所有路径都会被校验；填错时保存会被拒绝并说明原因。</p>
   </div>
   <div class="actions">
-    <button class="quiet" on:click={() => open('logs')}>打开日志目录</button>
     <button class="primary" on:click={save} disabled={busy}>保存</button>
   </div>
 </header>
@@ -65,6 +65,7 @@
       </div>
     </label>
 
+    {#if capabilities.includes('external-server')}
     <label class="field">
       <span>服务端目录</span>
       <div class="inline">
@@ -73,6 +74,8 @@
       </div>
     </label>
 
+    {/if}
+    {#if capabilities.includes('network-hook')}
     <label class="field">
       <span>根证书目录</span>
       <div class="inline">
@@ -86,6 +89,8 @@
       <input class="mono" type="text" value={draft.hookDLL} on:input={(e) => edit('hookDLL', e.currentTarget.value)} />
     </label>
 
+    {/if}
+    {#if capabilities.includes('mod-injection')}
     <label class="field">
       <span>SRMI 目录</span>
       <div class="inline">
@@ -93,13 +98,16 @@
         <button class="quiet" on:click={() => open('srmi')}>打开</button>
       </div>
     </label>
+    {/if}
   </div>
 </section>
 
+{#if capabilities.includes('external-server') || capabilities.includes('network-hook')}
 <section class="panel">
   <div class="panel-title">端口</div>
   <div class="body">
     <div class="triple">
+      {#if capabilities.includes('external-server')}
       <label class="field">
         <span>dispatch / gateway</span>
         <input class="mono" type="number" min="0" max="65535" value={draft.httpPort} on:input={(e) => edit('httpPort', Number(e.currentTarget.value))} />
@@ -108,15 +116,20 @@
         <span>游戏 UDP</span>
         <input class="mono" type="number" min="0" max="65535" value={draft.gamePort} on:input={(e) => edit('gamePort', Number(e.currentTarget.value))} />
       </label>
+      {/if}
+      {#if capabilities.includes('network-hook')}
       <label class="field">
         <span>本地代理（0 = 随机）</span>
         <input class="mono" type="number" min="0" max="65535" value={draft.proxyPort} on:input={(e) => edit('proxyPort', Number(e.currentTarget.value))} />
       </label>
+      {/if}
     </div>
     <p class="hint">端口必须与服务端 Config.json 一致，否则启动会挂到超时——启动前的闸门会先拦下并给出正确值。</p>
   </div>
 </section>
 
+{/if}
+{#if capabilities.includes('mod-injection')}
 <section class="panel">
   <div class="panel-title">模型注入</div>
   <div class="body">
@@ -131,6 +144,8 @@
   </div>
 </section>
 
+{/if}
+
 <style>
   .head {
     display: flex;
@@ -139,7 +154,7 @@
     gap: 24px;
     margin-bottom: 24px;
   }
-  h1 { font-size: 26px; font-weight: 600; }
+  h2 { font-size: 26px; font-weight: 600; }
   .sub { margin-top: 5px; font-size: 13px; }
   .actions { display: flex; gap: 10px; flex: none; }
 

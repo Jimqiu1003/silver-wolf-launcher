@@ -136,7 +136,7 @@ export function resolveRoute(
 
   const preferred = state.workspace === 'global' ? DEFAULT_GLOBAL_ROUTE : DEFAULT_GAME_ROUTE
   if (group.some((item) => item.id === preferred)) return preferred
-  return group[0]?.id ?? preferred
+  return group.find((item) => !item.topbar)?.id ?? DEFAULT_GAME_ROUTE
 }
 
 /** 面板标题与副标题，供顶栏显示。 */

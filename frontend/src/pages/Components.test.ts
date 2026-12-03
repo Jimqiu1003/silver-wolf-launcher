@@ -15,6 +15,7 @@ vi.mock('../lib/api', () => ({
 }))
 
 import Components from './Components.svelte'
+import LauncherUpdate from '../shell/LauncherUpdate.svelte'
 import { api } from '../lib/api'
 
 const componentsFn = api.components as unknown as ReturnType<typeof vi.fn>
@@ -107,8 +108,8 @@ const OK_VIEW = {
   message: '',
 }
 
-function mount(props: Record<string, unknown> = {}) {
-  return render(Components, { props: { state: baseState(), ...props } })
+function mount() {
+  return render(Components)
 }
 
 function button(label: RegExp | string): HTMLButtonElement {
@@ -259,18 +260,15 @@ describe('保留的自更新能力', () => {
   }
 
   it('有可用更新时允许下载，但不允许应用（还没下载）', async () => {
-    componentsFn.mockResolvedValue(OK_VIEW)
-    mount({ state: baseState({ update: available }) })
+    render(LauncherUpdate, { props: { state: baseState({ update: available }), onRefresh: async () => {} } })
 
-    await waitFor(() => expect(screen.getByText('SRMI / 3DMigoto')).toBeTruthy())
     expect(button(/下载并校验/).disabled).toBe(false)
     expect(button(/应用并重启/).disabled).toBe(true)
   })
 
   it('会话运行中时下载、应用、回退全部禁用', async () => {
-    componentsFn.mockResolvedValue(OK_VIEW)
-    mount({
-      state: baseState({
+    render(LauncherUpdate, {
+      props: { onRefresh: async () => {}, state: baseState({
         update: available,
         running: {
           session: true,
@@ -282,19 +280,17 @@ describe('保留的自更新能力', () => {
           server: true,
           srvPid: 9,
         },
-      }),
+      }) },
     })
 
-    await waitFor(() => expect(screen.getByText('SRMI / 3DMigoto')).toBeTruthy())
     expect(button(/下载并校验/).disabled).toBe(true)
     expect(button(/应用并重启/).disabled).toBe(true)
     expect(button(/回退上一版/).disabled).toBe(true)
   })
 
   it('下载动作显示 stage 与 message', async () => {
-    componentsFn.mockResolvedValue(OK_VIEW)
     downloadFn.mockResolvedValue({ version: '0.9.1', stage: 'downloading', message: '正在下载 12.3 MB' })
-    mount({ state: baseState({ update: available }) })
+    render(LauncherUpdate, { props: { state: baseState({ update: available }), onRefresh: async () => {} } })
 
     await fireEvent.click(button(/下载并校验/))
     await waitFor(() => expect(screen.getByText(/downloading/)).toBeTruthy())

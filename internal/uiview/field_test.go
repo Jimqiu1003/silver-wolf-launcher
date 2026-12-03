@@ -104,8 +104,8 @@ func TestBuildGamesWithInstall(t *testing.T) {
 		t.Fatalf("版本不符: %+v", g.Installs.Value[0].Version)
 	}
 	// 只声明了 profile，其余应出现在缺失列表里
-	if len(g.MissingCapabilities) != 4 {
-		t.Fatalf("缺失能力应有 4 个，实际 %v", g.MissingCapabilities)
+	if len(g.MissingCapabilities) != 5 {
+		t.Fatalf("缺失能力应有 5 个，实际 %v", g.MissingCapabilities)
 	}
 }
 

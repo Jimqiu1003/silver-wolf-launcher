@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy } from 'svelte'
+  import { onMount } from 'svelte'
   import { api, errText } from '../lib/api'
   import type { State } from '../lib/types'
   import type { GameEntry, InstallView, ActivityView, ArtworkView } from '../lib/view'
@@ -15,13 +15,13 @@
   // 替代 P2 复用的 Home.svelte。Home 保留为回归参照，不删。
   // 这一页是唯一「一屏之内决定要不要启动」的地方，因此顺序是：
   //   身份（我在看哪个游戏）→ 启动中心（我要做什么）→ 环境（做得了吗）
-  //   → 快捷操作 与 最近活动 → 会话日志
+  //   → 快捷操作 与 最近活动
   //
   // 精修（本次）改的是视觉与信息层次，不动业务逻辑：
   //   · Hero 从"文字压在图下方"改为"左侧文字 + 右侧主视觉"，并给左侧加强可读性遮罩；
   //     任务书 §4.1 要求人物主体不被标题或按钮遮挡，遮罩方向必须跟着文字走。
   //   · 模式说明从一行灰字改为两个紧凑说明块（§5）。
-  //   · 快捷操作改为真实高频入口，按后端声明的能力过滤（§7：不支持的不显示）。
+  //   · 快捷操作只保留一步完成的动作，按后端声明的能力过滤（§7：不支持的不显示）。
   //   · 移除与 Hero 重复的素材预览卡（§8），素材管理收到 Hero 的「更换封面」入口里。
   //   · 环境概览三卡统一结构，运行状态区分「配置端口」与「实际监听」（§6）。
   //
@@ -32,16 +32,13 @@
   /** 当前游戏。可能为 null（还没选/读不到），此时 Hero 用更中性的占位。 */
   export let game: GameEntry | null = null
   export let onRefresh: () => Promise<void>
-  /** 当前可见的路由 id（来自 nav 模型）。快捷入口据此过滤，不显示做不到的事。 */
+  /** 当前可见的路由 id（来自 nav 模型）。用于显示活动页入口。 */
   export let navIds: string[] = []
-  /** 切页。由 App.svelte 传入，快捷入口用。 */
+  /** 打开完整活动记录。 */
   export let onNavigate: (workspace: 'global' | 'game', id: string) => void = () => {}
 
   let busy = ''
   let message = ''
-
-  let log = ''
-  let timer: ReturnType<typeof setInterval> | null = null
 
   let artwork: ArtworkView = placeholderArtwork('')
   let artworkFor = ''
@@ -116,59 +113,7 @@
         ? '状态未知'
         : '启动私服'
 
-  // ── 派生：快捷入口 ─────────────────────────────────────
-  //
-  // 只列后端真的支持、且当前可见的入口（§7「不支持的操作不显示」）。
-  // 不把所有导航照搬一遍：这里只放高频的 5 个。
-  type Quick = { id: string; label: string; sub: string; icon: string; run: () => void }
-
-  $: quickAll = [
-    {
-      id: 'mods',
-      label: '管理 MOD',
-      sub: '启用 / 禁用注入',
-      icon: 'mods',
-      run: () => onNavigate('game', 'mods'),
-    },
-    {
-      id: 'profiles',
-      label: '配置档',
-      sub: '切换存档快照',
-      icon: 'profiles',
-      run: () => onNavigate('game', 'profiles'),
-    },
-    {
-      id: 'components',
-      label: '管理组件',
-      sub: '版本与来源',
-      icon: 'components',
-      run: () => onNavigate('global', 'components'),
-    },
-    {
-      id: 'open-game',
-      label: '打开游戏目录',
-      sub: '资源管理器',
-      icon: 'library',
-      run: () => openFolder('game'),
-    },
-    {
-      id: 'check-update',
-      label: '检查更新',
-      sub: '只比对不下载',
-      icon: 'updates',
-      run: () => checkUpdate(),
-    },
-  ] as Quick[]
-
-  // 导航型入口要求目标路由可见；动作型入口只在有游戏时才有意义。
-  // 「检查更新」查的是启动器自身，与有没有选游戏无关，所以始终显示。
-  $: quickActions = quickAll
-    .filter((q) => {
-      if (q.id === 'open-game') return !!gameId
-      if (q.id === 'check-update') return true
-      return navIds.includes(q.id)
-    })
-    .slice(0, 5)
+  $: canOpenGameFolder = !!state.config?.gamePath && !!game?.capabilities.includes('game-settings')
 
   // ── 数据加载 ───────────────────────────────────────────
   async function refreshArtwork(id: string) {
@@ -190,22 +135,7 @@
     activityLoading = false
   }
 
-  async function loadLog() {
-    try {
-      log = await api.sessionLog(160)
-    } catch {
-      log = ''
-    }
-  }
-
-  onMount(() => {
-    loadLog()
-    timer = setInterval(loadLog, 1500)
-    refreshActivity()
-  })
-  onDestroy(() => {
-    if (timer) clearInterval(timer)
-  })
+  onMount(refreshActivity)
 
   // 切游戏即换素材（不等待、不阻塞其他内容）
   $: if (gameId !== artworkFor) {
@@ -235,16 +165,6 @@
   const openFolder = (which: string) =>
     act(which, async () => (await api.openFolder(which)) || '已打开')
 
-  async function checkUpdate() {
-    await act('update', async () => {
-      const st = await api.checkUpdate()
-      if (st.error) return `检查失败：${st.error}`
-      if (st.available) return `发现新版本 ${st.latest}（当前 ${st.current}）`
-      if (st.latest) return `已是最新（上游 ${st.latest}，本地 ${st.current}）`
-      return '已检查：上游没有返回版本号'
-    })
-  }
-
   /** 活动时间戳只留到分钟，原样字符串里带 T 分隔符不好读。 */
   function stamp(s: string): string {
     if (!s) return ''
@@ -266,20 +186,6 @@
     },
   ]
 
-  /**
-   * 过滤无效时间戳。
-   *
-   * 后端 `CheckedAt` 是 Go 的 `time.Time`，从未检查过时是**零值**，
-   * 序列化成 `0001-01-01T00:00:00Z` 而不是空串。直接展示会变成
-   * "上次检查 0001-01-01 00:00"——把"从没检查过"说成一个具体日期，
-   * 比不显示更糟。这里按零值前缀拦掉。
-   */
-  function validStamp(s: string): string {
-    if (!s || s.startsWith('0001-01-01')) return ''
-    return stamp(s)
-  }
-
-  $: checkedLabel = validStamp(state.update?.checkedAt ?? '')
 </script>
 
 <section class="hero">
@@ -390,11 +296,6 @@
 <section class="section">
   <div class="section-head">
     <h2>环境概览</h2>
-    {#if checkedLabel}
-      <span class="section-meta mono">上次检查 {checkedLabel}</span>
-    {:else}
-      <span class="section-meta">尚未检查更新</span>
-    {/if}
   </div>
 
   <div class="grid">
@@ -473,31 +374,27 @@
       <span>快捷操作</span>
     </div>
     <div class="body">
-      {#if quickActions.length === 0}
-        <p class="hint">当前游戏没有可用的快捷入口。</p>
-      {:else}
-        <div class="quick-grid">
-          {#each quickActions as q (q.id)}
-            <button
-              class="quick-tile"
-              aria-label={q.label}
-              on:click={q.run}
-              disabled={!!busy}
-            >
-              <NavIcon name={q.icon} size={18} />
-              <span class="quick-label">{q.label}</span>
-              <span class="quick-sub">{q.sub}</span>
-            </button>
-          {/each}
-        </div>
-      {/if}
+      <div class="quick-grid">
+        {#if canOpenGameFolder}
+          <button class="quick-tile" disabled={!!busy} on:click={() => openFolder('game')}>
+            <NavIcon name="library" size={18} />
+            <span class="quick-label">打开游戏目录</span>
+          </button>
+        {/if}
+        <button class="quick-tile" disabled={!!busy} on:click={onRefresh}>
+          <NavIcon name="updates" size={18} />
+          <span class="quick-label">刷新环境</span>
+        </button>
+      </div>
     </div>
   </article>
 
   <article class="panel">
     <div class="panel-title">
       <span>最近活动</span>
-      <button class="link" on:click={() => onNavigate('global', 'activity')}>查看全部</button>
+      {#if navIds.includes('activity')}
+        <button class="link" on:click={() => onNavigate('global', 'activity')}>查看全部</button>
+      {/if}
     </div>
     <div class="body">
       {#if activityLoading}
@@ -531,19 +428,6 @@
       {/if}
     </div>
   </article>
-</section>
-
-<section class="panel log-panel">
-  <div class="panel-title">
-    <span>会话日志</span>
-    <span class="log-head-right">
-      <span class="dim mono">%AppData%\SilverWolfLauncher\logs</span>
-      <button class="link" on:click={() => openFolder('logs')} disabled={!!busy}>
-        打开日志目录
-      </button>
-    </span>
-  </div>
-  <pre class="log">{log || '暂无会话日志。启动一次私服后这里会出现完整记录。'}</pre>
 </section>
 
 <style>
@@ -731,7 +615,6 @@
   .section { display: flex; flex-direction: column; gap: var(--space-3); }
   .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); }
   .section-head h2 { font-size: var(--text-lg); font-weight: var(--weight-semibold); }
-  .section-meta { font-size: var(--text-xs); color: var(--color-text-muted); }
 
   /* ── 环境概览 ─────────────────────────────────────────── */
   .grid {
@@ -820,7 +703,6 @@
   .quick-tile:disabled { opacity: 0.55; }
   .quick-label { font-size: var(--text-base); color: var(--color-text); }
   .quick-tile:hover:not(:disabled) .quick-label { color: var(--color-text); }
-  .quick-sub { font-size: var(--text-xs); color: var(--color-text-muted); }
 
   .link {
     background: none;
@@ -868,15 +750,6 @@
     white-space: nowrap;
   }
 
-  /* ── 会话日志 ─────────────────────────────────────────── */
-  .log-panel { display: flex; flex-direction: column; min-height: 0; }
-  .log-head-right { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
-  pre.log { max-height: 220px; min-height: 120px; }
-
-  /* ── 响应式 ───────────────────────────────────────────────
-     断点按内容宽度定，不按窗口宽度猜：
-     1168 逻辑宽（150% 缩放的常见窗口）必须保持三列，否则环境概览会
-     在看起来"很宽"的窗口里突然掉成两列——实测就是这么发生的。 */
   @media (max-width: 1060px) {
     .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .two-col { grid-template-columns: minmax(0, 1fr); }

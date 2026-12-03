@@ -11,25 +11,25 @@ describe('Sidebar', () => {
     expect(screen.getByText('全局')).toBeTruthy()
     expect(screen.getByText('游戏')).toBeTruthy()
     expect(screen.getByRole('navigation', { name: '主导航' })).toBeTruthy()
-    // 全局 8 项 + 游戏 3 项（dashboard / mods / game-settings）
-    expect(screen.getAllByRole('button')).toHaveLength(11)
+    // 全局 4 项 + 游戏 2 项（dashboard / mods）
+    expect(screen.getAllByRole('button')).toHaveLength(6)
   })
 
   it('当前项带 aria-current，其它不带', () => {
     const { container } = render(Sidebar, {
-      props: { navGroups: visibleNavFor([]), activeRoute: 'downloads' },
+      props: { navGroups: visibleNavFor([]), activeRoute: 'resources' },
     })
     const current = container.querySelectorAll('[aria-current="page"]')
     expect(current).toHaveLength(1)
-    expect(current[0].textContent).toContain('下载')
+    expect(current[0].textContent).toContain('资源中心')
   })
 
   it('点击回调带上工作区', async () => {
     const onNavigate = vi.fn()
     render(Sidebar, { props: { navGroups: visibleNavFor([]), onNavigate } })
 
-    await fireEvent.click(screen.getByRole('button', { name: '组件' }))
-    expect(onNavigate).toHaveBeenCalledWith('global', 'components')
+    await fireEvent.click(screen.getByRole('button', { name: '资源中心' }))
+    expect(onNavigate).toHaveBeenCalledWith('global', 'resources')
 
     await fireEvent.click(screen.getByRole('button', { name: '总览' }))
     expect(onNavigate).toHaveBeenCalledWith('game', 'dashboard')
@@ -48,8 +48,8 @@ describe('Sidebar', () => {
         version: '0.9.5',
       },
     })
-    expect(screen.getByText('游戏 运行中')).toBeTruthy()
-    expect(screen.getByText('服务端 未运行')).toBeTruthy()
+    expect(screen.getByText('游戏运行中')).toBeTruthy()
+    expect(screen.queryByText('服务端未运行')).toBeNull()
     expect(screen.getByText('v0.9.5')).toBeTruthy()
   })
 })

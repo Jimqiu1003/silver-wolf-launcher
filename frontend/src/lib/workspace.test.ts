@@ -35,15 +35,15 @@ describe('切换游戏', () => {
     // 切到另一个游戏
     s = switchGame(s, 'genshin')
     expect(currentGameRoute(s)).toBe('dashboard') // 新游戏回到默认落点
-    s = navigateGame(s, 'game-settings')
+    s = navigateGame(s, 'profiles')
 
     // 切回 hsr —— 必须回到 mods
     s = switchGame(s, 'hsr')
     expect(currentGameRoute(s)).toBe('mods')
 
-    // 再切回 genshin —— 必须回到 game-settings
+    // 再切回 genshin —— 必须回到 profiles
     s = switchGame(s, 'genshin')
-    expect(currentGameRoute(s)).toBe('game-settings')
+    expect(currentGameRoute(s)).toBe('profiles')
   })
 
   it('切到新游戏时不会再问已记录的路由', () => {
@@ -62,9 +62,9 @@ describe('全局区与游戏区互不干扰', () => {
     s = switchGame(s, 'hsr')
     s = navigateGame(s, 'dashboard')
 
-    s = navigateGlobal(s, 'downloads')
+    s = navigateGlobal(s, 'tasks')
     expect(s.workspace).toBe('global')
-    expect(currentRoute(s)).toBe('downloads')
+    expect(currentRoute(s)).toBe('tasks')
 
     // 回到游戏区（通过导航到一个游戏页）
     s = navigateGame(s, 'dashboard')
@@ -100,7 +100,7 @@ describe('非法输入', () => {
     let s = createWorkspace()
     s = switchGame(s, 'hsr')
     const before = currentGameRoute(s)
-    s = navigateGame(s, 'downloads') // downloads 属于全局区
+    s = navigateGame(s, 'tasks') // downloads 属于全局区
     expect(currentGameRoute(s)).toBe(before)
   })
 
@@ -137,8 +137,8 @@ describe('顶栏标题', () => {
     s = navigateGame(s, 'server')
     expect(routeLabel(s)).toBe('服务端')
 
-    s = navigateGlobal(s, 'downloads')
-    expect(routeLabel(s)).toBe('下载')
+    s = navigateGlobal(s, 'tasks')
+    expect(routeLabel(s)).toBe('任务中心')
   })
 })
 
@@ -151,16 +151,16 @@ describe('就绪度门控后的路由合法性', () => {
   })
 
   it('其余就绪度不使页面非法', () => {
-    const s = navigateGlobal(createWorkspace(), 'downloads')
-    for (const readiness of ['supported', 'not-configured', 'unavailable', 'unsupported'] as const) {
+    const s = navigateGlobal(createWorkspace(), 'tasks')
+    for (const readiness of ['supported', 'not-configured', 'unavailable'] as const) {
       expect(routeAvailable(s, [], { downloads: readiness })).toBe(true)
     }
   })
 
-  it('游戏设置页受 APP:settings 就绪度门控', () => {
+  it('设置受 APP:settings 就绪度门控', () => {
     let s = createWorkspace()
     s = switchGame(s, 'hsr')
-    s = navigateGame(s, 'game-settings')
+    s = navigateGlobal(s, 'settings')
     expect(routeAvailable(s, [])).toBe(true)
     expect(routeAvailable(s, [], { settings: 'not-implemented' })).toBe(false)
   })
@@ -185,7 +185,7 @@ describe('路由回落', () => {
     const s = navigateGlobal(createWorkspace(), 'library')
     expect(s.globalRoute).toBe('library')
     const nav = visibleNavFor([], { library: 'not-implemented' })
-    expect(resolveRoute(s, nav)).toBe('downloads')
+    expect(resolveRoute(s, nav)).toBe('activity')
   })
 
   it('能力变化后游戏区回落到 dashboard', () => {

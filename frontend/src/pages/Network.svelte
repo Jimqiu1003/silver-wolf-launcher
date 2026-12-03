@@ -41,7 +41,7 @@
 
 <header class="head">
   <div>
-    <h1>网络</h1>
+    <h3>网络诊断</h3>
     <p class="muted sub">私服链路只使用 loopback 字面量地址，不读写 Clash 配置，不跟随系统代理。</p>
   </div>
 </header>
@@ -133,7 +133,7 @@
 
 <style>
   .head { margin-bottom: 24px; }
-  h1 { font-size: 26px; font-weight: 600; }
+  h3 { font-size: 26px; font-weight: 600; }
   .sub { margin-top: 5px; font-size: 13px; }
 
   .grid {

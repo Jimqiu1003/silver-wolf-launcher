@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('./lib/api', () => ({
   api: {
     snapshot: vi.fn(),
+    downloads: vi.fn(),
+    pauseDownload: vi.fn(),
     games: vi.fn(),
     features: vi.fn(),
     sessionLog: vi.fn(),
@@ -40,7 +42,7 @@ const GAMES: GameEntry[] = [
   {
     id: 'hsr',
     name: '崩坏：星穹铁道',
-    capabilities: ['profile', 'mod-injection', 'external-server'],
+    capabilities: ['profile', 'mod-injection', 'external-server', 'game-settings', 'network-hook'],
     missingCapabilities: [],
     installs: { state: 'ok', value: [] },
   },
@@ -138,8 +140,10 @@ function baseState(over: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks()
   vi.mocked(api.snapshot).mockResolvedValue(baseState() as never)
   vi.mocked(api.games).mockResolvedValue({ state: 'ok', value: GAMES } as never)
+  vi.mocked(api.downloads).mockResolvedValue({ state: 'ok', value: { active: 0, queued: 0, tasks: [] } })
   vi.mocked(api.features).mockResolvedValue({ state: 'ok', value: [] } as never)
   vi.mocked(api.sessionLog).mockResolvedValue('' as never)
   vi.mocked(api.proxyLog).mockResolvedValue([] as never)
@@ -193,15 +197,13 @@ async function mountApp() {
 }
 
 describe('外壳接管导航', () => {
-  it('渲染侧栏 13 个入口与顶栏标题', async () => {
+  it('侧栏只显示八个唯一入口', async () => {
     await mountApp()
-    // 全局 8 + 游戏 5（hsr 声明了三个能力）
     expect(topTitle()).toBe('总览')
     const nav = screen.getByRole('navigation', { name: '主导航' })
-    expect(within(nav).getByText('全局')).toBeTruthy()
-    expect(within(nav).getByText('游戏')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'MOD' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '游戏库' })).toBeTruthy()
+    expect(within(nav).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual([
+      '游戏库', '活动', '资源中心', '设置', '总览', '配置', 'MOD', '服务端',
+    ])
   })
 
   it('缺省就绪度（features 返回空表）不隐藏任何入口', async () => {
@@ -222,7 +224,7 @@ describe('现有页面继续渲染', () => {
     expect(screen.getByRole('button', { name: '启动私服' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '官方客户端' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '停止服务端' })).toBeTruthy()
-    expect(await screen.findByText(/暂无会话日志/)).toBeTruthy()
+    expect(screen.queryByText('会话日志')).toBeNull()
   })
 
   // P3：library 从占位换成真正的游戏库
@@ -234,41 +236,38 @@ describe('现有页面继续渲染', () => {
     expect(topTitle()).toBe('游戏库')
   })
 
-  it('components → Components', async () => {
+  it('资源中心分别渲染组件与包', async () => {
     await mountApp()
-    await fireEvent.click(screen.getByRole('button', { name: '组件' }))
-    expect(await screen.findByRole('heading', { name: '组件' })).toBeTruthy()
-    // 首屏走 api.components()（快路径），渲染登记表里的组件
+    await fireEvent.click(screen.getByRole('button', { name: '资源中心' }))
     expect(await screen.findByText('Silver Wolf Launcher')).toBeTruthy()
-    expect(topTitle()).toBe('组件')
-  })
-
-  it('packages → Packages（P4 起是独立页面，不再复用组件页）', async () => {
-    await mountApp()
+    expect(topTitle()).toBe('资源中心')
     await fireEvent.click(screen.getByRole('button', { name: '包' }))
     expect(await screen.findByRole('heading', { name: '包' })).toBeTruthy()
-    // 组件页的 heading 是「组件」，两者必须区分开，否则说明路由没接上
     expect(screen.queryByRole('heading', { name: '组件' })).toBeNull()
   })
 
-  it('game-settings → Settings + Network（原 Network 并入本页）', async () => {
+  it('资源中心独立遵守组件与包的就绪度', async () => {
+    vi.mocked(api.features).mockResolvedValue({ state: 'ok', value: [{ feature: 'components', readiness: 'not-implemented' }] })
     await mountApp()
-    await fireEvent.click(screen.getByRole('button', { name: '游戏设置' }))
-    expect(await screen.findByText('所有路径都会被校验；填错时保存会被拒绝并说明原因。')).toBeTruthy()
-    expect(screen.getByText('本次请求')).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: '资源中心' }))
+    expect(screen.queryByRole('button', { name: '组件' })).toBeNull()
+    expect(await screen.findByRole('heading', { name: '包' })).toBeTruthy()
   })
 
-  it('settings → Settings（全局区，不含网络面板）', async () => {
+  it('设置区分应用和当前游戏，诊断集中会话与网络日志', async () => {
     await mountApp()
     await fireEvent.click(screen.getByRole('button', { name: '设置' }))
-    expect(await screen.findByText('所有路径都会被校验；填错时保存会被拒绝并说明原因。')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '应用设置' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '当前游戏设置' })).toBeTruthy()
     expect(screen.queryByText('本次请求')).toBeNull()
-  })
-
-  it('logs → Servers（暂复用）', async () => {
-    await mountApp()
-    await fireEvent.click(screen.getByRole('button', { name: '日志' }))
-    expect(await screen.findByText('当前运行配置')).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: '高级 · 诊断' }))
+    expect(await screen.findByText(/暂无会话日志/)).toBeTruthy()
+    expect(screen.getByText('本次请求')).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: '打开日志目录' }))
+    expect(api.openFolder).toHaveBeenCalledWith('logs')
+    await fireEvent.click(screen.getByRole('button', { name: '活动' }))
+    expect(await screen.findByRole('heading', { name: '活动' })).toBeTruthy()
+    expect(screen.queryByText('会话日志')).toBeNull()
   })
 
   it('server → Servers（保留服务端版本与运行配置）', async () => {
@@ -278,13 +277,52 @@ describe('现有页面继续渲染', () => {
   })
 })
 
-describe('未实现页面给占位而不是空白', () => {
-  it('downloads 说明将在 P5 实现', async () => {
+describe('顶栏入口', () => {
+  it('任务角标、抽屉操作与完整任务中心共享下载队列', async () => {
+    vi.mocked(api.downloads).mockResolvedValue({ state: 'ok', value: { active: 1, queued: 0, tasks: [{
+      id: 'task-1', assetName: 'bundle.zip', state: 'running', stateLabel: '下载中', receivedBytes: 20,
+      percent: { state: 'ok', value: 20 }, speedLabel: '', verifyLabel: '', error: '',
+    }] } })
     await mountApp()
-    await fireEvent.click(screen.getByRole('button', { name: '下载' }))
-    expect(await screen.findByText(/下载队列后端已就绪/)).toBeTruthy()
+    const trigger = screen.getByRole('button', { name: '下载任务' })
+    expect(within(trigger).getByText('1')).toBeTruthy()
+    await fireEvent.click(trigger)
+    const drawer = screen.getByRole('complementary', { name: '下载任务' })
+    expect(within(drawer).getByText('bundle.zip')).toBeTruthy()
+    await fireEvent.click(within(drawer).getByRole('button', { name: '暂停' }))
+    expect(api.pauseDownload).toHaveBeenCalledWith('task-1')
+    await fireEvent.click(within(drawer).getByRole('button', { name: '打开任务中心' }))
+    expect(screen.getByRole('heading', { name: '任务中心' })).toBeTruthy()
+    expect(screen.getByText('bundle.zip')).toBeTruthy()
+    expect(screen.queryByRole('complementary', { name: '下载任务' })).toBeNull()
   })
 
+  it('下载后端以 unavailable 表示空队列，抽屉显示空态及零计数', async () => {
+    vi.mocked(api.downloads).mockResolvedValue({
+      state: 'unavailable', message: '还没有下载任务', value: { active: 0, queued: 0, tasks: [] },
+    })
+    await mountApp()
+    const trigger = screen.getByRole('button', { name: '下载任务' })
+    expect(within(trigger).getByText('0')).toBeTruthy()
+    await fireEvent.click(trigger)
+    expect(screen.getByText('没有待处理的下载任务')).toBeTruthy()
+    await fireEvent.keyDown(window, { key: 'Escape' })
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('顶部更新角标打开自更新面板', async () => {
+    vi.mocked(api.snapshot).mockResolvedValue(baseState({
+      update: { available: true, current: '0.9.7', latest: '0.9.8' },
+    }) as never)
+    await mountApp()
+    await fireEvent.click(screen.getByRole('button', { name: '更新，有新版本' }))
+    expect(screen.getByRole('heading', { name: '启动器更新' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '回退上一版' })).toBeTruthy()
+    expect(api.checkUpdate).not.toHaveBeenCalled()
+  })
+})
+
+describe('游戏页面', () => {
   it('mods 已有真实页面，不再是占位', async () => {
     await mountApp()
     await fireEvent.click(screen.getByRole('button', { name: 'MOD' }))
@@ -341,6 +379,10 @@ describe('切换游戏', () => {
     // 原神没有声明任何游戏能力 → MOD 入口消失，且当前页回落到总览
     await waitFor(() => expect(screen.queryByRole('button', { name: 'MOD' })).toBeNull())
     expect(topTitle()).toBe('总览')
+    expect(screen.queryByRole('button', { name: '服务端' })).toBeNull()
+    await fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    expect(screen.queryByRole('heading', { name: '当前游戏设置' })).toBeNull()
+    expect(screen.getByRole('heading', { name: '应用设置' })).toBeTruthy()
   })
 
   it('切回原游戏时回到它上次停留的页面', async () => {
