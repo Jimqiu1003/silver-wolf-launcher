@@ -63,6 +63,15 @@ try {
 $indexHtml = Join-Path $fe 'dist\index.html'
 if (-not (Test-Path $indexHtml)) { throw '前端构建没有产出 frontend/dist/index.html' }
 
+# vite 的 emptyOutDir 会把 frontend/dist 清空，连仓库里那个占位文件一起删掉。
+# 占位文件是 main.go 的 //go:embed all:frontend/dist 在"没有构建前端"时唯一的
+# 匹配项——丢了它，干净克隆下 go build 直接失败。所以每次构建完补回来。
+$keep = Join-Path $fe 'dist\.gitkeep'
+if (-not (Test-Path $keep)) {
+    New-Item -ItemType File -Path $keep -Force | Out-Null
+    Write-Host '已补回 frontend/dist/.gitkeep（vite emptyOutDir 会清空该目录）'
+}
+
 # ---- 图标资源 ------------------------------------------------------------
 #
 # Windows 的可执行文件图标不是链接期从 .ico 读的，必须先把图标编进一个 .syso
