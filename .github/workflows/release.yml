@@ -82,6 +82,13 @@ jobs:
           npm run check
           npm test
 
+      # main.go 用 //go:embed all:frontend/dist 嵌界面。dist 里只有一个 .gitkeep
+      # 时 go build 能过（运行时退化为提示页），所以这一步不是可选的：
+      # 没有它，后面的 go test 会因为 embed 找不到文件直接 setup failed。
+      - name: 前端构建
+        working-directory: frontend
+        run: npm run build
+
       - name: Go 测试
         run: go test ./...
 
