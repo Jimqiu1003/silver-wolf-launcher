@@ -1,4 +1,4 @@
-# Windows 安装包（0.9.6）
+# Windows 安装包
 
 用 NSIS 3.x + Modern UI 2 生成，不引入 WiX / Velopack / 独立运行库。
 安装器只做四件事：复制四个文件、建快捷方式、写 HKCU 卸载项、装一个卸载器。

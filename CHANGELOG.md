@@ -2,6 +2,20 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的结构，版本号按阶段推进。
 
+## [0.9.7] - 2026-12-03
+
+**重新发一版，只为让发版链路自己跑一遍。** 功能与 0.9.6 完全相同，没有代码改动。
+
+v0.9.6 的 tag 触发 `release.yml` 时，工作流在校验阶段就被拒（0 秒、没有 job）：
+step 的 `if` 引用了 `secrets` 上下文，而 step.if 只允许 github / needs / strategy /
+matrix / job / runner / env / vars / steps / inputs。已改成 secrets 落到 job 级 env、
+再用 `env.X` 判断，并把发版改成幂等（release 已存在就 `--clobber` 补资产，不再整个作业判红）。
+
+修完之后 `main` 的 CI 是绿的，但 v0.9.6 那个 tag 指向修复前的提交，`gh run rerun`
+仍然读那份坏文件。所以 0.9.6 的 Release 是用本地验过的产物手动发的，这一版用来验证
+「tag → CI 构建 → 契约自检 → 装机验收 → Release」整条链路能自己走通。
+
+安装包、升级、卸载、路径契约与 0.9.6 一致，见 `docs/0.9.6/INSTALLER.md`。
 ## [0.9.6] - 2026-12-03
 
 **Windows 安装包。** 之前只有 ZIP：普通用户得先解压、自己找目录、自己建快捷方式。

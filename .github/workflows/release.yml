@@ -1,6 +1,6 @@
 name: Release
 
-# 打 tag（v0.9.6）时自动走完整发布链路；也可以在 Actions 页面手动指定 tag 重跑。
+# 打 tag（v 前缀）时自动走完整发布链路；也可以在 Actions 页面手动指定 tag 重跑。
 #
 # 默认产出 **draft release**：产物齐全之后由人点发布。自动发布只在
 # workflow_dispatch 且显式勾选 publish 时发生。
@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '要发布的 tag（例如 v0.9.6）'
+        description: '要发布的 tag（例如 v0.9.7）'
         required: true
       publish:
         description: '直接发布而不是留在 draft'

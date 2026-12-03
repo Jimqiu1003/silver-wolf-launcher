@@ -11,7 +11,7 @@
 #
 # 用法：
 #   . .\scripts\signing.ps1
-#   Invoke-SignIfConfigured -Path .\dist\SilverWolfLauncher-0.9.6-win-x64-setup.exe
+#   Invoke-SignIfConfigured -Path .\dist\SilverWolfLauncher-<version>-win-x64-setup.exe
 
 function Get-SignTool {
     $cmd = Get-Command signtool.exe -ErrorAction SilentlyContinue
