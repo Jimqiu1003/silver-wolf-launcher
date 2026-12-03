@@ -2,6 +2,46 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的结构，版本号按阶段推进。
 
+## [0.9.6] - 2026-12-03
+
+**Windows 安装包。** 之前只有 ZIP：普通用户得先解压、自己找目录、自己建快捷方式。
+这一版补上正规的 setup.exe，同时把"缺前端也照样出包"的口子堵掉。
+
+### 安装包（NSIS / Modern UI 2）
+四页深色向导（欢迎 / 安装位置与快捷方式 / 正在安装 / 完成），中英双语按系统语言自动选。
+装到 %LOCALAPPDATA%\Programs\SilverWolfLauncher，RequestExecutionLevel user——
+**不需要管理员权限**，只写 HKCU、当前用户目录和当前用户快捷方式；不碰 HKLM、系统代理、
+hosts、证书存储，也不加 Defender 排除项。构建脚本每次回读 setup.exe 清单断言
+sInvoker 并拒绝 equireAdministrator。
+
+### 升级与卸载
+InstallDirRegKey 沿用上次的安装位置；DisplayVersion 判断全新安装还是升级。
+配置、日志、security 缓存、游戏/服务端/MOD 路径全程不动。卸载只删安装器自己放进去的
+四个文件、两个快捷方式和 HKCU 卸载项；$INSTDIR 只在空了才移除。
+程序正在运行时先发 WM_CLOSE（等同点窗口的叉），被拒才提示重试，全程不强杀。
+
+### 前端不再可能被静默漏掉
+uild.ps1 以前缺 rontend/node_modules 时只警告一句就继续，产出界面空壳的 exe。
+现在缺依赖先 
+pm ci（按 lock，确定性），装不上就失败；构建完再用
+rontend/dist/index.html 里的资源哈希名回查 exe，package.ps1 与
+uild-installer.ps1 各再查一次。
+
+### WebView2 缺失时给出说明
+Wails v3 alpha 在缺 WebView2 时只记日志就返回，窗口空白、用户无法判断。
+现在 main.go 启动前探测，缺失时弹说明框并给微软官方下载页；安装器也探测并在
+安装页显示状态。**不把运行时装进安装包**，也不静默联网安装。
+
+### 发布产物
+dist\ 现在四个：setup.exe、ZIP、checksums.txt（更新器契约，格式不变）与
+installer-checksums.txt（安装包自己的清单）。两份分开是因为更新器把
+checksums.txt 钉死成"只有一条、键是 .zip"，塞 setup.exe 进去会让它拒绝更新。
+新增 scripts/installer/test-installer.ps1：24 项实机验收（含中文+空格路径、
+升级保留数据、运行中阻断、卸载保留配置、便携包可启动），已接入 CI。
+
+### 签名
+支持 Authenticode（scripts/signing.ps1，CI 走 Secrets），但仓库目前没有有效证书，
+所以 0.9.6 产物**未签名**。不自签冒充发布者，发布说明里如实写明。
 ## [0.8.1] - 2026-11-30
 
 **R6 — Release & Runtime Hardening。** 解决 Issue #4 的 13 项。整改矩阵见

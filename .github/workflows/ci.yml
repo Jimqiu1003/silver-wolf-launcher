@@ -28,6 +28,11 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      # 安装包用 NSIS 生成；build-installer.ps1 会自动在
+      # C:\Program Files (x86)\NSIS 找到 makensis.exe
+      - name: NSIS
+        run: choco install nsis -y --no-progress
+
       - name: 前端依赖
         working-directory: frontend
         run: npm ci
@@ -70,6 +75,7 @@ jobs:
 
       # 先打包：后面的 go test 里有一组「用真实产物驱动的 HTTP 集成测试」，
       # 没有 dist/ 时它们会 skip。顺序反了就变成"CI 绿但其实没测"。
+      # package.ps1 同时产出 ZIP 与 setup.exe，并各自生成校验清单。
       - name: 发布包
         shell: pwsh
         run: .\scripts\package.ps1 -SkipBuild
@@ -78,6 +84,12 @@ jobs:
         shell: pwsh
         run: .\scripts\verify-release.ps1 -SkipRebuild
 
+      # 全新安装 → 升级 → 运行中阻断 → 卸载 → 便携包。
+      # 这是安装包唯一算数的验收：脚本跑通不等于用户装得上。
+      - name: 安装包验收
+        shell: pwsh
+        run: .\scripts\installer\test-installer.ps1
+
       - name: go test
         run: go test ./...
 
@@ -85,10 +97,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SilverWolfLauncher-win-x64
-          # ZIP 与外置校验清单必须一起上传，缺一即视为产物不完整
+          # ZIP、setup.exe 与两份校验清单必须一起上传，缺一即视为产物不完整
           path: |
             dist/*.zip
+            dist/*-setup.exe
             dist/checksums.txt
+            dist/installer-checksums.txt
           if-no-files-found: error
-
-

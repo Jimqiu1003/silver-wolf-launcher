@@ -86,9 +86,15 @@ SilverWolfLauncher-<version>-win-x64.zip
   README.md
 
 dist/checksums.txt        整包 SHA-256（发布校验契约，更新器读这个）
+dist/installer-checksums.txt  安装包 setup.exe 的 SHA-256（独立清单，更新器不读）
+
+SilverWolfLauncher-<version>-win-x64-setup.exe
+                          Windows 安装包，内容与上面四个文件相同 + uninstall.exe
+                          安装器本身由 NSIS 生成（zlib/lzma 压缩器，随 NSIS 分发）
 ```
 
-补丁或正式发布时**同时**上传 zip 与 `dist/checksums.txt`；缺一视为产物不完整。
+补丁或正式发布时**同时**上传 zip、setup.exe 与 `dist/checksums.txt`；
+缺一视为产物不完整。`installer-checksums.txt` 一并上传，供用户核对安装包。
 若启用签名发布，还需上传 `manifest.json` 与 `manifest.sig`。
 
 ## 七、签名密钥管理

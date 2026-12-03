@@ -2,16 +2,23 @@
 #
 # 用法：
 #   pwsh -File .\scripts\package.ps1
-#   pwsh -File .\scripts\package.ps1 -SkipBuild     # 复用已有 bin/
+#   pwsh -File .\scripts\package.ps1 -SkipBuild       # 复用已有 bin/
+#   pwsh -File .\scripts\package.ps1 -SkipInstaller   # 只要 ZIP，不出 setup.exe
 #
 # 产物（dist/）：
-#   SilverWolfLauncher-<ver>-win-x64.zip   ← 发布包本体
-#   checksums.txt                          ← 记录 ZIP 自身的 SHA-256，更新器读这个
+#   SilverWolfLauncher-<ver>-win-x64.zip          ← 便携包（更新器用这个）
+#   SilverWolfLauncher-<ver>-win-x64-setup.exe    ← Windows 安装包
+#   checksums.txt                                 ← 记录 ZIP 自身的 SHA-256，更新器读这个
+#   installer-checksums.txt                       ← 记录 setup.exe 的 SHA-256，独立一份
 #
 # 包内另有一个 MANIFEST.txt，记录包内各文件的哈希，**用途不同**：
 #   - dist/checksums.txt：发布校验契约，键是 ZIP 文件名，值是 ZIP 的 SHA-256
 #   - 包内 MANIFEST.txt：包内文件清单，供人工核对
 # 两者混用会让更新器永远找不到条目（R6-01 的成因）。
+#
+# 为什么安装包单独一个清单：checksums.txt 的格式被 internal/update 与
+# verify-release.ps1 双向钉死成"只有一条、键是 ZIP"。往里加 setup.exe 会让
+# 更新器查不到自己的条目，直接拒绝更新。所以安装包另开一份，互不影响。
 #
 # 包里只有本程序自己的二进制和文档。XXMI / SRMI / 3DMigoto / March7thHoney
 # 是外部程序，不打包、不重新分发（见 THIRD_PARTY_NOTICES.md）。
@@ -19,6 +26,7 @@
 [CmdletBinding()]
 param(
     [switch]$SkipBuild,
+    [switch]$SkipInstaller,
     [string]$OutDir = 'dist'
 )
 
@@ -53,6 +61,21 @@ $required = @('bin\SilverWolf.exe', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README
 foreach ($f in $required) {
     if (-not (Test-Path (Join-Path $root $f))) { Fail "缺少打包文件：$f" }
 }
+
+# 界面必须在 exe 里。这条门禁和 build.ps1 里的重复一次是故意的：
+# package.ps1 -SkipBuild 会复用任意一个已有的 bin\SilverWolf.exe，包括
+# 前端还没构建时编出来的那个空壳。发布前必须挡住。
+$indexHtml = Join-Path $root 'frontend\dist\index.html'
+if (-not (Test-Path $indexHtml)) { Fail 'frontend\dist\index.html 不存在——先跑 build.ps1' }
+$needles = [regex]::Matches((Get-Content $indexHtml -Raw), 'assets/[A-Za-z0-9._-]+\.(js|css)') |
+    ForEach-Object { $_.Value } | Select-Object -Unique
+$exeText = [System.Text.Encoding]::GetEncoding(28591).GetString(
+    [System.IO.File]::ReadAllBytes((Join-Path $root 'bin\SilverWolf.exe')))
+$missing = @($needles | Where-Object { $exeText.IndexOf($_, [System.StringComparison]::Ordinal) -lt 0 })
+if ($missing.Count -gt 0) {
+    Fail "bin\SilverWolf.exe 里找不到前端资源 $($missing -join ', ')：这个 exe 没有完整界面，拒绝打包"
+}
+Write-Host "前端资源已确认嵌入：$($needles -join ', ')"
 
 $stage = Join-Path $root ".local\stage-$version"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
@@ -109,12 +132,35 @@ Write-Host ""
 Write-Host "产物"
 Write-Host "  $($zipItem.FullName)  ($([math]::Round($zipItem.Length / 1MB, 2)) MB)"
 Write-Host "  $sumsPath"
+
+# ---- 安装包 -------------------------------------------------------------
+$setupPath = Join-Path $outPath "SilverWolfLauncher-$version-$arch-setup.exe"
+if (-not $SkipInstaller) {
+    Write-Host ''
+    Write-Host '构建安装包…'
+    & pwsh -NoProfile -File (Join-Path $root 'scripts\installer\build-installer.ps1') `
+        -Version $version -SkipBuild -OutDir $OutDir
+    if ($LASTEXITCODE -ne 0) { Fail "安装包构建失败：$LASTEXITCODE" }
+}
+
+$setupHash = $null
+if (Test-Path $setupPath) {
+    $setupItem = Get-Item $setupPath
+    $setupHash = (Get-FileHash -Algorithm SHA256 -Path $setupPath).Hash.ToLower()
+    Write-Host "  $setupPath  ($([math]::Round($setupItem.Length / 1MB, 2)) MB)"
+}
+
 Write-Host ""
 Write-Host "发布校验契约（更新器读这一条）："
 Write-Host "  $check"
+if ($setupHash) {
+    Write-Host ""
+    Write-Host "安装包校验（独立清单，更新器不读）："
+    Write-Host "  $setupHash  $(Split-Path -Leaf $setupPath)"
+}
 Write-Host ""
 Write-Host "包内文件（MANIFEST.txt，仅供人工核对）："
 foreach ($l in $inner) { Write-Host "  $l" }
 Write-Host ""
-Write-Host "发布时需同时上传 ZIP 与 dist/checksums.txt；缺一即视为产物不完整。"
+Write-Host "发布时需同时上传 ZIP、setup.exe 与 dist/checksums.txt；缺一即视为产物不完整。"
 

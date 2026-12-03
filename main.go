@@ -20,8 +20,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"unsafe"
 
+	"github.com/wailsapp/go-webview2/webviewloader"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"golang.org/x/sys/windows"
 
 	"silver-wolf-launcher/internal/app"
 	"silver-wolf-launcher/internal/config"
@@ -118,6 +121,16 @@ func runPrivate() int {
 }
 
 func runGUI() error {
+	// WebView2 缺失时 Wails 只会记一条日志然后返回——窗口开出来是空的，
+	// 用户看到的是"启动器坏了"而不是"缺运行时"。所以在这里先探测，
+	// 给出能照着做的提示（官方下载页，不是我们自己的下载站）。
+	if ver, err := webviewloader.GetAvailableCoreWebView2BrowserVersionString(""); err != nil {
+		showWebView2Missing("")
+		return nil
+	} else {
+		log.Printf("WebView2 runtime: %s", ver)
+	}
+
 	ui, err := fs.Sub(assets, "frontend/dist")
 	if err != nil {
 		return err
@@ -178,3 +191,48 @@ const placeholderPage = `<!doctype html>
 <p><code>npm install &amp;&amp; npm run build</code></p>
 <p>然后重新构建本程序。命令行版本不受影响，可直接使用 <code>silverwolf-cli</code>。</p>
 </main></body></html>`
+
+// webView2URL 是微软官方的 WebView2 运行时下载页（Evergreen Bootstrapper 入口）。
+// 指向官方而不是自己再分发运行时：体积、更新、许可都由微软负责。
+const webView2URL = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+
+// showWebView2Missing 在缺 WebView2 时给出能照着做的提示，而不是开一个空窗口。
+//
+// 为什么不用 Wails 的错误路径：wails v3 alpha 在取得浏览器版本失败时只是
+// setupChromium() 里记一条日志就 return，窗口照开、内容空白，用户无法判断
+// 是"启动器坏了"还是"系统缺组件"。
+func showWebView2Missing(detail string) {
+	const mbYesNo = 0x00000004
+	const mbIconWarning = 0x00000030
+	const mbTopmost = 0x00040000
+
+	text := "未检测到 Microsoft Edge WebView2 运行时。\r\n\r\n" +
+		"银狼启动器的界面需要它来渲染。Windows 11 一般自带；精简版系统、" +
+		"部分 LTSC 镜像可能没有。\r\n\r\n" +
+		"点击「是」打开微软官方下载页，安装后重新启动本程序。\r\n" +
+		"命令行版本（silverwolf-cli）不依赖它。"
+	if detail != "" {
+		text += "\r\n\r\n检测信息：" + detail
+	}
+
+	title, err1 := windows.UTF16PtrFromString("银狼 · Silver Wolf")
+	body, err2 := windows.UTF16PtrFromString(text)
+	if err1 != nil || err2 != nil {
+		log.Print(text)
+		return
+	}
+	user32 := windows.NewLazySystemDLL("user32.dll")
+	ret, _, _ := user32.NewProc("MessageBoxW").Call(0,
+		uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)),
+		mbYesNo|mbIconWarning|mbTopmost)
+	if ret != 6 { // IDYES
+		return
+	}
+
+	url, err := windows.UTF16PtrFromString(webView2URL)
+	verb, err3 := windows.UTF16PtrFromString("open")
+	if err != nil || err3 != nil {
+		return
+	}
+	_ = windows.ShellExecute(0, verb, url, nil, nil, 1)
+}

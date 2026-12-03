@@ -60,9 +60,21 @@ go build -tags production -trimpath -ldflags '-H=windowsgui' -o .\bin\SilverWolf
 ### 一键构建与打包
 
 ```powershell
-pwsh -File .\build.ps1            # 前端 + CLI + 桌面端
-pwsh -File .\scripts\package.ps1  # 额外产出 dist\SilverWolfLauncher-<ver>-win-x64.zip
+pwsh -File .\build.ps1                              # 前端 + CLI + 桌面端
+pwsh -File .\scripts\package.ps1                    # ZIP + Windows 安装包
+pwsh -File .\scripts\installer\test-installer.ps1   # 装/升/卸 实机验收
 ```
+
+`dist\` 下四个产物：
+
+| 文件 | 用途 |
+|---|---|
+| `SilverWolfLauncher-<ver>-win-x64-setup.exe` | Windows 安装包 |
+| `SilverWolfLauncher-<ver>-win-x64.zip` | 便携包（解压即用） |
+| `checksums.txt` | 更新器契约：ZIP 的 SHA-256 |
+| `installer-checksums.txt` | 安装包的 SHA-256（独立清单） |
+
+安装包细节、权限边界、升级/卸载行为见 [docs/0.9.6/INSTALLER.md](docs/0.9.6/INSTALLER.md)。
 
 发布包含桌面端、LICENSE、`THIRD_PARTY_NOTICES.md`、README 与 `checksums.txt`。
 **不含** XXMI / SRMI / 3DMigoto / 服务端——那些是外部程序，由各自主渠道分发。

@@ -1,0 +1,159 @@
+name: Release
+
+# 打 tag（v0.9.6）时自动走完整发布链路；也可以在 Actions 页面手动指定 tag 重跑。
+#
+# 默认产出 **draft release**：产物齐全之后由人点发布。自动发布只在
+# workflow_dispatch 且显式勾选 publish 时发生。
+#
+# 签名是可选的：配置了 SW_SIGN_PFX / SW_SIGN_PASSWORD 或
+# SW_SIGN_THUMBPRINT 才签，没配就产出未签名包并在正文里如实写明。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的 tag（例如 v0.9.6）'
+        required: true
+      publish:
+        description: '直接发布而不是留在 draft'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: NSIS
+        run: choco install nsis -y --no-progress
+
+      - name: 版本号与 tag 一致
+        shell: pwsh
+        run: |
+          $src = Get-Content .\internal\version\version.go -Raw
+          if ($src -notmatch 'const Version = "([^"]+)"') { throw '读不到版本号' }
+          $ver = $Matches[1]
+          $tag = '${{ github.event.inputs.tag }}'
+          if (-not $tag) { $tag = '${{ github.ref_name }}' }
+          if ($tag -ne "v$ver") {
+            throw "tag=$tag 与 internal/version 的 $ver 不一致：先改版本号再打 tag"
+          }
+          Write-Host "版本 $ver / tag $tag 一致"
+
+      - name: 前端依赖
+        working-directory: frontend
+        run: npm ci
+
+      - name: 前端检查与单测
+        working-directory: frontend
+        run: |
+          npm run check
+          npm test
+
+      - name: Go 测试
+        run: go test ./...
+
+      # build.ps1 缺前端依赖时会自己 npm ci 并在 exe 里校验资源确实嵌进去了
+      - name: 构建 + 打包（ZIP + setup.exe）
+        shell: pwsh
+        run: .\scripts\package.ps1
+
+      - name: 校验发布契约
+        shell: pwsh
+        run: .\scripts\verify-release.ps1 -SkipRebuild
+
+      - name: 安装包验收
+        shell: pwsh
+        run: .\scripts\installer\test-installer.ps1
+
+      # ---- 可选签名 ----------------------------------------------------
+      - name: 写入签名证书
+        if: ${{ secrets.SW_SIGN_PFX_BASE64 != '' }}
+        shell: pwsh
+        run: |
+          $p = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+          [System.IO.File]::WriteAllBytes($p, [Convert]::FromBase64String('${{ secrets.SW_SIGN_PFX_BASE64 }}'))
+          "SW_SIGN_PFX=$p" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: 签名产物
+        if: ${{ secrets.SW_SIGN_PFX_BASE64 != '' || secrets.SW_SIGN_THUMBPRINT != '' }}
+        shell: pwsh
+        env:
+          SW_SIGN_PASSWORD: ${{ secrets.SW_SIGN_PASSWORD }}
+          SW_SIGN_THUMBPRINT: ${{ secrets.SW_SIGN_THUMBPRINT }}
+        run: |
+          . .\scripts\signing.ps1
+          $exe = Get-ChildItem dist\*-setup.exe | Select-Object -First 1
+          Invoke-SignIfConfigured -Path @($exe.FullName)
+          $h = (Get-FileHash -Algorithm SHA256 $exe.FullName).Hash.ToLower()
+          "$h  $($exe.Name)" | Set-Content dist\installer-checksums.txt -Encoding utf8
+
+      # ---- 发布 --------------------------------------------------------
+      - name: 生成发布说明
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path .\internal\version\version.go -Pattern 'const Version = "([^"]+)"').Matches.Groups[1].Value
+          $notes = Join-Path $env:RUNNER_TEMP 'notes.md'
+          @"
+          ## Silver Wolf Launcher $ver
+
+          ### 下载哪个
+          - **装到系统里**：`SilverWolfLauncher-$ver-win-x64-setup.exe`
+          - **便携运行 / 排障**：`SilverWolfLauncher-$ver-win-x64.zip`
+
+          ### 安装包做了什么
+          - 装到 `%LOCALAPPDATA%\Programs\SilverWolfLauncher`，**不需要管理员权限**
+          - 只写 HKCU 与当前用户快捷方式，不碰 HKLM / 系统代理 / hosts / 证书存储 / Defender 排除项
+          - 配置与日志在 `%APPDATA%\SilverWolfLauncher`，升级与卸载都不删除
+          - 包里只有本程序与文档；XXMI / SRMI / 3DMigoto / March7thHoney / 游戏本体需要自行获取
+
+          ### 签名状态
+          本仓库目前没有有效的 Authenticode 证书，产物**未签名**。首次运行 Windows 可能显示
+          "未知发布者"。下载后请用 `checksums.txt` / `installer-checksums.txt` 核对 SHA-256。
+
+          ### Defender 可能报毒
+          启动器包含 DLL 注入与进程读写实现（私服/官方服切换依赖它们），Defender 的行为启发式
+          可能判为 `Behavior:Win32/DefenseEvasion`。这是注入能力本身带来的误报，不是安装包被篡改：
+          请核对 SHA-256，不要通过关闭 Defender 或添加排除项来"解决"。
+          "@ | Set-Content $notes -Encoding utf8
+          "NOTES=$notes" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: 创建 Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = '${{ github.event.inputs.tag }}'
+          if (-not $tag) { $tag = '${{ github.ref_name }}' }
+          $draft = '--draft'
+          if ('${{ github.event.inputs.publish }}' -eq 'true') { $draft = '' }
+          gh release create $tag `
+            (Get-ChildItem dist\*.zip).FullName `
+            (Get-ChildItem dist\*-setup.exe).FullName `
+            dist\checksums.txt `
+            dist\installer-checksums.txt `
+            --title "Silver Wolf Launcher $($tag.TrimStart('v'))" `
+            --notes-file $env:NOTES `
+            $draft
