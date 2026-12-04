@@ -109,7 +109,7 @@ export function deriveUpdateView(input: UpdateInput): UpdateView {
     if (!staged.verified) {
       view.reason = '下载的包未通过校验，不能应用'
     } else if (!trustConfigured) {
-      view.reason = '未配置发布签名公钥，应用更新已禁用'
+      view.reason = '当前构建未内置发布公钥，应用更新已禁用'
     } else if (!staged.signed) {
       view.reason = '该下载未通过签名验证，不能应用'
     } else if (sessionBlocks) {

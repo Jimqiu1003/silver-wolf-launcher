@@ -115,9 +115,9 @@ func DefaultFeatureStatuses() []FeatureStatus {
 		{Feature: FeatureDownloads, Readiness: ReadySupported,
 			Message: "下载队列可用：断点续传按 If-Range 校验，完成后比对 SHA256"},
 
-		// 依据：CheckUpdate / DownloadUpdate / ApplyUpdate（update.go）。
+		// 依据：CheckUpdate / DownloadUpdate / ApplyUpdate（update.go）+ R6-04 签名清单。
 		{Feature: FeatureUpdates, Readiness: ReadySupported,
-			Message: "更新检查与下载可用；替换程序需先配置发布签名公钥"},
+			Message: "更新检查、下载与 Ed25519 签名校验可用；替换程序需先结束会话"},
 
 		// 依据：0.9.5 补入的写入点（会话、服务端、组件检查、Profile、MOD）
 		// + 原有下载写入点，Activity() 读 operations 表。

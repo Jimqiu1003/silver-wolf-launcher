@@ -17,7 +17,7 @@ Windows 上的《崩坏：星穹铁道》本地私服启动管理器。**一条�
 | **P4** | **服务端管理（多版本切换、日志流、端口守卫）** | ✅ **完成** |
 | **P5** | **桌面 UI（Wails v3 + Svelte，四页面）** | ✅ **完成** |
 | **R1–R5** | **稳定性整改（会话/身份/网络/注入证书/工程）** | ✅ **完成 0.7.0** |
-| P6 | 更新与打包 | ← 下一个 |
+| **P6** | **更新与打包（GitHub Releases、Ed25519 签名清单、安装包）** | ✅ **完成 0.9.9** |
 
 实测（2026-11-29，Clash 开着 TUN，全程未改动它、也未改系统代理）：
 
@@ -114,6 +114,29 @@ pwsh -File .\scripts\installer\test-installer.ps1   # 装/升/卸 实机验收
 %AppData%\SilverWolfLauncher\logs\proxy-YYYYMMDD.jsonl    请求级
 %AppData%\SilverWolfLauncher\logs\session-*.log           会话级
 ```
+
+---
+
+## 自更新与签名
+
+发布渠道只有一条：**GitHub Releases**。客户端检查版本、下载 ZIP、校验、替换、回滚。
+
+两件事分开做，不合并：
+
+| 检查 | 依据 | 证明什么 |
+|---|---|---|
+| `checksums.txt` 摘要比对 | 与 ZIP 同源 | 完整性 |
+| `manifest.json` + `manifest.sig` | 内置 Ed25519 公钥 | 真实性 |
+| 会话空闲 + 跨进程锁 + 下载记录 `signed` | 后端闸门 | 授权 |
+
+公钥编译在二进制里（`internal/update/signature.go`），私钥只在发布机与 GitHub Actions
+secret `SW_ED25519_PRIVATE_KEY` 中，不进仓库、不进产物。签名不符、清单缺失、摘要或大小
+对不上、版本不一致——全部拒绝下载，没有「跳过校验」开关。
+
+Authenticode 暂不购买证书，也不生成自签证书冒充发布者；安装包首次运行会有 SmartScreen
+提示，用 `checksums.txt` / `installer-checksums.txt` 核对即可。
+
+威胁模型、密钥保管、轮换步骤与已知剩余风险见 [docs/UPDATE-TRUST.md](docs/UPDATE-TRUST.md)。
 
 ---
 

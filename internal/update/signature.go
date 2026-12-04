@@ -62,23 +62,31 @@ func (t Trust) Configured() bool { return len(t.Keys) > 0 }
 
 // productionPublicKeyHex 是生产发布公钥（ed25519，32 字节十六进制）。
 //
-// **当前为空**：项目还没有生成生产签名密钥，按 Issue #4 的要求，
-// 在这种情况下应用更新保持禁用，而不是降级为「只校验 SHA-256」。
-// 生成与启用生产密钥需要项目所有者授权，记录在 Issue #3。
-const productionPublicKeyHex = ""
+// 对应私钥只在发布机与 GitHub Actions secret（SW_ED25519_PRIVATE_KEY）里，
+// 不进入本仓库、不进构建产物、不被运行时接触。
+//
+// 改动这把钥匙等于换信任根：已发布的旧版本无法验证新钥签名的清单，
+// 因此轮换必须「新版本先内置新旧两把，过渡一个版本后再删旧钥」，
+// 见 docs/UPDATE-TRUST.md。
+const productionPublicKeyHex = "d9bf9bdda5d2ea327f509e35ee336842952e0ccf111db239c8bc7edf0d2a13fd"
 
 // DefaultTrust 返回编译期确定的信任根。
 func DefaultTrust() Trust {
-	raw := strings.TrimSpace(productionPublicKeyHex)
+	return trustFromHex(productionPublicKeyHex, "生产公钥")
+}
+
+// trustFromHex 解析十六进制公钥。抽出来是为了能测「空」「格式非法」两条路径：
+// 配错了必须变成「没有信任根」，而不是悄悄退化成不做校验。
+func trustFromHex(raw, source string) Trust {
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return Trust{Note: "未配置生产签名公钥"}
 	}
 	b, err := hex.DecodeString(raw)
 	if err != nil || len(b) != ed25519.PublicKeySize {
-		// 配错了也不能退化成「无校验」——那样等于关掉安全检查
 		return Trust{Note: "生产签名公钥格式非法"}
 	}
-	return Trust{Keys: []ed25519.PublicKey{ed25519.PublicKey(b)}, Note: "生产公钥"}
+	return Trust{Keys: []ed25519.PublicKey{ed25519.PublicKey(b)}, Note: source}
 }
 
 // CanonicalJSON 返回用于签名的规范字节。

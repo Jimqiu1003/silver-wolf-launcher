@@ -160,12 +160,12 @@ func (l *Launcher) ApplyUpdate() (UpdateProgress, error) {
 		return UpdateProgress{}, fmt.Errorf("没有可应用的更新：需要先下载并校验，且版本要高于当前 %s", version.Version)
 	}
 
-	// 真实性闸门：没有生产签名公钥时，应用更新整体禁用。
-	// 这不是「跳过校验」，而是「这个功能当前不可用」——记录在 Issue #3。
+	// 真实性闸门：没有可用的生产公钥时，应用更新整体禁用。
+	// 公钥已随发布版本内置，这条只在二进制被改坏（公钥格式非法）时触发。
 	trust := l.updateChecker().Trust
 	if !trust.Configured() {
 		return UpdateProgress{}, fmt.Errorf(
-			"%w（%s）。\n  下载与校验可用，替换需要先配置发布签名公钥；见 Issue #3",
+			"%w（%s）。\n  这是构建配置问题：正式发布的二进制必须内置有效的发布公钥",
 			update.ErrNoTrustRoot, trust.Note)
 	}
 	if !rec.Signed {

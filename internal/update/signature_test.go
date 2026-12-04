@@ -133,14 +133,41 @@ func TestMatchAsset(t *testing.T) {
 	}
 }
 
-// 生产信任根当前必须为空——没配就是没配，不能悄悄放行。
-func TestDefaultTrustIsNotConfigured(t *testing.T) {
+// 生产信任根必须恰好是一把 32 字节公钥。
+//
+// 这条测试从「必须为空」翻转成了「必须已配置」：Ed25519 信任链落地后，
+// 空公钥意味着所有发布都无法验证，等于把更新功能关掉——那才是回归。
+func TestDefaultTrustIsConfigured(t *testing.T) {
 	tr := DefaultTrust()
-	if tr.Configured() {
-		t.Fatal("仓库里不应存在生产签名公钥；生成密钥需要所有者授权")
+	if !tr.Configured() {
+		t.Fatalf("生产公钥缺失（%s）：应用更新会整体不可用", tr.Note)
+	}
+	if len(tr.Keys) != 1 {
+		t.Fatalf("生产信任根应恰好一把公钥，实际 %d", len(tr.Keys))
+	}
+	if len(tr.Keys[0]) != ed25519.PublicKeySize {
+		t.Fatalf("公钥长度应为 %d，实际 %d", ed25519.PublicKeySize, len(tr.Keys[0]))
 	}
 	if tr.Note == "" {
-		t.Fatal("应说明为什么不可用")
+		t.Fatal("应说明信任根来源")
+	}
+}
+
+// 配错格式时不能退化成「无校验」。
+func TestTrustFromHexRejectsMalformed(t *testing.T) {
+	for name, raw := range map[string]string{
+		"空":        "",
+		"非十六进制":    "zzzz",
+		"长度不足":     "abcd",
+		"长度超出32字节": "d9bf9bdda5d2ea327f509e35ee336842952e0ccf111db239c8bc7edf0d2a13fd00",
+	} {
+		tr := trustFromHex(raw, "测试")
+		if tr.Configured() {
+			t.Errorf("%s: 非法公钥不应产生可用信任根", name)
+		}
+		if tr.Note == "" {
+			t.Errorf("%s: 应说明为什么不可用", name)
+		}
 	}
 }
 

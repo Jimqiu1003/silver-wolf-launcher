@@ -5,8 +5,12 @@ name: Release
 # 默认产出 **draft release**：产物齐全之后由人点发布。自动发布只在
 # workflow_dispatch 且显式勾选 publish 时发生。
 #
-# 签名是可选的：配置了 SW_SIGN_PFX_BASE64 / SW_SIGN_PASSWORD 或
-# SW_SIGN_THUMBPRINT 才签，没配就产出未签名包并在正文里如实写明。
+# 两条签名是两件事，别混：
+#   - Ed25519（manifest.json + manifest.sig）：**硬门槛**。生产公钥内置在
+#     internal/update/signature.go，缺了签名客户端会拒绝下载，所以缺 secret
+#     直接失败，不产出「能装、但不能自更新」的包。
+#   - Authenticode（setup.exe）：**可选**。配了 SW_SIGN_PFX_BASE64 /
+#     SW_SIGN_PASSWORD 或 SW_SIGN_THUMBPRINT 才签，没配就如实写未签名。
 #
 # 注意：secrets 上下文不能出现在 step 的 if 里（只有 github/needs/strategy/
 # matrix/job/runner/env/vars/steps/inputs 可用）。写成 if: secrets.X != '' 会让
@@ -20,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '要发布的 tag（例如 v0.9.7）'
+        description: '要发布的 tag（例如 v0.9.9）'
         required: true
       publish:
         description: '直接发布而不是留在 draft'
@@ -105,7 +109,7 @@ jobs:
         shell: pwsh
         run: .\scripts\installer\test-installer.ps1
 
-      # ---- 可选签名 ----------------------------------------------------
+      # ---- 可选的 Authenticode 签名 -------------------------------------
       - name: 写入签名证书
         if: env.SW_SIGN_PFX_BASE64 != ''
         shell: pwsh
@@ -124,12 +128,57 @@ jobs:
           $h = (Get-FileHash -Algorithm SHA256 $exe.FullName).Hash.ToLower()
           "$h  $($exe.Name)" | Set-Content dist\installer-checksums.txt -Encoding utf8
 
+      # ---- Ed25519 发布签名（硬门槛）------------------------------------
+      # 顺序放在所有会改动产物的步骤之后：签名覆盖 ZIP 的最终字节，
+      # 之后再有人重打包，签名就会对不上（客户端会拒绝，方向是安全的）。
+      #
+      # 私钥只经环境变量进入 runner，不写进命令行参数（argv 会出现在
+      # 进程列表和诊断日志里），用完随 runner 销毁。
+      - name: 写入发布私钥
+        shell: pwsh
+        env:
+          SW_ED25519_PRIVATE_KEY: ${{ secrets.SW_ED25519_PRIVATE_KEY }}
+        run: |
+          if (-not $env:SW_ED25519_PRIVATE_KEY) {
+            throw '缺少 secret SW_ED25519_PRIVATE_KEY：Ed25519 签名是发布硬门槛，没有它不要发版'
+          }
+          $p = Join-Path $env:RUNNER_TEMP 'release.ed25519'
+          Set-Content -LiteralPath $p -Value $env:SW_ED25519_PRIVATE_KEY.Trim() -Encoding ascii -NoNewline
+          "SW_ED25519_KEY=$p" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: 生成签名清单并交叉校验
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem dist\*.zip | Select-Object -First 1).FullName
+          go run ./cmd/sign-release -key $env:SW_ED25519_KEY -asset $zip -out dist
+          if ($LASTEXITCODE -ne 0) { throw "sign-release 失败：$LASTEXITCODE" }
+
+          # sign-release 已用派生出的公钥自检过一次；这里再对齐一次发布契约，
+          # 防止 manifest 描述的东西和 checksums.txt / 实际上传的 ZIP 不是同一个。
+          $m = Get-Content dist\manifest.json -Raw | ConvertFrom-Json
+          $parts = @(((Get-Content dist\checksums.txt -Raw).Trim() -split '\s+'))
+          if ($parts.Count -ne 2) { throw 'checksums.txt 格式异常' }
+          if ($m.sha256 -ne $parts[0].ToLower()) { throw "manifest 摘要与 checksums.txt 不一致" }
+          if ($m.assetName -ne $parts[1]) { throw "manifest 资产名与 checksums.txt 不一致" }
+          $actual = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLower()
+          if ($m.sha256 -ne $actual) { throw "manifest 摘要与 ZIP 实际 SHA-256 不一致" }
+
+          # 公钥指纹写进发布说明，供人工核对「这个包是不是我的钥匙签的」
+          $pubHex = (Select-String -Path .\internal\update\signature.go -Pattern 'const productionPublicKeyHex = "([0-9a-f]{64})"').Matches.Groups[1].Value
+          if (-not $pubHex) { throw '读不到内置发布公钥' }
+          $fp = [Convert]::ToHexString(
+            [Security.Cryptography.SHA256]::HashData([Convert]::FromHexString($pubHex))
+          ).ToLower()
+          "SW_SIGN_FP=$fp" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "签名完成，公钥指纹 $fp"
+
       # ---- 发布 --------------------------------------------------------
       - name: 生成发布说明
         shell: pwsh
         run: |
           $ver = (Select-String -Path .\internal\version\version.go -Pattern 'const Version = "([^"]+)"').Matches.Groups[1].Value
           $signed = if ($env:SW_SIGN_PFX_BASE64 -or $env:SW_SIGN_THUMBPRINT) { '已签名' } else { '**未签名**' }
+          $fp = $env:SW_SIGN_FP
           $notes = Join-Path $env:RUNNER_TEMP 'notes.md'
           @"
           ## Silver Wolf Launcher $ver
@@ -144,9 +193,17 @@ jobs:
           - 配置与日志在 ``%APPDATA%\SilverWolfLauncher``，升级与卸载都不删除
           - 包里只有本程序与文档；XXMI / SRMI / 3DMigoto / March7thHoney / 游戏本体需自行获取
 
-          ### 签名状态
-          本次产物：$signed。没有有效证书时不生成自签证书、也不在说明里声称已签。
-          下载后用 ``checksums.txt``（ZIP）或 ``installer-checksums.txt``（安装包）核对 SHA-256。
+          ### 更新签名（Ed25519）
+          本次发布带 ``manifest.json`` 与 ``manifest.sig``，由离线发布私钥签名，
+          客户端内置公钥（SHA-256 指纹 ``$fp``）验证。签名不符、清单缺失或摘要对不上，
+          客户端都会拒绝下载——这是自更新的真实性闸门，不是可选项。
+
+          核对方式：``manifest.json`` 里的 ``sha256`` 必须等于 ``checksums.txt`` 里 ZIP 的摘要。
+
+          ### Authenticode 签名状态
+          本次安装包：$signed。没有有效证书时不生成自签证书、也不在说明里声称已签。
+          首次运行可能出现 SmartScreen 提示；下载后用 ``checksums.txt``（ZIP）或
+          ``installer-checksums.txt``（安装包）核对 SHA-256。
 
           ### Defender 可能报毒
           启动器包含 DLL 注入与进程读写实现（官方服 / 私服切换依赖它们），Defender 的行为启发式
@@ -167,6 +224,8 @@ jobs:
           $assets += (Get-ChildItem dist\*-setup.exe).FullName
           $assets += (Join-Path $PWD 'dist\checksums.txt')
           $assets += (Join-Path $PWD 'dist\installer-checksums.txt')
+          $assets += (Join-Path $PWD 'dist\manifest.json')
+          $assets += (Join-Path $PWD 'dist\manifest.sig')
 
           # 幂等：已存在就补资产，不因为"Release already exists"把作业判红
           gh release view $tag *> $null
