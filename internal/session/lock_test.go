@@ -11,6 +11,7 @@ import (
 // 同一进程里连续取锁也必须互斥——共享模式 0 是进程级的，
 // 换句话说连自己都抢不到，这正是我们要的语义。
 func TestLockExclusive(t *testing.T) {
+	useTempStatusDir(t)
 	l1, err := AcquireLock()
 	if err != nil {
 		t.Fatalf("第一次取锁应成功: %v", err)
@@ -31,6 +32,7 @@ func TestLockExclusive(t *testing.T) {
 }
 
 func TestLockReleaseIsIdempotent(t *testing.T) {
+	useTempStatusDir(t)
 	l, err := AcquireLock()
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +44,7 @@ func TestLockReleaseIsIdempotent(t *testing.T) {
 }
 
 func TestStatusRoundTrip(t *testing.T) {
+	useTempStatusDir(t)
 	t.Cleanup(func() { _ = ClearStatus() })
 	_ = ClearStatus()
 
@@ -94,6 +97,7 @@ func TestStatusRoundTrip(t *testing.T) {
 // 把读取失败折叠成 false，会让「状态读不出来」被上层理解成「当前空闲」，
 // 进而允许替换正在运行的程序。断言已按修正后的行为更新。
 func TestReadStatusReportsCorruptFile(t *testing.T) {
+	useTempStatusDir(t)
 	t.Cleanup(func() { _ = ClearStatus() })
 	p := StatusPath()
 	if err := os.WriteFile(p, []byte("{not json"), 0o600); err != nil {

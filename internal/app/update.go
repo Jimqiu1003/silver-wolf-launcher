@@ -88,10 +88,17 @@ func updatesDir() (string, error) {
 //
 // 只做「取到本地并验证」这一步，不替换任何东西。
 // 校验和不符、清单缺失、包里没有可执行文件，都会在这里失败。
+//
+// 超时策略是**停滞超时**而不是总时长：13 MB 的包在 100 KB/s 下要两分多钟，
+// 固定 5 分钟总超时会让慢网在最后几百 KB 失败（0.9.9 实测过一次）。
+// 只要还在收字节就一直等，连续 downloadStallTimeout 没有进展才放弃。
 func (l *Launcher) DownloadUpdate() (UpdateProgress, error) {
 	c := l.updateChecker()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	stall := time.AfterFunc(downloadStallTimeout, cancel)
+	defer stall.Stop()
 
 	st := c.Status(ctx)
 	if st.Error != "" {
@@ -109,13 +116,24 @@ func (l *Launcher) DownloadUpdate() (UpdateProgress, error) {
 	if err != nil {
 		return UpdateProgress{}, err
 	}
+	// 先看发布里有没有签名清单，再花几分钟下载：缺清单的包下载完也过不了闸门。
+	if err := requireSignaturePlan(c.Trust, plan); err != nil {
+		return UpdateProgress{}, err
+	}
 
 	dir, err := updatesDir()
 	if err != nil {
 		return UpdateProgress{}, err
 	}
-	staged, err := update.Fetch(ctx, c, plan, dir)
+	staged, err := update.FetchWith(ctx, c, plan, dir, update.FetchOptions{
+		Progress: func(int64, int64) { stall.Reset(downloadStallTimeout) },
+	})
 	if err != nil {
+		if ctx.Err() != nil {
+			return UpdateProgress{}, fmt.Errorf(
+				"下载停滞超过 %s，已放弃这次更新；网络恢复后重试即可，暂存目录不会留下半成品",
+				downloadStallTimeout)
+		}
 		return UpdateProgress{}, err
 	}
 	return UpdateProgress{
@@ -123,6 +141,39 @@ func (l *Launcher) DownloadUpdate() (UpdateProgress, error) {
 		Stage:   "downloaded",
 		Message: "已下载并校验通过：" + staged.Exe,
 	}, nil
+}
+
+// downloadStallTimeout 是「多久没有任何字节进展就放弃」。
+//
+// 取值兼顾两件事：慢网（100 KB/s 下每块都有 64 KiB 回调，远小于 90 秒）
+// 与解压阶段（解压期间没有进度回调，512 MB 上限在慢盘上也要留出余量）。
+const downloadStallTimeout = 90 * time.Second
+
+// readStagedUpdate 找出「比当前版本新、且已校验」的下载记录。
+//
+// 没有就返回 nil：界面据此保持「应用并重启」禁用。
+// 判定与 ApplyUpdate 用的是同一个 update.BestApplicable，不另立一套规则——
+// 否则会出现「按钮可点、点了却被后端拒绝」的不一致。
+func readStagedUpdate(dir, current string) *StagedUpdate {
+	rec, ok, err := update.BestApplicable(dir, current)
+	if err != nil || !ok {
+		return nil
+	}
+	return &StagedUpdate{Version: rec.Version, Signed: rec.Signed, Verified: rec.Verified}
+}
+
+// requireSignaturePlan 在配置了信任根时要求发布必须带签名清单。
+//
+// 这是「下载前」的闸门，和 Fetch 里的校验互补：
+// 发布缺清单时不必先下 13 MB 再失败。
+func requireSignaturePlan(trust update.Trust, plan update.Plan) error {
+	if !trust.Configured() {
+		return nil
+	}
+	if plan.ManifestURL == "" || plan.SignatureURL == "" {
+		return fmt.Errorf("发布缺少 manifest.json / manifest.sig：客户端已内置发布公钥，无法验证真实性的包不下载")
+	}
+	return nil
 }
 
 // ApplyUpdate 用已下载的版本替换当前程序，然后退出。

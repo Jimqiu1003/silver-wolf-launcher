@@ -130,6 +130,8 @@ export interface State {
   components: ComponentRow[]
   update: UpdateStatus
   updateTrustConfigured: boolean
+  /** 已下载待应用的版本；没有时后端省略该字段 */
+  updateStaged?: { version: string; signed: boolean; verified: boolean }
   config: Settings
 }
 

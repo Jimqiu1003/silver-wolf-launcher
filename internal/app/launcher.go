@@ -195,8 +195,21 @@ type State struct {
 	Update     update.Status  `json:"update"`
 	// UpdateTrustConfigured 报告是否配置了发布签名公钥。
 	// 未配置时界面必须禁用「应用更新」（后端也只认这一条）。
-	UpdateTrustConfigured bool          `json:"updateTrustConfigured"`
-	Config                config.Config `json:"config"`
+	UpdateTrustConfigured bool `json:"updateTrustConfigured"`
+	// UpdateStaged 是「已下载、待应用」的版本；没有则为 nil。
+	// 界面靠它点亮「应用并重启」——之前这个字段不存在，按钮永远不可点。
+	UpdateStaged *StagedUpdate `json:"updateStaged,omitempty"`
+	Config       config.Config `json:"config"`
+}
+
+// StagedUpdate 是快照里对「已下载版本」的最小描述。
+//
+// 只暴露判定按钮需要的三项：版本、是否通过签名、是否通过校验。
+// 路径与摘要留在下载记录里，界面不需要，也不该由界面决定用哪个。
+type StagedUpdate struct {
+	Version  string `json:"version"`
+	Signed   bool   `json:"signed"`
+	Verified bool   `json:"verified"`
 }
 
 // ServerRun 描述**正在运行**的那个服务端进程的身份。
@@ -375,6 +388,10 @@ func (l *Launcher) Snapshot() (State, error) {
 	// 更新状态：只读缓存，不在这里发网络请求
 	st.Update = l.updateStatus()
 	st.UpdateTrustConfigured = l.updateChecker().Trust.Configured()
+	// 已下载待应用的版本：只读暂存目录，同样不发网络请求
+	if dir, err := updatesDir(); err == nil {
+		st.UpdateStaged = readStagedUpdate(dir, version.Version)
+	}
 
 	// 会话状态：以会话进程写的共享状态为准。
 	// 同时把「读不出来」如实标成 unknown —— 不能让它显示成「空闲」，

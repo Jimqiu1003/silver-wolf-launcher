@@ -16,6 +16,8 @@ const lockHolderEnv = "SW_LOCK_HOLDER"
 
 func TestLockAcrossProcesses(t *testing.T) {
 	if os.Getenv(lockHolderEnv) == "1" {
+		// 子进程不再设 AppData：必须沿用父进程给的临时目录，
+		// 否则两边操作的不是同一把锁，测试会「通过」但什么也没验证。
 		l, err := AcquireLock()
 		if err != nil {
 			os.Exit(3) // 子进程自己都抢不到，父进程会看到并报错
@@ -27,6 +29,7 @@ func TestLockAcrossProcesses(t *testing.T) {
 		os.Exit(0)
 	}
 
+	useTempStatusDir(t)
 	t.Cleanup(func() { _ = ClearStatus() })
 	_ = ClearStatus()
 

@@ -33,6 +33,9 @@
   // 按钮可点与否统一由 deriveUpdateView 决定，后端另有同样的拦截
   $: updateView = deriveUpdateView({
     status: up,
+    // 已下载待应用的版本由后端快照给出。之前这里没传 staged，
+    // 于是「应用并重启」永远判定为不可点——自更新在界面上走不完。
+    staged: state.updateStaged,
     sessionActive: !!state.running?.session,
     sessionUnknown: state.running?.sessionPhase === 'unknown',
     busy: !!busy || checking,
