@@ -151,6 +151,16 @@ describe('更新面板的确认与进度', () => {
     expect(findButton('下载并校验')).toBeUndefined()
   })
 
+  it('还没检查过时不重复说两遍「尚未检查」', () => {
+    render(LauncherUpdate, {
+      props: { state: stateWith({ update: { ...STATUS, latest: '', available: false } }), onRefresh: async () => {} },
+    })
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('还没检查过上游')
+    // 只允许出现一次：状态句说过了，下面那行再说就是噪音
+    expect(text.split('还没检查过上游').length - 1).toBe(1)
+  })
+
   it('校验阶段不假装有百分比', () => {
     render(LauncherUpdate, {
       props: {

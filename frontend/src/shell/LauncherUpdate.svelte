@@ -223,7 +223,7 @@
     </div>
   {/if}
 
-  {#if updateView.reason}
+  {#if updateView.reason && updateView.phase !== 'idle'}
     <p class="note" data-tone="warn">{updateView.reason}</p>
   {/if}
 
