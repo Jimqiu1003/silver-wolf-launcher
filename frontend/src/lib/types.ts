@@ -132,6 +132,10 @@ export interface State {
   updateTrustConfigured: boolean
   /** 已下载待应用的版本；没有时后端省略该字段 */
   updateStaged?: { version: string; signed: boolean; verified: boolean }
+  /** 仅下载/校验进行中存在；stage 为 downloading 或 verifying */
+  updateDownload?: { stage: string; done: number; total: number }
+  /** 程序旁是否存在上一版备份（决定要不要显示回退入口） */
+  canRollback: boolean
   config: Settings
 }
 

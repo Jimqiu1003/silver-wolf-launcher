@@ -124,6 +124,7 @@ function baseState(over: Record<string, unknown> = {}) {
       error: '',
     },
     updateTrustConfigured: true,
+    canRollback: true,
     config: {
       gamePath: '',
       serverPath: '',

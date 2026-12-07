@@ -11,6 +11,30 @@ import (
 	"silver-wolf-launcher/internal/update"
 )
 
+// 进度是跨协程读写（下载回调写、快照轮询读），返回值必须是副本。
+func TestDownloadStateRoundTrip(t *testing.T) {
+	l := &Launcher{}
+	if got := l.downloadState(); got != nil {
+		t.Fatalf("初始应为 nil: %+v", got)
+	}
+
+	l.setDownloadState(&UpdateDownloadState{Stage: "downloading", Done: 10, Total: 100})
+	got := l.downloadState()
+	if got == nil || got.Stage != "downloading" || got.Done != 10 || got.Total != 100 {
+		t.Fatalf("读回不一致: %+v", got)
+	}
+
+	got.Done = 999
+	if l.downloadState().Done != 10 {
+		t.Fatal("downloadState 应返回副本")
+	}
+
+	l.setDownloadState(nil)
+	if got := l.downloadState(); got != nil {
+		t.Fatalf("清空后应为 nil: %+v", got)
+	}
+}
+
 // 快照必须报出「已下载待应用」的版本，否则界面不会点亮「应用并重启」。
 func TestReadStagedUpdate(t *testing.T) {
 	root := t.TempDir()

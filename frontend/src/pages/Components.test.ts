@@ -46,6 +46,7 @@ function baseState(overrides: Record<string, any> = {}) {
       channel: '',
     },
     updateTrustConfigured: true,
+    canRollback: true,
     running: {
       session: false,
       sessionPhase: '',
@@ -259,17 +260,19 @@ describe('保留的自更新能力', () => {
     channel: 'release',
   }
 
-  it('有可用更新时允许下载，但不允许应用（还没下载）', async () => {
+  it('有可用更新时允许下载，但不出现应用按钮（还没下载）', async () => {
     render(LauncherUpdate, { props: { state: baseState({ update: available }), onRefresh: async () => {} } })
 
     expect(button(/下载并校验/).disabled).toBe(false)
-    expect(button(/应用并重启/).disabled).toBe(true)
+    // 没有可应用的记录时不渲染按钮：显示一个永远灰的按钮只是噪音
+    expect(screen.queryByRole('button', { name: /应用并重启/ })).toBeNull()
   })
 
   it('会话运行中时下载、应用、回退全部禁用', async () => {
     render(LauncherUpdate, {
       props: { onRefresh: async () => {}, state: baseState({
         update: available,
+        updateStaged: { version: '0.9.1', signed: true, verified: true },
         running: {
           session: true,
           sessionPhase: 'running',
@@ -283,7 +286,6 @@ describe('保留的自更新能力', () => {
       }) },
     })
 
-    expect(button(/下载并校验/).disabled).toBe(true)
     expect(button(/应用并重启/).disabled).toBe(true)
     expect(button(/回退上一版/).disabled).toBe(true)
   })

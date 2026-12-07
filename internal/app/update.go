@@ -84,6 +84,35 @@ func updatesDir() (string, error) {
 	return filepath.Join(dir, "updates"), nil
 }
 
+// UpdateDownloadState 是一次下载的实时进度。
+//
+// Stage 只有两个值：downloading（在收字节）与 verifying（字节收完了，
+// 正在验签与解压）。后者不报百分比——这一步没有可细分的进度，
+// 给一个假的百分比反而会让界面在 99% 停住不动。
+type UpdateDownloadState struct {
+	Stage string `json:"stage"`
+	Done  int64  `json:"done"`
+	Total int64  `json:"total"`
+}
+
+// setDownloadState 写入进度；传 nil 表示结束（成功或失败都清）。
+func (l *Launcher) setDownloadState(st *UpdateDownloadState) {
+	l.updMu.Lock()
+	defer l.updMu.Unlock()
+	l.upd = st
+}
+
+// downloadState 返回进度副本，避免调用方拿着指针读到一个正在被改的结构。
+func (l *Launcher) downloadState() *UpdateDownloadState {
+	l.updMu.Lock()
+	defer l.updMu.Unlock()
+	if l.upd == nil {
+		return nil
+	}
+	cp := *l.upd
+	return &cp
+}
+
 // DownloadUpdate 下载并校验最新版本，解压到暂存目录。
 //
 // 只做「取到本地并验证」这一步，不替换任何东西。
@@ -125,8 +154,20 @@ func (l *Launcher) DownloadUpdate() (UpdateProgress, error) {
 	if err != nil {
 		return UpdateProgress{}, err
 	}
+	l.setDownloadState(&UpdateDownloadState{Stage: "downloading"})
+	defer l.setDownloadState(nil)
+
 	staged, err := update.FetchWith(ctx, c, plan, dir, update.FetchOptions{
-		Progress: func(int64, int64) { stall.Reset(downloadStallTimeout) },
+		Progress: func(done, total int64) {
+			stall.Reset(downloadStallTimeout)
+			stage := "downloading"
+			// 字节收完后还有验签与解压：这一步没有可细分的进度，
+			// 只报阶段，不报百分比。
+			if total > 0 && done >= total {
+				stage = "verifying"
+			}
+			l.setDownloadState(&UpdateDownloadState{Stage: stage, Done: done, Total: total})
+		},
 	})
 	if err != nil {
 		if ctx.Err() != nil {
@@ -160,6 +201,18 @@ func readStagedUpdate(dir, current string) *StagedUpdate {
 		return nil
 	}
 	return &StagedUpdate{Version: rec.Version, Signed: rec.Signed, Verified: rec.Verified}
+}
+
+// hasRollbackBackup 判断程序旁边是否有上一版（<exe>.old）。
+//
+// 只读一次 stat，不读文件内容；快照每两秒跑一次，代价可以忽略。
+func hasRollbackBackup() bool {
+	exe, err := win.ExePath()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(exe + ".old")
+	return err == nil
 }
 
 // requireSignaturePlan 在配置了信任根时要求发布必须带签名清单。

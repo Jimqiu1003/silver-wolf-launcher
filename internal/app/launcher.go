@@ -54,6 +54,12 @@ type Launcher struct {
 	repo  *store.Repository
 	dl    *downloads.Queue
 	dlErr error
+
+	// 更新包的下载进度。DownloadUpdate 是同步调用（Wails 侧 await 到结束），
+	// 界面靠每两秒一次的 Snapshot 轮询看到进展——没有事件通道，
+	// 也不想为一个进度条引入一条新的推送链路。
+	updMu sync.Mutex
+	upd   *UpdateDownloadState
 }
 
 // 网络环境的缓存有效期。切 Wi-Fi / 开关代理客户端后最多延迟这么久才反映出来。
@@ -199,7 +205,13 @@ type State struct {
 	// UpdateStaged 是「已下载、待应用」的版本；没有则为 nil。
 	// 界面靠它点亮「应用并重启」——之前这个字段不存在，按钮永远不可点。
 	UpdateStaged *StagedUpdate `json:"updateStaged,omitempty"`
-	Config       config.Config `json:"config"`
+	// UpdateDownload 只在下载/校验进行中有值，用于显示进度。
+	UpdateDownload *UpdateDownloadState `json:"updateDownload,omitempty"`
+	// CanRollback 报告程序旁边是否存在上一版备份（app.exe.old）。
+	// 界面据此决定要不要显示「回退上一版」——显示一个必然失败的按钮
+	// 只会让人点了才发现没得退。
+	CanRollback bool          `json:"canRollback"`
+	Config      config.Config `json:"config"`
 }
 
 // StagedUpdate 是快照里对「已下载版本」的最小描述。
@@ -392,6 +404,8 @@ func (l *Launcher) Snapshot() (State, error) {
 	if dir, err := updatesDir(); err == nil {
 		st.UpdateStaged = readStagedUpdate(dir, version.Version)
 	}
+	st.UpdateDownload = l.downloadState()
+	st.CanRollback = hasRollbackBackup()
 
 	// 会话状态：以会话进程写的共享状态为准。
 	// 同时把「读不出来」如实标成 unknown —— 不能让它显示成「空闲」，

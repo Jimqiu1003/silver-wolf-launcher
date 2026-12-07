@@ -92,6 +92,13 @@ button.primary:hover:not(:disabled) {
   background: var(--color-brand-hover);
   border-color: var(--color-brand-hover);
 }
+/* 禁用态不能只降透明度：紫色填充即使变淡，读起来还是"可以点"。
+   退回中性表面 + 次级文字，才是明确的不可用。 */
+button.primary:disabled {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+  color: var(--color-text-muted);
+}
 button.quiet { background: transparent; }
 
 button:focus-visible,
