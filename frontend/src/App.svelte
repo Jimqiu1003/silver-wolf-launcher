@@ -16,6 +16,7 @@
     type WorkspaceView,
   } from './lib/workspace'
 
+  import QuickSearch from './shell/QuickSearch.svelte'
   import AppShell from './shell/AppShell.svelte'
   import StateBlock from './components/StateBlock.svelte'
   import Dashboard from './pages/Dashboard.svelte'
@@ -55,6 +56,10 @@
   let readiness: Partial<Record<AppFeature, Readiness>> = {}
 
   let searchOpen = false
+  let searchTrigger: HTMLButtonElement
+  let dirty = false
+  let snapshotRequest: Promise<void> | null = null
+  let pendingRefresh = false
   let panel: 'tasks' | 'updates' | null = null
   let taskButton: HTMLButtonElement
   let updateButton: HTMLButtonElement
@@ -96,9 +101,27 @@
     heading?.focus()
   }
 
-  async function refresh() {
+  // 后台轮询复用当前请求。用户操作完成后必须再读一次，避免提交前的快照覆盖新状态。
+  function refresh(force = true): Promise<void> {
+    if (snapshotRequest) {
+      if (force) pendingRefresh = true
+      return snapshotRequest
+    }
+    snapshotRequest = (async () => {
+      do {
+        pendingRefresh = false
+        await readSnapshot()
+      } while (pendingRefresh)
+      snapshotRequest = null
+    })()
+    return snapshotRequest
+  }
+
+  async function readSnapshot() {
     try {
-      state = await api.snapshot()
+      const next = await api.snapshot()
+      if (state && (state.client.path !== next.client.path || state.client.version !== next.client.version || state.client.ready !== next.client.ready)) void loadGames()
+      state = next
       fatal = ''
     } catch (e) {
       fatal = errText(e)
@@ -126,39 +149,65 @@
   function reconcileActiveGame(list: GameEntry[] | null) {
     if (!list || !list.length) return
     if (ws.activeGameId && list.some((g) => g.id === ws.activeGameId)) return
-    ws = switchGame(ws, list[0].id)
+    ws = { ...switchGame(ws, list[0].id), workspace: ws.workspace }
   }
 
+  let gameRequest = 0
   async function loadGames() {
+    const request = ++gameRequest
     gamesLoading = true
     try {
       const view = await api.games()
+      if (request !== gameRequest) return
       // 只有 ok 才是真实列表：读不到就是读不到，不把空数组当"没有游戏"。
       // pickField / normalizeGames 同时认 Go 的导出字段名与小写 json tag
       //（uiview 没有 tag，internal/app 的 State 有 tag，两种都在用）。
       const field = pickField<unknown[]>(view, [])
       const ok = field.state === 'ok'
-      games = ok ? normalizeGames(field.value) : null
+      if (ok) games = normalizeGames(field.value)
       gamesMessage = ok ? '' : (field.message ?? '')
       reconcileActiveGame(games)
     } catch (e) {
-      games = null
+      if (request !== gameRequest) return
       gamesMessage = errText(e)
     } finally {
-      gamesLoading = false
+      if (request === gameRequest) gamesLoading = false
     }
   }
 
   let timer: ReturnType<typeof setInterval> | null = null
 
+  function closeSearch() {
+    searchOpen = false
+    void tick().then(() => searchTrigger?.focus())
+  }
+
+  function toggleSearch() {
+    panel = null
+    if (searchOpen) closeSearch()
+    else searchOpen = true
+  }
+
   function onKeydown(e: KeyboardEvent) {
-    // Ctrl+K 只是快捷键占位：真正的搜索在 P6。这里只开关提示层。
-    if (e.key === 'Escape' && panel) closePanel()
-    if (!featureVisible('search', readiness)) return
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-      e.preventDefault()
-      searchOpen = !searchOpen
+    if (e.isComposing) return
+    if (e.key === 'Escape') {
+      if (searchOpen) closeSearch()
+      else if (panel) closePanel()
     }
+    if (featureVisible('search', readiness) && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault()
+      if (!e.repeat) toggleSearch()
+    }
+  }
+
+  function poll() {
+    if (document.hidden) return
+    void refresh(false)
+    void refreshDownloads()
+  }
+
+  async function rescan() {
+    await Promise.all([refresh(), loadGames()])
   }
 
   onMount(() => {
@@ -168,15 +217,14 @@
       readiness = table
       void refreshDownloads()
     })
-    timer = setInterval(() => {
-      void refresh()
-      void refreshDownloads()
-    }, 2000)
+    timer = setInterval(poll, 2000)
+    document.addEventListener('visibilitychange', poll)
     window.addEventListener('keydown', onKeydown)
   })
 
   onDestroy(() => {
     if (timer) clearInterval(timer)
+    document.removeEventListener('visibilitychange', poll)
     window.removeEventListener('keydown', onKeydown)
   })
 
@@ -189,7 +237,7 @@
   $: currentItem = [...nav.global, ...nav.game].find((item) => item.id === route) ?? null
   $: title = currentItem?.label ?? ''
   $: subtitle = SUBTITLES[route] ?? ''
-  $: status = state ? { game: state.running.game, server: state.running.server } : null
+  $: status = state && !fatal ? { game: state.running.game, server: state.running.server } : null
   $: navIds = [...nav.global, ...nav.game].map((item) => item.id)
   $: canShowComponents = featureVisible('components', readiness)
   $: canShowPackages = featureVisible('packages', readiness)
@@ -197,6 +245,40 @@
   $: if (resourceTab === 'packages' && !canShowPackages && canShowComponents) resourceTab = 'components'
   $: activeTasks = downloads?.state === 'ok' ? downloads.value.active + downloads.value.queued
     : downloads?.state === 'unavailable' ? 0 : null
+
+  $: gameSettings = navIds.includes('settings') && capabilities.includes('game-settings')
+  $: targets = [
+    ...(gameSettings ? ['gamePath', 'paths'] : []),
+    ...(gameSettings && capabilities.includes('external-server') ? ['serverPath', 'httpPort'] : []),
+    ...(navIds.includes('settings') && featureVisible('logs', readiness) ? ['diagnostics'] : []),
+    ...(canShowComponents ? ['components'] : []),
+    ...(canShowPackages ? ['packages'] : []),
+    ...(state && featureVisible('updates', readiness) ? ['updates'] : []),
+  ]
+
+  async function locate(target: string) {
+    if (target === 'server') return go('game', 'server')
+    if (!targets.includes(target)) return
+    if (target === 'updates') return togglePanel('updates')
+    if (target === 'components' || target === 'packages') {
+      resourceTab = target
+      return go('global', 'resources')
+    }
+    advanced = target === 'diagnostics'
+    go('global', 'settings')
+    await tick()
+    const field = document.getElementById(target)
+    field?.focus()
+    field?.scrollIntoView?.({ block: 'center' })
+  }
+
+  function choose(kind: string, id: string) {
+    searchOpen = false
+    if (kind === 'locate') return locate(id)
+    if (kind === 'open') openGame(id)
+    else go(kind === 'game' ? 'game' : 'global', id)
+    void tick().then(() => document.querySelector<HTMLElement>('main')?.focus())
+  }
 
   function go(workspace: Workspace, id: string) {
     if (!nav[workspace].some((item) => item.id === id)) return
@@ -268,7 +350,8 @@
             <h2 id="update-heading" tabindex="-1" bind:this={updateHeading}>启动器更新</h2>
             <button class="quiet" on:click={closePanel}>关闭</button>
           </header>
-          <div class="overlay-body"><LauncherUpdate {state} onRefresh={refresh} /></div>
+          <div class="overlay-body"><LauncherUpdate {state} onRefresh={refresh} visible={panel === 'updates'}
+              restartBlock={fatal ? '状态过期，请刷新后再重启。' : dirty ? '请先保存或撤销游戏设置，再重启。' : ''} /></div>
         </section>
       </div>
     {/if}
@@ -279,32 +362,36 @@
         class="quiet search-button"
         aria-expanded={searchOpen}
         aria-keyshortcuts="Control+K"
-        on:click={() => { panel = null; searchOpen = !searchOpen }}
+        bind:this={searchTrigger} on:click={toggleSearch}
       >
         <span>搜索</span>
         <span class="kbd mono">Ctrl K</span>
       </button>
-
       {#if searchOpen}
-        <div class="search-pop">
-          <StateBlock
-            state="unavailable"
-            title="全局搜索"
-            message="快捷键已接通，检索本身将在 P6 实现。"
-          />
-        </div>
+        <QuickSearch items={[...nav.game, ...nav.global]} games={games ?? []} {targets} select={choose} close={closeSearch}/>
       {/if}
     </div>
     {/if}
   </svelte:fragment>
 
-  {#if fatal}
-    <StateBlock state="error" title="与后端通信失败" message={fatal} />
+  {#if fatal || gamesMessage}
+    <div class="stale" role="alert">
+      <span>{fatal ? (state ? '当前显示上次读取的状态。' : '无法读取启动器状态。') + fatal : '游戏列表读取失败。' + gamesMessage}</span>
+      <button on:click={rescan}>重试</button>
+    </div>
+  {/if}
+  {#if dirty && route !== 'settings'}
+    <button class="draft" on:click={() => go('global', 'settings')}>游戏设置有未保存的更改 · 继续编辑</button>
+  {/if}
+  {#if fatal && !state}
+    <StateBlock state="error" title="与后端通信失败" />
   {:else if loading}
     <StateBlock state="loading" title="正在读取状态" />
   {:else if state}
     {#if route === 'dashboard'}
-      <Dashboard {state} game={activeGame} onRefresh={refresh} {navIds} onNavigate={go} />
+      {#key activeGame?.id}
+        <Dashboard {state} game={activeGame} stale={!!fatal || !!gamesMessage} onRefresh={rescan} {navIds} onNavigate={go} onLocate={locate}/>
+      {/key}
     {:else if route === 'library'}
       <Library
         {games}
@@ -312,9 +399,10 @@
         message={gamesMessage}
         activeGameId={ws.activeGameId}
         onSelect={openGame}
+        onRefresh={rescan}
       />
     {:else if route === 'profiles'}
-      <Profiles />
+      <Profiles onRefresh={rescan} blocked={dirty ? '请先保存或撤销设置草稿。' : fatal || !state ? '状态不可用，请刷新。' : state.running.game || state.running.session || state.running.sessionPhase === 'unknown' ? '请在游戏和会话结束后切换配置。' : ''} />
     {:else if route === 'mods'}
       <Mods />
     {:else if route === 'resources'}
@@ -335,36 +423,40 @@
       <h1>设置</h1>
       <section class="panel" aria-labelledby="application-settings">
         <div class="panel-title"><h2 id="application-settings">应用设置</h2></div>
-        <div class="overlay-body">
+        <div class="overlay-body app-options">
           <p>启动器版本 <span class="mono">{state.version}</span></p>
           {#if featureVisible('logs', readiness)}
-            <button class="quiet" aria-expanded={advanced} on:click={() => (advanced = !advanced)}>高级 · 诊断</button>
+            <button id="diagnostics" class="quiet" aria-expanded={advanced} on:click={() => (advanced = !advanced)}>高级 · 诊断</button>
           {/if}
         </div>
       </section>
       {#if advanced && featureVisible('logs', readiness)}
-        <Diagnostics />
         {#if capabilities.includes('network-hook')}
           <Network {state} />
         {/if}
-      {/if}
-      {#if capabilities.includes('game-settings')}
-        {#key activeGame?.id}
-          <SettingsPage {state} {capabilities} onRefresh={refresh} />
-        {/key}
+        <Diagnostics />
       {/if}
     {:else if route === 'server'}
-      <Servers {state} onRefresh={refresh} />
+      <Servers {state} stale={!!fatal} onRefresh={refresh} />
     {:else if route === 'activity'}
       <Activity />
     {:else if route === 'tasks'}
       <h1 id="task-center-heading" tabindex="-1">任务中心</h1>
       <DownloadTasks view={downloads} onRefresh={refreshDownloads} />
     {/if}
+    {#if (route === 'settings' && gameSettings) || dirty}
+      <div hidden={route !== 'settings' || !gameSettings}>
+        <SettingsPage {state} {capabilities} onRefresh={refresh} stale={!!fatal} bind:dirty />
+      </div>
+    {/if}
   {/if}
 </AppShell>
 
 <style>
+  .draft { color: var(--warn); text-align: left; }
+  .stale { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--warn); overflow-wrap: anywhere; }
+  .stale button { flex: none; }
+
   .top-action, .section-switch { display: flex; align-items: center; gap: var(--space-2); }
   .section-switch [aria-pressed='true'] { background: var(--color-brand-soft); color: var(--color-text); }
   .task-drawer {
@@ -377,6 +469,7 @@
   }
   .search-pop.updates-pop { width: min(480px, 90vw); max-height: 75vh; overflow: auto; }
   .overlay-body { display: grid; gap: var(--space-3); padding: var(--space-3); }
+  .app-options { display: flex; align-items: center; justify-content: space-between; }
   .search {
     position: relative;
   }
@@ -411,7 +504,7 @@
     box-shadow: 0 16px 40px var(--color-scrim);
   }
 
-  @media (max-width: 1180px) {
+  @media (max-width: 980px) {
     .kbd { display: none; }
   }
 </style>

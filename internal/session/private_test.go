@@ -22,6 +22,9 @@ func TestBuildEnv(t *testing.T) {
 		}
 	}
 
+	if value, ok := env["ALL_PROXY"]; !ok || value != "" {
+		t.Fatal("游戏不应继承父进程的 ALL_PROXY")
+	}
 	// NO_PROXY 必须覆盖 loopback：否则客户端请求 127.0.0.1:21000 上的
 	// gateway 会先发给自己再绕回来，变成 HEAD/405 之类的错误请求。
 	for _, must := range []string{"127.0.0.1", "localhost", "::1"} {

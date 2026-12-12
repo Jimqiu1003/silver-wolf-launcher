@@ -92,12 +92,13 @@ func lockPath() (string, error) {
 // 知道「现在是 starting 还是 running」。之前界面的 Running.Session 永远是 false，
 // 就是缺了这份状态。
 type Status struct {
-	Mode    string `json:"mode"`    // private / official
-	Phase   string `json:"phase"`   // starting / running / cleaning / failed
-	PID     int    `json:"pid"`     // 会话进程 PID
-	Since   string `json:"since"`   // RFC3339，进入该阶段的时间
-	Message string `json:"message"` // 可选的人话说明
-	GamePID int    `json:"gamePid"` // 游戏进程 PID，未启动为 0
+	Connection *Connection `json:"connection,omitempty"`
+	Mode       string      `json:"mode"`    // private / official
+	Phase      string      `json:"phase"`   // starting / running / cleaning / failed
+	PID        int         `json:"pid"`     // 会话进程 PID
+	Since      string      `json:"since"`   // RFC3339，进入该阶段的时间
+	Message    string      `json:"message"` // 可选的人话说明
+	GamePID    int         `json:"gamePid"` // 游戏进程 PID，未启动为 0
 
 	// SessionID 是本次会话的唯一标识，用于区分「同一次会话的更新」与「另一场会话」。
 	SessionID string `json:"sessionId"`

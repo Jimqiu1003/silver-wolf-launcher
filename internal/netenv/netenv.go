@@ -1,20 +1,4 @@
-// Package netenv 负责「本机网络环境是否干净」的判定，以及不受外部代理客户端
-// （Clash / mihomo / sing-box 等）影响的出网通道。
-//
-// # 为什么需要它
-//
-// 2026-11-29 实测：本机 Clash Verge 同时开着 TUN 模式（auto-route + strict-route）
-// 与 global 模式，且 dns-hijack 劫持了 any:53。在这种状态下，任何发往公网地址的
-// 连接都会在网络层被 Meta 虚拟网卡抢走，改系统代理、改 hosts、改 WinHTTP 都无效。
-//
-// 唯一确定不受影响的是 loopback（127.0.0.0/8）：TUN 不路由它，DNS 劫持也碰不到
-// 字面量 IP。因此本项目的私服链路被约束成「全程 loopback + 字面量地址」。
-//
-// # 分工
-//
-//   - analyze() 是纯函数：输入网卡快照，输出判定。可脱离操作系统单测。
-//   - Detect() 只做取证（读网卡、读注册表），把结果交给 analyze。
-//   - Direct() 给出显式绕过一切代理的出网 client，供本项目自身请求使用。
+// Package netenv 提供网络环境快照和启动器自身使用的直连客户端。
 package netenv
 
 import (
@@ -51,12 +35,13 @@ type Report struct {
 	// Tunnels 列出处于 Up 状态的隧道网卡名。
 	Tunnels []string
 	// ProxyOn 表示系统代理（HKCU Internet Settings）是否启用。
-	ProxyOn bool
+	ProxyOn      bool
+	ProxyUnknown bool
 	// ProxyAddr 是系统代理地址，未启用时为空。
 	ProxyAddr string
 }
 
-// TunnelUp 表示存在接管公网流量的隧道网卡。
+// TunnelUp 表示发现疑似隧道网卡，无法由此得知具体连接的去向。
 func (r Report) TunnelUp() bool { return len(r.Tunnels) > 0 }
 
 // Notes 生成给人看的中文提示，供 CLI 与 UI 直接展示。纯函数。
@@ -67,23 +52,18 @@ func (r Report) TunnelUp() bool { return len(r.Tunnels) > 0 }
 func (r Report) Notes() []string {
 	var out []string
 
-	switch {
-	case len(r.Tunnels) == 1:
-		out = append(out, fmt.Sprintf(
-			"隧道网卡 %s 处于 Up：公网流量在网络层被接管，改系统代理与 hosts 均无效", r.Tunnels[0]))
-	case len(r.Tunnels) > 1:
-		out = append(out, fmt.Sprintf(
-			"隧道网卡 %s 处于 Up：公网流量在网络层被接管，改系统代理与 hosts 均无效",
-			strings.Join(r.Tunnels, "、")))
+	if len(r.Tunnels) > 0 {
+		out = append(out, fmt.Sprintf("检测到活动的疑似隧道网卡 %s，是否影响游戏取决于实际路由", strings.Join(r.Tunnels, "、")))
 	}
-
-	if r.ProxyOn && r.ProxyAddr != "" {
-		out = append(out, fmt.Sprintf(
-			"系统代理指向 %s：遵守系统代理的应用会被转发，本项目自身请求显式绕过", r.ProxyAddr))
+	if r.ProxyUnknown {
+		out = append(out, "无法读取 Windows 系统代理开关")
+	} else if r.ProxyOn && r.ProxyAddr != "" {
+		out = append(out, fmt.Sprintf("系统代理指向 %s，启动器的本地探测走直连。游戏连接请看本次私服记录", r.ProxyAddr))
+	} else if r.ProxyOn {
+		out = append(out, "系统代理已启用，未读取到固定地址")
 	}
-
 	if len(out) == 0 {
-		out = append(out, "未检测到代理客户端接管流量")
+		out = append(out, "未检测到启用的系统代理或已知隧道网卡")
 	}
 	return out
 }

@@ -84,13 +84,14 @@ func (l *Launcher) Profiles() uiview.ProfilesView {
 			fmt.Sprintf("读取 Profile 失败: %v", err))}
 	}
 
+	current, _ := captureEnvironment()
 	inputs := make([]uiview.ProfileInput, 0, len(list))
 	for _, p := range list {
 		inputs = append(inputs, uiview.ProfileInput{
 			ID:        p.ID,
 			Name:      p.Name,
 			IsActive:  p.IsActive,
-			CreatedAt: p.CreatedAt,
+			CreatedAt: p.CreatedAt, Snapshot: describeEnvironment(p.ConfigJSON, current),
 		})
 	}
 	return uiview.BuildProfiles(inputs)
@@ -101,6 +102,8 @@ func (l *Launcher) Profiles() uiview.ProfilesView {
 // 返回 ID 而不是消息：界面紧接着需要用它去激活，
 // 让前端自己再翻一遍列表去认领新记录是没必要的往返。
 func (l *Launcher) CreateProfile(name string) (string, error) {
+	environmentMu.Lock()
+	defer environmentMu.Unlock()
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", errors.New("请填写 Profile 名称")
@@ -112,7 +115,11 @@ func (l *Launcher) CreateProfile(name string) (string, error) {
 	}
 
 	// ID 留空，由 store 按自己的规则生成——ID 规则只允许存在一份。
-	if err := r.CreateProfile(store.Profile{GameID: hsradapter.GameID, Name: name}); err != nil {
+	snapshot, err := captureEnvironment()
+	if err != nil {
+		return "", err
+	}
+	if err := r.CreateProfile(store.Profile{GameID: hsradapter.GameID, Name: name, ConfigJSON: snapshot}); err != nil {
 		if errors.Is(err, store.ErrDuplicate) {
 			return "", fmt.Errorf("已存在同名 Profile「%s」，请换一个名称", name)
 		}
@@ -133,6 +140,8 @@ func (l *Launcher) CreateProfile(name string) (string, error) {
 // 切换本身是单事务（store.ActivateProfile），这里只负责把
 // "找不到 / 不属于本游戏"翻译成一句能行动的话。
 func (l *Launcher) ActivateProfile(profileID string) (string, error) {
+	environmentMu.Lock()
+	defer environmentMu.Unlock()
 	profileID = strings.TrimSpace(profileID)
 	if profileID == "" {
 		return "", errors.New("缺少 Profile ID")
@@ -147,7 +156,7 @@ func (l *Launcher) ActivateProfile(profileID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := r.ActivateProfile(hsradapter.GameID, p.ID); err != nil {
+	if err := l.restoreEnvironment(p.ConfigJSON, func() error { return r.ActivateProfile(hsradapter.GameID, p.ID) }); err != nil {
 		return "", err
 	}
 	l.recordOperation(OpKindProfileActivate, hsradapter.GameID,
@@ -160,6 +169,8 @@ func (l *Launcher) ActivateProfile(profileID string) (string, error) {
 // 激活中的 Profile 拒绝删除：删掉正在用的那一套，用户下一步
 // 加载游戏时就拿到一个没有配置的会话——产品上不允许出现这个状态。
 func (l *Launcher) DeleteProfile(profileID string) (string, error) {
+	environmentMu.Lock()
+	defer environmentMu.Unlock()
 	profileID = strings.TrimSpace(profileID)
 	if profileID == "" {
 		return "", errors.New("缺少 Profile ID")

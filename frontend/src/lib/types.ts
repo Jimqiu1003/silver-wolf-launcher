@@ -42,6 +42,7 @@ export interface Ports {
 export interface Net {
   notes: string[] | null
   tunnelUp: boolean
+  proxyUnknown?: boolean
   proxyOn: boolean
   proxyAddr: string
   loopbackOnly: boolean
@@ -49,6 +50,7 @@ export interface Net {
 }
 
 export interface Running {
+  connection?: { stage: string; message: string; checkedAt: string; confirmed: boolean; sampled?: boolean; proxyOn?: boolean; proxyObserved?: boolean; reused?: boolean }
   game: boolean
   server: boolean
   session: boolean
@@ -115,7 +117,9 @@ export interface UpdateStatus {
 }
 
 export interface State {
+  firstRun?: boolean
   version: string
+  officialIssue?: string
   client: Component
   server: Component
   declared: string

@@ -10,6 +10,14 @@ import type { ProfilesView } from './profiles'
 const RUNTIME_URL = ['', 'wails', 'runtime.js'].join('/')
 
 interface RuntimeModule {
+  Dialogs: {
+    OpenFile(options: {
+      Title: string
+      CanChooseFiles: boolean
+      CanChooseDirectories: boolean
+      Filters?: { DisplayName: string; Pattern: string }[]
+    }): Promise<string>
+  }
   Call: { ByName(name: string, ...args: unknown[]): Promise<unknown> }
 }
 
@@ -33,6 +41,15 @@ async function call<T>(method: string, ...args: unknown[]): Promise<T> {
 }
 
 export const api = {
+  async browse(title: string, type: 'folder' | 'image' | 'dll' = 'folder') {
+    const { Dialogs } = await rt()
+    const filter = type === 'image' ? { DisplayName: '图片', Pattern: '*.png;*.jpg;*.jpeg;*.webp;*.gif' }
+      : type === 'dll' ? { DisplayName: 'DLL', Pattern: '*.dll' } : null
+    return Dialogs.OpenFile({
+      Title: title, CanChooseFiles: !!filter, CanChooseDirectories: !filter,
+      Filters: filter ? [filter] : undefined,
+    })
+  },
   // ── 界面视图（U6 / 0.9.5 契约）────────────────────────
   //
   // 这些方法返回带状态的值，不是裸数据：
@@ -51,9 +68,9 @@ export const api = {
   // loadArtwork / loadActivity：那里把"方法缺失"和"调用抛错"都降级成
   // unavailable Field，界面显示占位而不是崩溃或空白。
   artwork: (gameId: string) => call<ArtworkView>('Artwork', gameId),
-  setArtwork: (gameId: string, kind: string, srcPath: string) =>
+  setArtwork: (gameId: string, kind: 'hero' | 'card', srcPath: string) =>
     call<string>('SetArtwork', gameId, kind, srcPath),
-  resetArtwork: (gameId: string, kind: string) => call<string>('ResetArtwork', gameId, kind),
+  resetArtwork: (gameId: string, kind: 'hero' | 'card') => call<string>('ResetArtwork', gameId, kind),
   activity: () => call<ActivityView>('Activity'),
   downloads: () => call<DownloadsView>('Downloads'),
   pauseDownload: (id: string) => call<void>('PauseDownload', id),
@@ -66,6 +83,8 @@ export const api = {
   // Profile 与 MOD 的后端在 0.9.0 就已实现（internal/app/profiles.go、
   // mods_actions.go），P4 之前没有任何前端绑定，界面无从调用。
   // 这里补齐绑定；页面逻辑在 pages/Profiles.svelte、pages/Mods.svelte。
+  discoverSettings: (game: string, server: string) => call<Settings>('DiscoverSettings', game, server),
+  sessionReviews: () => call<{time: string; stage: string}[]>('SessionReviews'),
   profiles: () => call<ProfilesView>('Profiles'),
   createProfile: (name: string) => call<string>('CreateProfile', name),
   activateProfile: (profileId: string) => call<string>('ActivateProfile', profileId),

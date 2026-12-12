@@ -11,12 +11,6 @@
   //   2. **破图兜底**。内置图是后端生成的 URI，用户替换的也可能是坏路径。
   //      一张坏图不能让整页变成裂图——on:error 直接回落到纯色块 + 首字。
   //      这不是防御性编程洁癖：Hero 占满整屏宽度，一张裂图就是整页废掉。
-  //   3. **替换入口不自己实现文件选择器**。Wails 原生对话框不在 P3 范围，
-  //      这里是一个文本框 + 「应用」，路径交给后端校验（魔数、2 MiB 上限）。
-  //
-  // 设置区（editable）只在父页面需要"管理素材"时打开：Dashboard 的 Hero
-  // 用它当背景（不显示设置区），页面下方的「外观」面板用它管理默认图。
-
   export let field: Field<ArtworkImage>
   export let name = ''
   /**
@@ -27,6 +21,22 @@
   export let kind: 'hero' | 'card' | 'thumb' = 'hero'
   export let gameId = ''
   export let editable = false
+  // thumb 只决定布局，不能作为素材存储键。
+  export let target: 'hero' | 'card' = kind === 'card' ? 'card' : 'hero'
+  let picking = false
+  $: busy = picking || resetting || applying
+
+  async function browse() {
+    picking = true
+    try {
+      const selected = await api.browse('选择封面图片', 'image')
+      if (selected) path = selected
+    } catch (e) {
+      message = errText(e)
+    } finally {
+      picking = false
+    }
+  }
 
   const dispatch = createEventDispatcher<{ updated: void }>()
 
@@ -74,7 +84,7 @@
       if (typeof fn !== 'function') {
         message = '素材服务尚未就绪，暂时无法替换图片'
       } else {
-        message = (await fn(gameId, kind, src)) || '已应用'
+        message = (await fn(gameId, target, src)) || '已应用'
         path = ''
         dispatch('updated')
       }
@@ -94,7 +104,7 @@
       if (typeof fn !== 'function') {
         message = '素材服务尚未就绪，暂时无法恢复默认图'
       } else {
-        message = (await fn(gameId, kind)) || '已恢复默认图'
+        message = (await fn(gameId, target)) || '已恢复默认图'
         dispatch('updated')
       }
     } catch (e) {
@@ -126,10 +136,10 @@
   <div class="settings">
     <p class="hint">
       {#if isDefault}
-        当前是内置占位图。填入本地图片的完整路径可替换（PNG / JPEG，不超过 2 MiB）；
+        当前是内置占位图。填入本地图片的完整路径可替换（PNG / JPEG / WebP / GIF，不超过 2 MiB）；
         图片会被复制到程序数据目录，源文件删除后仍可用。
       {:else}
-        当前使用自定义图片。恢复默认会退回内置占位图，自定义文件不删除。
+        当前使用自定义图片。恢复默认会退回内置占位图，程序内的副本会删除，原图保留。
       {/if}
     </p>
 
@@ -137,15 +147,16 @@
       <input
         class="mono"
         type="text"
-        placeholder="C:\Pictures\{kind}.png"
+        placeholder="C:\Pictures\{target}.png"
         bind:value={path}
-        aria-label="图片路径"
+        aria-label="图片路径" disabled={busy}
       />
-      <button on:click={apply} disabled={applying || !path.trim()}>
+      <button disabled={busy} on:click={browse}>浏览</button>
+      <button on:click={apply} disabled={busy || !path.trim()}>
         {applying ? '应用中…' : '应用'}
       </button>
       {#if !isDefault}
-        <button class="quiet" on:click={revert} disabled={resetting}>
+        <button class="quiet" on:click={revert} disabled={busy}>
           {resetting ? '恢复中…' : '恢复默认'}
         </button>
       {/if}

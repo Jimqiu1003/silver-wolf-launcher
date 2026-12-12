@@ -7,12 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('./lib/api', () => ({
   api: {
     snapshot: vi.fn(),
+    browse: vi.fn(),
     downloads: vi.fn(),
     pauseDownload: vi.fn(),
     games: vi.fn(),
     features: vi.fn(),
     sessionLog: vi.fn(),
     proxyLog: vi.fn(),
+    discoverSettings: vi.fn(),
+    sessionReviews: vi.fn(),
     serverUse: vi.fn(),
     openFolder: vi.fn(),
     saveSettings: vi.fn(),
@@ -42,7 +45,7 @@ const GAMES: GameEntry[] = [
   {
     id: 'hsr',
     name: '崩坏：星穹铁道',
-    capabilities: ['profile', 'mod-injection', 'external-server', 'game-settings', 'network-hook'],
+    capabilities: ['private-server', 'profile', 'mod-injection', 'external-server', 'game-settings', 'network-hook'],
     missingCapabilities: [],
     installs: { state: 'ok', value: [] },
   },
@@ -148,6 +151,7 @@ beforeEach(() => {
   vi.mocked(api.features).mockResolvedValue({ state: 'ok', value: [] } as never)
   vi.mocked(api.sessionLog).mockResolvedValue('' as never)
   vi.mocked(api.proxyLog).mockResolvedValue([] as never)
+  vi.mocked(api.sessionReviews).mockResolvedValue([])
   vi.mocked(api.checkUpdate).mockResolvedValue({ error: '' } as never)
   vi.mocked(api.checkComponents).mockResolvedValue([] as never)
   // P4：组件页首屏读快路径（不联网）。这里给一行真实结构，
@@ -255,15 +259,45 @@ describe('现有页面继续渲染', () => {
     expect(await screen.findByRole('heading', { name: '包' })).toBeTruthy()
   })
 
+  it('对照摘要使用上次会话的环境，不能随当前代理开关改变', async () => {
+    const connection = { sampled: true, proxyOn: true, proxyObserved: true, reused: true,
+      checkedAt: '2026-12-12T22:45:00+08:00', stage: 'delayed', confirmed: false, message: '未观察到分发' }
+    vi.mocked(api.snapshot).mockResolvedValue(baseState({
+      running: { ...baseState().running, connection },
+    }) as never)
+    await mountApp()
+    await fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    await fireEvent.click(screen.getByRole('button', { name: '高级 · 诊断' }))
+    const input = await screen.findByLabelText(/对照摘要/) as HTMLInputElement
+    expect(input.value).toBe('2026-12-12T22:45:00+08:00 · 复用服务端 · 系统代理开 · 观察到代理连接 · delayed · 握手未确认')
+    expect(input.readOnly).toBe(true)
+  })
+
+  it('首次配置先补全草稿，不改手填路径或自动落盘', async () => {
+    vi.mocked(api.snapshot).mockResolvedValue(baseState({ firstRun: true }) as never)
+    vi.mocked(api.discoverSettings).mockResolvedValue({ ...baseState().config, gamePath: 'C:/Auto', serverPath: 'D:/Server', httpPort: 21555 })
+    await mountApp()
+    await fireEvent.click(await screen.findByRole('button', { name: '开始配置' }))
+    const client = await screen.findByLabelText('客户端目录')
+    await fireEvent.input(client, { target: { value: 'D:/Mine' } })
+    await fireEvent.click(screen.getByRole('button', { name: '查找本地资源' }))
+    expect(await screen.findByDisplayValue('D:/Server')).toBeTruthy()
+    expect(screen.getByDisplayValue('D:/Mine')).toBeTruthy()
+    expect(screen.getByDisplayValue('21555')).toBeTruthy()
+    expect(api.saveSettings).not.toHaveBeenCalled()
+  })
+
   it('设置区分应用和当前游戏，诊断集中会话与网络日志', async () => {
+    vi.mocked(api.sessionReviews).mockResolvedValue([{ time: '2026-12-12 23:12:08', stage: 'delayed' }])
     await mountApp()
     await fireEvent.click(screen.getByRole('button', { name: '设置' }))
     expect(screen.getByRole('heading', { name: '应用设置' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: '当前游戏设置' })).toBeTruthy()
-    expect(screen.queryByText('本次请求')).toBeNull()
+    expect(screen.queryByText('最近请求')).toBeNull()
     await fireEvent.click(screen.getByRole('button', { name: '高级 · 诊断' }))
     expect(await screen.findByText(/暂无会话日志/)).toBeTruthy()
-    expect(screen.getByText('本次请求')).toBeTruthy()
+    expect(screen.getByText('最近请求')).toBeTruthy()
+    expect(await screen.findByText('未确认分发')).toBeTruthy()
     await fireEvent.click(screen.getByRole('button', { name: '打开日志目录' }))
     expect(api.openFolder).toHaveBeenCalledWith('logs')
     await fireEvent.click(screen.getByRole('button', { name: '活动' }))
@@ -405,20 +439,50 @@ describe('切换游戏', () => {
   })
 })
 
-describe('顶栏搜索占位', () => {
-  it('点击搜索按钮给出 P6 提示', async () => {
+describe('快捷搜索和设置', () => {
+  it('Ctrl+K 直达端口，且不会执行启动命令', async () => {
     await mountApp()
-    await fireEvent.click(screen.getByRole('button', { name: /搜索/ }))
-    expect(await screen.findByText(/检索本身将在 P6 实现/)).toBeTruthy()
+    await fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    const input = screen.getByRole('combobox')
+    expect(document.activeElement).toBe(input)
+    await fireEvent.input(input, { target: { value: 'UDP' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    expect(document.activeElement?.id).toBe('httpPort')
+    expect(api.startPrivate).not.toHaveBeenCalled()
+    expect(api.saveSettings).not.toHaveBeenCalled()
   })
 
-  it('Ctrl+K 只做快捷键监听占位', async () => {
+  it('结果服从能力，Escape 恢复焦点', async () => {
+    vi.mocked(api.games).mockResolvedValue({ state: 'ok', value: [GAMES[1]] })
     await mountApp()
-    await fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
-    expect(await screen.findByText(/检索本身将在 P6 实现/)).toBeTruthy()
+    const trigger = screen.getByRole('button', { name: /搜索/ })
+    await fireEvent.click(trigger)
+    expect(screen.queryByRole('option', { name: /端口设置|服务端|MOD/ })).toBeNull()
+    await fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
 
-    // 再按一次收起
-    await fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
-    await waitFor(() => expect(screen.queryByText(/检索本身将在 P6 实现/)).toBeNull())
+  it('从失败项直达目录，浏览后切页保留草稿，配置变化时拒绝覆盖', async () => {
+    const state = baseState()
+    state.client.ready = false
+    vi.mocked(api.snapshot).mockResolvedValue(state as never)
+    vi.mocked(api.browse).mockResolvedValue('D:/Other')
+    await mountApp()
+    await fireEvent.click(screen.getByRole('button', { name: '检查客户端' }))
+    expect(document.activeElement?.id).toBe('gamePath')
+    await fireEvent.click(screen.getByRole('button', { name: '浏览客户端目录' }))
+    await fireEvent.click(screen.getByRole('button', { name: '总览' }))
+    vi.mocked(api.snapshot).mockRejectedValueOnce(new Error('snapshot lost'))
+    await fireEvent.click(screen.getByText('刷新环境'))
+    expect(await screen.findByText(/snapshot lost/)).toBeTruthy()
+    vi.mocked(api.snapshot).mockResolvedValue(baseState({ config: { ...state.config, httpPort: 6010 } }) as never)
+    await fireEvent.click(screen.getByText('重试'))
+    await fireEvent.click(screen.getByText(/继续编辑/))
+    expect((screen.getByLabelText('客户端目录') as HTMLInputElement).value).toBe('D:/Other')
+    expect((screen.getByText('保存') as HTMLButtonElement).disabled).toBe(true)
+    await fireEvent.click(screen.getByText('重新载入'))
+    expect((screen.getByLabelText('客户端目录') as HTMLInputElement).value).toBe('')
+    expect(api.saveSettings).not.toHaveBeenCalled()
   })
 })

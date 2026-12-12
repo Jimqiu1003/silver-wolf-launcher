@@ -144,10 +144,10 @@ describe('筛选', () => {
 })
 
 describe('空态', () => {
-  it('一个游戏都没有时给出添加引导，并说明注册未实现', async () => {
+  it('空列表不提供未实现的操作', () => {
     renderLib({ games: [], activeGameId: null })
-    expect(screen.getByText('还没有添加游戏')).toBeTruthy()
-    expect(screen.getByText(/多游戏注册需要扩展注册表写入/)).toBeTruthy()
+    expect(screen.getByText('没有可用游戏')).toBeTruthy()
+    expect(screen.queryByText('添加游戏')).toBeNull()
   })
 
   it('读不到游戏列表时说的是"读不到"而不是"没有游戏"', () => {
@@ -162,10 +162,11 @@ describe('空态', () => {
     expect(screen.getByText('正在读取游戏列表')).toBeTruthy()
   })
 
-  it('「添加游戏」按钮展开 not-implemented 说明', async () => {
-    renderLib()
-    await fireEvent.click(screen.getByRole('button', { name: '添加游戏' }))
-    expect(screen.getByText('多游戏注册尚未实现')).toBeTruthy()
+  it('重新检测调用实际刷新入口', async () => {
+    const onRefresh = vi.fn()
+    renderLib({ onRefresh })
+    await fireEvent.click(screen.getByRole('button', { name: '重新检测' }))
+    expect(onRefresh).toHaveBeenCalledOnce()
   })
 })
 

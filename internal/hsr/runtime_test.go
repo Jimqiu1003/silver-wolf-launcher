@@ -123,9 +123,10 @@ func TestLoopbackPublic(t *testing.T) {
 }
 
 func TestServerLogPathOutsideConfigDir(t *testing.T) {
-	got := ServerLogPath(`D:\x\Sandbox\March7thHoney-4.7.0`)
-	if strings.Contains(strings.ToLower(got), `sandbox`) {
-		t.Fatalf("日志不应落在服务端目录内: %s", got)
+	serverDir := filepath.Join(t.TempDir(), "Sandbox", "March7thHoney-4.7.0")
+	got := ServerLogPath(serverDir)
+	if !filepath.IsAbs(got) || !strings.EqualFold(filepath.Dir(got), filepath.Clean(os.TempDir())) {
+		t.Fatalf("日志应直接写入系统临时目录，实际为 %s", got)
 	}
 	if !strings.Contains(got, "March7thHoney-4.7.0") {
 		t.Fatalf("日志名应能区分版本: %s", got)

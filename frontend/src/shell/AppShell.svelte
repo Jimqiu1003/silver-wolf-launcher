@@ -26,6 +26,8 @@
 
   export let onNavigate: (workspace: Workspace, id: string) => void = () => {}
   export let onSwitchGame: (id: string) => void = () => {}
+  let main: HTMLElement
+  $: if (main && activeRoute) main.scrollTop = 0
 </script>
 
 <div class="shell">
@@ -47,7 +49,7 @@
       </svelte:fragment>
     </Topbar>
 
-    <main class="content">
+    <main class="content" tabindex="-1" bind:this={main}>
       <div class="stack">
         <slot />
       </div>

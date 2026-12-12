@@ -5,29 +5,14 @@
   import type { GameEntry, InstallView, ActivityView, ArtworkView } from '../lib/view'
   import { pickField } from '../lib/view'
   import { EMPTY_IMAGE, loadActivity, loadArtwork, placeholderArtwork } from '../lib/artwork'
-  import { modeLabel, phaseLabel, phaseTone, startGate } from '../lib/session'
+  import { modeLabel, phaseLabel, phaseTone } from '../lib/session'
+  import { launchPlan } from '../lib/launch'
   import Artwork from '../components/Artwork.svelte'
   import StateBlock from '../components/StateBlock.svelte'
   import NavIcon from '../shell/NavIcon.svelte'
 
-  // 总览（P3 建立，0.9.5 Dashboard 精修）。
-  //
-  // 替代 P2 复用的 Home.svelte。Home 保留为回归参照，不删。
-  // 这一页是唯一「一屏之内决定要不要启动」的地方，因此顺序是：
-  //   身份（我在看哪个游戏）→ 启动中心（我要做什么）→ 环境（做得了吗）
-  //   → 快捷操作 与 最近活动
-  //
-  // 精修（本次）改的是视觉与信息层次，不动业务逻辑：
-  //   · Hero 从"文字压在图下方"改为"左侧文字 + 右侧主视觉"，并给左侧加强可读性遮罩；
-  //     任务书 §4.1 要求人物主体不被标题或按钮遮挡，遮罩方向必须跟着文字走。
-  //   · 模式说明从一行灰字改为两个紧凑说明块（§5）。
-  //   · 快捷操作只保留一步完成的动作，按后端声明的能力过滤（§7：不支持的不显示）。
-  //   · 移除与 Hero 重复的素材预览卡（§8），素材管理收到 Hero 的「更换封面」入口里。
-  //   · 环境概览三卡统一结构，运行状态区分「配置端口」与「实际监听」（§6）。
-  //
-  // 所有素材/活动调用都会降级（见 lib/artwork.ts）：后端没合完时这一页
-  // 仍然完整可用，只是素材位显示占位块、活动区显示"服务尚未就绪"。
-
+  export let stale = false
+  export let onLocate: (target: string) => void = () => {}
   export let state: State
   /** 当前游戏。可能为 null（还没选/读不到），此时 Hero 用更中性的占位。 */
   export let game: GameEntry | null = null
@@ -37,10 +22,13 @@
   /** 打开完整活动记录。 */
   export let onNavigate: (workspace: 'global' | 'game', id: string) => void = () => {}
 
+  let coverTarget: 'hero' | 'card' = 'hero'
   let busy = ''
+  let failed = false
   let message = ''
 
   let artwork: ArtworkView = placeholderArtwork('')
+  let artRequest = 0
   let artworkFor = ''
 
   let activity: ActivityView = { state: 'unknown', value: [], message: '' }
@@ -56,21 +44,13 @@
   // installs 是 Field：探测失败与"没装"是两件事，不能都渲染成"未安装"
   $: installsField = pickField<InstallView[]>(game?.installs, [])
   $: installs = installsField.state === 'ok' ? installsField.value : []
-  $: installed = installs.some((i) => i.valid !== false)
-  $: primary = installs[0] ?? null
-  $: versionField = primary ? pickField<string>(primary.version, '') : null
-  // 版本读不到时必须说"版本未知"，不能是空字符串（验收 F3）
-  $: versionText = versionField?.state === 'ok' && versionField.value ? versionField.value : '版本未知'
-  // "版本未知"已经是完整短语，不要再拼一次"版本"
-  $: versionLabel = versionText === '版本未知' ? versionText : `版本 ${versionText}`
-  $: installNote = primary
-    ? versionField?.state === 'ok'
-      ? ''
-      : (versionField?.message ?? '')
-    : installsField.state === 'ok'
-      ? '未检测到安装'
-      : (installsField.message ?? '未检测到安装')
-  $: gamePath = primary?.root ?? ''
+  $: primary = installs.find(i => i.valid)
+  $: unknownInstall = installsField.state === 'error' || installsField.state === 'unknown'
+  $: version = primary?.version.state === 'ok' ? primary.version.value : ''
+  $: versionLabel = version ? '版本 ' + version : '版本未知'
+  $: hsr = gameId === 'hsr'
+  $: supportsPrivate = hsr && !!game?.capabilities.includes('private-server')
+  $: supportsServer = hsr && !!game?.capabilities.includes('external-server')
 
   // ── 派生：素材 ─────────────────────────────────────────
   // 只认属于当前游戏的结果：切游戏时旧请求可能后返回
@@ -84,27 +64,20 @@
         }
 
   // ── 派生：会话与闸门 ───────────────────────────────────
-  $: blockers = [
-    state.serverRun.mismatch ? state.serverRun.message : '',
-    state.ports.mismatch ? state.ports.mismatchMsg : '',
-    !state.chain.ready ? state.chain.problem : '',
-    !state.compatible ? `客户端与服务端版本不一致：${state.compatMsg}` : '',
-  ].filter(Boolean)
-
+  $: plan = launchPlan(state)
+  $: connection = state.running.connection
+  $: lastWithoutProxy = connection?.sampled && !connection.proxyOn && connection.confirmed
   $: sessionActive = state.running.session
   $: sessionUnknown = state.running.sessionPhase === 'unknown'
-  $: gate = startGate({
-    session: sessionActive,
-    sessionPhase: state.running.sessionPhase,
-    game: state.running.game,
-    blockers,
-  })
-  // 与 Home 一致：游戏在跑时不允许停服务端（那个进程由游戏会话管理）
-  $: canStopServer = !!state.running.server && !state.running.game
+  $: actionable = plan.issues.filter(issue => issue.target === 'server'
+    ? navIds.includes('server') : navIds.includes('settings') && game?.capabilities.includes('game-settings'))
+  $: locked = !!busy || stale
 
   $: phaseText = phaseLabel(state.running.sessionPhase)
   $: modeText = modeLabel(state.running.sessionMode)
-  $: tone = phaseTone(state.running.sessionPhase)
+  $: tone = state.running.sessionMode === 'private' && state.running.sessionPhase !== 'failed'
+    ? connection?.stage === 'confirmed' ? 'ok' : 'warn'
+    : phaseTone(state.running.sessionPhase)
   $: privateLabel = state.running.game
     ? '游戏运行中'
     : sessionActive
@@ -113,10 +86,11 @@
         ? '状态未知'
         : '启动私服'
 
-  $: canOpenGameFolder = !!state.config?.gamePath && !!game?.capabilities.includes('game-settings')
+  $: canOpenGameFolder = hsr && !!state.config?.gamePath && !!game?.capabilities.includes('game-settings')
 
   // ── 数据加载 ───────────────────────────────────────────
   async function refreshArtwork(id: string) {
+    const request = ++artRequest
     if (!id) {
       artwork = placeholderArtwork('', '还没有选择游戏')
       artworkFor = ''
@@ -125,17 +99,20 @@
     artworkFor = id
     const view = await loadArtwork(id)
     // 期间换了游戏就丢弃这次结果，避免旧图盖住新游戏
-    if (artworkFor !== id) return
+    if (artworkFor !== id || request !== artRequest) return
     artwork = view
   }
 
+  let activityRequest = 0
   async function refreshActivity() {
+    const request = ++activityRequest
     const view = await loadActivity()
+    if (request !== activityRequest) return
     activity = view
     activityLoading = false
   }
 
-  onMount(refreshActivity)
+  onMount(() => { void refreshActivity() })
 
   // 切游戏即换素材（不等待、不阻塞其他内容）
   $: if (gameId !== artworkFor) {
@@ -146,14 +123,16 @@
   async function act(label: string, fn: () => Promise<string>) {
     if (busy) return
     busy = label
+    failed = false
     message = '正在执行…'
     try {
       message = await fn()
     } catch (e) {
+      failed = true
       message = errText(e)
     } finally {
-      busy = ''
       await onRefresh()
+      busy = ''
       // 启动/停止会写一条活动记录，操作完顺手刷新
       void refreshActivity()
     }
@@ -172,20 +151,10 @@
     return t.length > 16 ? t.slice(0, 16) : t
   }
 
-  /** 端口行：配置值与实际监听分开，不能因为配置里写了就显示正常。 */
   $: portRows = [
-    {
-      label: 'HTTP',
-      cfg: state.ports.httpPort ? String(state.ports.httpPort) : '未配置',
-      live: state.ports.httpOpen,
-    },
-    {
-      label: 'UDP',
-      cfg: state.ports.gamePort ? String(state.ports.gamePort) : '未配置',
-      live: state.ports.gameOpen,
-    },
+    { label: 'HTTP', cfg: state.config.httpPort, live: state.ports.httpOpen },
+    { label: 'UDP', cfg: state.config.gamePort, live: state.ports.gameOpen },
   ]
-
 </script>
 
 <section class="hero">
@@ -193,202 +162,171 @@
     <Artwork field={heroField} name={gameName} kind="hero" gameId={gameId} />
   </div>
   <div class="hero-veil" aria-hidden="true"></div>
-
   <div class="hero-body">
-    <p class="eyebrow">当前游戏</p>
+    <p class="eyebrow">当前游戏 <span>{gameId.toUpperCase()}</span></p>
     <h1>{gameName}</h1>
-
     <p class="ident">
-      {#if gameId}<span class="mono id">{gameId}</span>{/if}
       <span class="mono">{versionLabel}</span>
-      <span class="tag" data-tone={installed ? 'ok' : 'warn'}>
-        {installed ? '已安装' : '未安装'}
-      </span>
-      {#if installNote}<span class="dim note">{installNote}</span>{/if}
+      <span title={installsField.message}>{unknownInstall ? '安装状态未知' : primary ? '已安装' : '未安装'}</span>
     </p>
-
-    {#if gamePath}
-      <p class="hero-path mono" title={gamePath}>{gamePath}</p>
-    {/if}
-
-    <div class="hero-actions">
-      <button class="primary" on:click={startPrivate} disabled={!!busy || !gate.private}>
-        {busy === 'private' ? '正在启动…' : privateLabel}
-      </button>
-      <button on:click={startOfficial} disabled={!!busy || !gate.official}>
-        {busy === 'official' ? '正在启动…' : '官方客户端'}
-      </button>
-      <button class="quiet" on:click={stopServer} disabled={!!busy || !canStopServer}>
-        {busy === 'stop' ? '正在停止…' : '停止服务端'}
-      </button>
-    </div>
-
-    {#if !gate.private && gate.privateReason}
-      <p class="reason">{gate.privateReason}</p>
-    {/if}
-    {#if state.running.server && !canStopServer && !state.running.game}
-      <p class="reason">服务端在运行但游戏未运行，可以停止。</p>
+    {#if hsr}
+      <div class="hero-actions">
+        {#if supportsPrivate}
+          <button class:primary={plan.gate.private} on:click={startPrivate} disabled={locked || !plan.gate.private}
+            title="启动服务端、本地代理与游戏，共用官方客户端">
+            {busy === 'private' ? '正在启动…' : privateLabel}
+          </button>
+        {/if}
+        <button class:primary={!supportsPrivate || !plan.gate.private} on:click={startOfficial} disabled={locked || !plan.official}
+          title="打开官方启动器，不接管网络">
+          {busy === 'official' ? '正在打开…' : '官方客户端'}
+        </button>
+      </div>
+      {#if plan.occupied}
+        <p class="reason">{plan.gate.officialReason}</p>
+      {:else if !supportsPrivate || !plan.gate.private}
+        <p class="reason">{plan.official ? '可以独立打开官方启动器' : '请先检查下方的启动条件'}</p>
+      {:else}
+        {#if state.net.proxyUnknown}
+          <p class="reason">无法读取系统代理状态。启动器不会更改代理设置。</p>
+        {:else if state.net.proxyOn && lastWithoutProxy}
+          <p class="reason">上次握手成功时系统代理关闭，当前已开启。若卡在分发阶段，请检查系统代理例外。</p>
+        {:else if state.net.proxyOn}
+          <p class="reason">系统代理已开启。若迟迟没有本地分发响应，请在网络诊断中核对游戏连接。</p>
+        {:else}
+          <p class="reason">私服会启动本地服务与代理并加载注入组件，官方模式仅打开启动器。</p>
+        {/if}
+      {/if}
     {/if}
   </div>
-
   {#if gameId}
-    <button
-      class="cover-btn"
-      aria-expanded={coverOpen}
-      on:click={() => (coverOpen = !coverOpen)}
-    >
+    <button class="cover-btn" aria-expanded={coverOpen} on:click={() => (coverOpen = !coverOpen)}>
       {coverOpen ? '收起封面设置' : '更换封面'}
     </button>
   {/if}
 </section>
 
 {#if coverOpen && gameId}
-  <section class="cover-panel">
-    <div class="cover-head">
-      <span class="cover-title">封面素材</span>
-      <span class="hint"
-        >用于总览大图与游戏库卡片。内置图由程序生成，不随包分发第三方美术。</span
-      >
+  <section class="panel covers">
+    <div class="actions">
+      <button aria-pressed={coverTarget === 'hero'} on:click={() => coverTarget = 'hero'}>总览封面</button>
+      <button aria-pressed={coverTarget === 'card'} on:click={() => coverTarget = 'card'}>游戏库卡片</button>
     </div>
-    <Artwork
-      field={heroField}
-      name={gameName}
-      kind="thumb"
-      gameId={gameId}
-      editable
-      on:updated={() => refreshArtwork(gameId)}
-    />
+    {#key coverTarget}
+      <Artwork field={coverTarget === 'hero' ? heroField : artwork.Card} name={gameName}
+        kind="thumb" target={coverTarget} gameId={gameId} editable on:updated={() => refreshArtwork(gameId)} />
+    {/key}
   </section>
 {/if}
 
-{#if sessionActive}
-  <div class="session-bar">
-    <span class="dot" data-tone={tone} />
-    <span class="session-mode">{modeText}</span>
-    <span class="session-phase">{phaseText}</span>
-    {#if state.running.sessionMsg}<span class="session-msg">{state.running.sessionMsg}</span>{/if}
-    <span class="session-pid mono">PID {state.running.sessionPid}</span>
-  </div>
-{/if}
-
-<div class="modes" role="note" aria-label="启动模式说明">
-  <div class="mode-note" data-mode="official">
-    <span class="mode-name">官方</span>
-    <span class="mode-text">启动官方客户端，不接管私服网络。</span>
-  </div>
-  <div class="mode-note" data-mode="private">
-    <span class="mode-name">私服</span>
-    <span class="mode-text">启动服务端、本地代理与注入，共用同一份客户端。</span>
-  </div>
-</div>
-
-{#if blockers.length}
-  <div class="banner">
-    <strong>启动前需要处理</strong>
-    {#each blockers as b}<p>{b}</p>{/each}
-  </div>
+{#if state.firstRun && hsr && game?.capabilities.includes('game-settings') && navIds.includes('settings')}
+  <section class="notice">
+    <strong>首次配置</strong>
+    <span>已检查常用安装位置。请核对客户端、服务端和运行组件，MOD 可稍后设置。</span>
+    <button class="primary" on:click={() => onLocate('paths')}>开始配置</button>
+  </section>
 {/if}
 
 {#if message}
-  <div class="banner quiet-banner">{message}</div>
+  <div role="status" class="notice" class:failed>{message}</div>
 {/if}
 
-<section class="section">
-  <div class="section-head">
+{#if hsr}
+  {#if sessionActive || sessionUnknown}
+    <div class="notice" role="status">
+      {#if sessionActive}
+        <span class="dot" data-tone={tone}></span>
+        {modeText} · {state.running.sessionMode === 'private' && state.running.sessionPhase === 'running' ? '客户端运行中' : phaseText} · PID {state.running.sessionPid}
+      {/if}
+      <span>{state.running.sessionMsg}</span>
+      {#if connection && !connection.confirmed && navIds.includes('settings')}
+        <button class="quiet" on:click={() => onLocate('diagnostics')}>查看诊断</button>
+      {/if}
+    </div>
+  {:else if connection?.checkedAt && supportsPrivate}
+    <div class="notice history" role="status">
+      <span class="dot" data-tone={connection.confirmed ? 'ok' : 'warn'}></span>
+      <span>上次私服 · {stamp(connection.checkedAt)} · {connection.confirmed ? '已确认本地握手' : '未确认连接'}</span>
+      {#if !connection.confirmed}<span class="muted">{connection.message}</span>{/if}
+      {#if navIds.includes('settings')}<button class="quiet" on:click={() => onLocate('diagnostics')}>查看诊断</button>{/if}
+    </div>
+  {/if}
+
+  {#if (supportsPrivate && plan.issues.length) || plan.officialIssue}
+    <section class="panel problems">
+      <h2>启动前需要处理</h2>
+      {#if supportsPrivate}
+        {#each plan.issues as issue}
+          <div class="issue">
+            <span>{issue.detail}</span>
+            {#if actionable.includes(issue)}
+              <button on:click={() => onLocate(issue.target)}>{issue.action}</button>
+            {/if}
+          </div>
+        {/each}
+      {/if}
+      {#if plan.officialIssue && (!supportsPrivate || !plan.issues.some(i => i.detail === plan.officialIssue))}
+        <div class="issue">
+          <span>官方客户端 · {plan.officialIssue}</span>
+          {#if navIds.includes('settings') && game?.capabilities.includes('game-settings')}
+            <button on:click={() => onLocate('gamePath')}>检查路径</button>
+          {/if}
+        </div>
+      {/if}
+    </section>
+  {/if}
+{/if}
+
+<section class="panel environment">
+  <div class="panel-title">
     <h2>环境概览</h2>
+    <div class="actions">
+      {#if canOpenGameFolder}
+        <button class="quiet" disabled={locked} on:click={() => openFolder('game')}>打开游戏目录</button>
+      {/if}
+      {#if supportsServer}
+        <button class="quiet" on:click={stopServer} disabled={locked || !plan.canStop}>
+          {busy === 'stop' ? '正在停止…' : '停止服务端'}
+        </button>
+      {/if}
+      <button class="quiet" disabled={!!busy} on:click={() => { void onRefresh(); void refreshActivity() }}><NavIcon name="updates" size={15}/>刷新环境</button>
+    </div>
   </div>
-
-  <div class="grid">
-    <article class="panel">
-      <div class="panel-title">
-        <span>客户端</span>
-        <span class="tag" data-tone={state.client.ready ? 'ok' : 'warn'}>
-          {state.client.ready ? '就绪' : '需处理'}
-        </span>
-      </div>
-      <div class="body">
-        <div class="big mono">{state.client.version || '版本未知'}</div>
-        <div class="path mono" title={state.client.path}>{state.client.path || '路径未配置'}</div>
-        <div class="meta-row">
-          <span class="muted">文件检查</span>
-          <span>{state.client.ready ? '通过' : (state.client.note || '未通过')}</span>
-        </div>
-      </div>
-    </article>
-
-    <article class="panel">
-      <div class="panel-title">
-        <span>服务端</span>
-        <span class="tag" data-tone={state.compatible && !state.serverRun.mismatch ? 'ok' : 'bad'}>
-          {state.serverRun.mismatch ? '运行目标不一致' : state.compatible ? '版本一致' : '版本不一致'}
-        </span>
-      </div>
-      <div class="body">
-        <div class="big mono">{state.declared || '版本未知'}</div>
-        <div class="path mono" title={state.server.path}>{state.server.path || '路径未配置'}</div>
-        <div class="meta-row">
-          <span class="muted">文件检查</span>
-          <span>{state.server.ready ? '通过' : (state.server.note || '未通过')}</span>
-        </div>
-      </div>
-    </article>
-
-    <article class="panel">
-      <div class="panel-title">
-        <span>运行状态</span>
-        <span class="tag" data-tone={state.running.game ? 'ok' : undefined}>
-          {state.running.game ? '游戏运行中' : '空闲'}
-        </span>
-      </div>
-      <div class="body">
-        <div class="rows">
-          <div class="row">
-            <span class="muted">游戏进程</span>
-            <span class="mono">{state.running.game ? `PID ${state.running.gamePid}` : '未运行'}</span>
+  {#if hsr}
+    <div class="grid">
+      <article>
+        <div class="line"><span>客户端</span><span class="tag" data-tone={state.client.ready ? 'ok' : 'warn'}>{state.client.ready ? '就绪' : '需处理'}</span></div>
+        <strong>{state.client.version || '版本未知'}</strong>
+        <p class="path" title={state.client.path}>{state.client.path || '路径未配置'}</p>
+      </article>
+      {#if supportsServer}
+        <article>
+          <div class="line"><span>服务端</span>
+            <span class="tag" data-tone={state.compatible && !state.serverRun.mismatch && state.server.ready ? 'ok' : 'warn'}>
+              {state.serverRun.mismatch ? '运行目标不一致' : !state.server.ready ? '需处理' : state.compatible ? '版本一致' : state.declared && state.client.version ? '版本不一致' : '待确认'}
+            </span>
           </div>
-          <div class="row">
-            <span class="muted">服务端进程</span>
-            <span class="mono">{state.running.server ? `PID ${state.running.srvPid}` : '未运行'}</span>
-          </div>
-          {#each portRows as p (p.label)}
-            <div class="row">
-              <span class="muted">{p.label} 端口</span>
-              <span class="mono">
-                {p.cfg}
-                <span class="live" data-on={p.live}>{p.live ? '监听中' : '未监听'}</span>
-              </span>
-            </div>
+          <strong>{state.declared || '版本未知'}</strong>
+          <p class="path" title={state.server.path}>{state.server.path || '路径未配置'}</p>
+        </article>
+      {/if}
+      <article>
+        <div class="line"><span>运行状态</span><span>{sessionUnknown ? '状态未知' : state.running.game ? '游戏运行中' : sessionActive ? phaseText : state.running.server ? '服务端运行中' : '空闲'}</span></div>
+        <div class="line"><span>游戏进程</span><span>{state.running.game ? 'PID ' + state.running.gamePid : '未运行'}</span></div>
+        {#if supportsServer}
+          <div class="line"><span>服务端进程</span><span>{state.running.server ? 'PID ' + state.running.srvPid : '未运行'}</span></div>
+          {#each portRows as port}
+            <div class="line"><span>{port.label} 端口</span><span>{port.cfg || '未配置'} <span class:live={port.live}>{port.live ? '监听中' : '未监听'}</span></span></div>
           {/each}
-        </div>
-        {#if state.ports.mismatch && state.ports.mismatchMsg}
-          <p class="warn-note">{state.ports.mismatchMsg}</p>
         {/if}
-      </div>
-    </article>
-  </div>
+      </article>
+    </div>
+  {:else}
+    <p class="notice">{primary?.root || installsField.message || '请在游戏库中重新检测游戏。'}</p>
+  {/if}
 </section>
 
-<section class="two-col">
-  <article class="panel">
-    <div class="panel-title">
-      <span>快捷操作</span>
-    </div>
-    <div class="body">
-      <div class="quick-grid">
-        {#if canOpenGameFolder}
-          <button class="quick-tile" disabled={!!busy} on:click={() => openFolder('game')}>
-            <NavIcon name="library" size={18} />
-            <span class="quick-label">打开游戏目录</span>
-          </button>
-        {/if}
-        <button class="quick-tile" disabled={!!busy} on:click={onRefresh}>
-          <NavIcon name="updates" size={18} />
-          <span class="quick-label">刷新环境</span>
-        </button>
-      </div>
-    </div>
-  </article>
-
+<section>
   <article class="panel">
     <div class="panel-title">
       <span>最近活动</span>
@@ -399,14 +337,15 @@
     <div class="body">
       {#if activityLoading}
         <StateBlock state="loading" title="正在读取活动记录" />
-      {:else if activity.state === 'error'}
+      {:else if activity.state === 'error' || activity.state === 'unknown'}
         <StateBlock state="error" title="读取活动记录失败" message={activity.message ?? ''} />
       {:else if activity.value.length === 0}
-        <StateBlock
-          state="empty"
-          title="还没有活动记录"
-          message={activity.message || '启动一次游戏或检查更新后，这里会按时间记录每一步。'}
-        />
+        <div class="empty">
+          <p>还没有活动记录</p>
+          {#if activity.message && !['还没有操作记录', '还没有活动记录'].includes(activity.message)}
+            <p class="dim">{activity.message}</p>
+          {/if}
+        </div>
       {:else}
         <ol class="activity">
           {#each activity.value.slice(0, 6) as entry (entry.id)}
@@ -414,7 +353,7 @@
               <span class="dot" data-tone={entry.result === 'failed' ? 'bad' : 'ok'} />
               <span class="activity-body">
                 <span class="activity-detail">{entry.detail || entry.kindLabel || entry.kind}</span>
-                <span class="activity-sub">{entry.kindLabel || entry.kind}</span>
+                {#if entry.detail && entry.detail !== entry.kindLabel}<span class="activity-sub">{entry.kindLabel || entry.kind}</span>{/if}
               </span>
               {#if entry.resultLabel}
                 <span class="tag" data-tone={entry.result === 'failed' ? 'bad' : 'ok'}>
@@ -431,346 +370,55 @@
 </section>
 
 <style>
-  /* ── Hero ───────────────────────────────────────────────
-     大图 + 双向遮罩。遮罩不是装饰：它让白字在任何素材上都可读，
-     属于设计系统允许的例外（"Hero 上的可读性遮罩不算渐变堆砌"）。
-     方向跟着文字走：文字在左，左侧就必须更深，否则标题压到亮部就糊了。 */
-  .hero {
-    position: relative;
-    display: flex;
-    align-items: flex-end;
-    min-height: 320px;
-    height: clamp(300px, 30vh, 340px);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-hero);
-    overflow: hidden;
-    background: var(--color-base-bg);
-  }
-
-  .hero-art {
-    position: absolute;
-    inset: 0;
-  }
-
-  /* 左侧为主可读区，底部保证按钮压得住；右侧保持图片通透 */
-  .hero-veil {
-    position: absolute;
-    inset: 0;
-    background:
-      linear-gradient(to right, var(--color-app-bg) 0%, transparent 64%),
-      linear-gradient(to top, var(--color-app-bg) 0%, transparent 46%);
-  }
-
-  .hero-body {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    width: 100%;
-    /* 文字只占左侧，右侧留给主视觉（任务书 §4.1：人物不被文字遮挡） */
-    max-width: min(620px, 60%);
-    padding: var(--space-8);
-    padding-right: var(--space-4);
-  }
-
-  .eyebrow {
-    font-size: var(--text-xs);
-    letter-spacing: 0.14em;
-    color: var(--color-text-secondary);
-  }
-
-  h1 {
-    font-size: var(--text-hero);
-    font-weight: var(--weight-semibold);
-    line-height: var(--leading-tight);
-    letter-spacing: 0.01em;
-  }
-
-  .ident {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-1) var(--space-3);
-    font-size: var(--text-base);
-    color: var(--color-text-secondary);
-  }
-  .ident .tag { height: 20px; }
-  .note { font-size: var(--text-xs); }
-
-  .hero-path {
-    font-size: var(--text-xs);
-    color: var(--color-text-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .hero-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    margin-top: var(--space-2);
-  }
-
-  .reason {
-    font-size: var(--text-sm);
-    color: var(--color-warning);
-    max-width: 46ch;
-  }
-
-  /* 封面入口：Hero 右上角，克制的小按钮，不抢启动按钮的注意力 */
-  .cover-btn {
-    position: absolute;
-    top: var(--space-4);
-    right: var(--space-4);
-    height: 30px;
-    padding: 0 var(--space-3);
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-control);
-    background: var(--color-scrim);
-    color: var(--color-text-secondary);
-    font-size: var(--text-sm);
-    backdrop-filter: none;
-  }
-  .cover-btn:hover {
-    border-color: var(--color-border-brand);
-    color: var(--color-text);
-  }
-
-  .cover-panel {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    padding: var(--space-4);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-card);
-    background: var(--color-base-bg);
-  }
-  .cover-head { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; }
-  .cover-title { font-size: var(--text-md); font-weight: var(--weight-medium); }
-
-  /* ── 会话条 / 提示条 ──────────────────────────────────── */
-  .session-bar {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-card);
-    background: var(--color-base-bg);
-    font-size: var(--text-sm);
-    color: var(--color-text-secondary);
-  }
-  .session-mode { color: var(--color-text); font-weight: var(--weight-medium); }
-  .session-phase { color: var(--color-brand); }
-  .session-msg { color: var(--color-text-muted); }
-  .session-pid { margin-left: auto; color: var(--color-text-muted); font-size: var(--text-xs); }
-
-  /* ── 模式说明（任务书 §5：不要一行细小灰字）───────────────
-     两块并排，各自有标签与一句解释。左边线用语义色区分官方/私服，
-     但不靠颜色单独表意——标签文字本身就是区分。 */
-  .modes {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--layout-card-gap);
-  }
-
-  .mode-note {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--color-border);
-    border-left: 2px solid var(--color-border-strong);
-    border-radius: var(--radius-control);
-    background: var(--color-base-bg);
-    font-size: var(--text-sm);
-    color: var(--color-text-secondary);
-  }
-  .mode-note[data-mode='private'] { border-left-color: var(--color-brand); }
-  .mode-name {
-    flex: none;
-    color: var(--color-text);
-    font-weight: var(--weight-medium);
-  }
-  .mode-text { line-height: var(--leading-normal); }
-
-  .banner {
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--color-warning-border);
-    border-radius: var(--radius-card);
-    background: var(--color-warning-soft);
-    color: var(--color-warning);
-    font-size: var(--text-sm);
-  }
-  .banner p { margin-top: var(--space-1); color: var(--color-warning); white-space: pre-wrap; }
-  .banner.quiet-banner {
-    border-color: var(--color-border);
-    background: var(--color-base-bg);
-    color: var(--color-text-secondary);
-    white-space: pre-wrap;
-  }
-
-  /* ── 区块标题 ─────────────────────────────────────────── */
-  .section { display: flex; flex-direction: column; gap: var(--space-3); }
-  .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); }
-  .section-head h2 { font-size: var(--text-lg); font-weight: var(--weight-semibold); }
-
-  /* ── 环境概览 ─────────────────────────────────────────── */
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--layout-card-gap);
-  }
-
-  .body { padding: var(--space-4); }
-  .big { font-size: var(--text-xl); letter-spacing: 0.01em; }
-  .path {
-    margin-top: var(--space-2);
-    font-size: var(--text-xs);
-    color: var(--color-text-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .meta-row {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--space-3);
-    margin-top: var(--space-3);
-    padding-top: var(--space-3);
-    border-top: 1px solid var(--color-border);
-    font-size: var(--text-sm);
-  }
-
-  .rows { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-base); }
-  .row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
-
-  /* 监听状态：颜色 + 文字双通道，不只靠颜色 */
-  .live {
-    margin-left: var(--space-2);
-    font-size: var(--text-xs);
-    color: var(--color-text-muted);
-  }
-  .live[data-on='true'] { color: var(--color-success); }
-
-  .warn-note {
-    margin-top: var(--space-3);
-    font-size: var(--text-xs);
-    color: var(--color-warning);
-    line-height: var(--leading-normal);
-  }
-
-  /* ── 快捷操作 + 最近活动（两列，§9）──────────────────── */
-  .two-col {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: var(--layout-card-gap);
-    align-items: start;
-  }
-
-  /* 固定 3 列，不用 auto-fill：auto-fill 在这个宽度下会排成 4+1，
-     落单的最后一个很难看，而且列数随窗口宽度跳变。3 列时 5 个入口是
-     3+2，第二行左对齐——这是网格的正常行为，不是缺陷。 */
-  .quick-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-2);
-  }
-
-  .quick-tile {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    padding: var(--space-3);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-control);
-    background: var(--color-base-bg);
-    color: var(--color-text-secondary);
-    text-align: left;
-    transition:
-      background var(--duration) var(--ease),
-      border-color var(--duration) var(--ease),
-      color var(--duration) var(--ease);
-  }
-  .quick-tile:hover:not(:disabled) {
-    border-color: var(--color-border-brand);
-    background: var(--color-surface-hover);
-    color: var(--color-text);
-  }
-  .quick-tile:disabled { opacity: 0.55; }
-  .quick-label { font-size: var(--text-base); color: var(--color-text); }
-  .quick-tile:hover:not(:disabled) .quick-label { color: var(--color-text); }
-
-  .link {
-    background: none;
-    border: none;
-    padding: 0;
-    font-size: var(--text-sm);
-    color: var(--color-brand);
-    text-align: right;
-  }
-  .link:hover { color: var(--color-brand-hover); }
-
-  .hint {
-    font-size: var(--text-xs);
-    color: var(--color-text-muted);
-    line-height: var(--leading-normal);
-  }
-
-  /* ── 最近活动 ─────────────────────────────────────────── */
-  .activity { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-
-  .activity-row {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-3);
-    padding: var(--space-2) 0;
-    border-bottom: 1px solid var(--color-border);
-    font-size: var(--text-sm);
-  }
-  .activity-row:last-child { border-bottom: none; }
-  .activity-row:first-child { padding-top: 0; }
-  .activity-row .dot { margin-top: 6px; }
-
-  .activity-body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-  .activity-detail {
-    color: var(--color-text);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .activity-sub { font-size: var(--text-xs); color: var(--color-text-muted); }
-  .activity-time {
-    flex: none;
-    color: var(--color-text-muted);
-    font-size: var(--text-xs);
-    white-space: nowrap;
-  }
-
-  @media (max-width: 1060px) {
-    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .two-col { grid-template-columns: minmax(0, 1fr); }
-    .modes { grid-template-columns: minmax(0, 1fr); }
-    .quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .hero-body { max-width: 70%; padding: var(--space-6); }
-    h1 { font-size: var(--text-2xl); }
-  }
-
-  @media (max-width: 860px) {
-    .grid { grid-template-columns: minmax(0, 1fr); }
-    .hero {
-      height: auto;
-      min-height: 260px;
-    }
-    .hero-body { max-width: 100%; }
-    .cover-btn { top: var(--space-3); right: var(--space-3); }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .hero-actions button,
-    .quick-tile { transition: none; }
+  .hero { position: relative; overflow: hidden; isolation: isolate; border-radius: var(--radius-hero); border: 1px solid var(--line); }
+  .hero-art, .hero-veil { position: absolute; inset: 0; z-index: -1; }
+  .hero-veil { background: linear-gradient(90deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 80%, transparent) 38%, transparent 82%); }
+  .hero-body { padding: clamp(24px, 4vh, 52px) 4%; }
+  .eyebrow, .ident, .reason { color: var(--muted); font-size: 13px; }
+  .eyebrow { letter-spacing: .12em; }
+  .eyebrow span { color: var(--color-brand-hover); margin-left: 8px; }
+  h1 { font-size: clamp(28px, 3vw, 46px); margin: 6px 0; letter-spacing: .035em; }
+  .ident, .hero-actions, .actions, .line, .issue, button { display: flex; align-items: center; gap: 10px; }
+  .ident span + span { border-left: 1px solid var(--color-border-strong); padding-left: 12px; }
+  .hero-actions { margin: 24px 0 10px; }
+  .hero-actions button.primary:not(:disabled) { background: var(--color-brand-hover); border-color: var(--color-brand-hover); }
+  .hero-actions button.primary:not(:disabled):hover { background: var(--text); }
+  .hero-actions button { padding: 11px 26px; font-size: 15px; }
+  .reason { max-width: 58%; font-size: 12px; }
+  .cover-btn { position: absolute; top: 16px; right: 16px; background: var(--color-scrim); font-size: 12px; }
+  .covers, .problems { display: grid; gap: 12px; padding: 16px 20px; }
+  [aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); }
+  .problems { border-color: var(--color-warning-border); }
+  .issue, .line { justify-content: space-between; }
+  .issue { font-size: 13px; overflow-wrap: anywhere; }
+  .issue button { flex: none; padding: 5px 12px; }
+  .problems h2 { color: var(--warn); }
+  .history { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; }
+  .history button { margin-left: auto; }
+  .notice { padding: 12px 18px; background: var(--panel); border-radius: var(--r); overflow-wrap: anywhere; }
+  .failed { color: var(--bad); }
+  .panel-title { padding: 10px 18px; }
+  h2, .panel-title > span { font-size: 15px; color: var(--text); font-weight: 600; }
+  .actions button { padding: 5px 10px; color: var(--muted); font-size: 12px; gap: 6px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr 1.18fr; padding: 18px 0; }
+  .grid article { min-width: 0; padding: 0 20px; }
+  .grid article + article { border-left: 1px solid var(--line); }
+  strong { display: block; margin: 10px 0 4px; font: 22px var(--font-mono); }
+  .path, .line { font-size: 12px; color: var(--muted); }
+  .path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; user-select: text; }
+  .line:first-child { margin-bottom: 5px; font-size: 14px; color: var(--text); }
+  .live { color: var(--ok); }
+  .empty { padding: 14px 20px; color: var(--muted); font-size: 13px; }
+  .activity { list-style: none; padding: 0 20px; margin: 0; }
+  .activity-row { display: flex; gap: 14px; align-items: center; padding: 12px 0; font-size: 13px; }
+  .activity-row + li { border-top: 1px solid var(--line); }
+  .activity-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .activity-sub, .activity-time { font-size: 12px; color: var(--dim); }
+  .activity-sub { display: block; }
+  .link { background: none; border: none; color: var(--color-brand-hover); }
+  @media (max-width: 1040px) {
+    .grid article { padding: 0 12px; }
+    .actions { gap: 4px; }
+    .reason { max-width: 72%; }
   }
 </style>

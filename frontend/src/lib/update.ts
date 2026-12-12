@@ -72,6 +72,27 @@ export function deriveUpdateView(input: UpdateInput): UpdateView {
     view.reason = '无法确定会话状态，为安全起见已禁用替换与回退'
   }
 
+  // 已落盘的包由后端单独复核，重启后在线检查缓存可能为空。
+  if (staged) {
+    view.phase = 'downloaded'
+
+    // 已下载但未通过校验 / 未签名：不允许应用
+    if (!staged.verified) {
+      view.reason = '下载的包未通过校验，不能应用'
+    } else if (!trustConfigured) {
+      view.reason = '当前构建未内置发布公钥，应用更新已禁用'
+    } else if (!staged.signed) {
+      view.reason = '该下载未通过签名验证，不能应用'
+    } else if (sessionBlocks) {
+      // reason 已在上面设置
+    } else {
+      view.canApply = true
+    }
+
+    view.canRollback = !sessionBlocks
+    return view
+  }
+
   if (status?.error) {
     view.phase = 'error'
     view.reason = `更新检查失败：${status.error}`
@@ -95,29 +116,9 @@ export function deriveUpdateView(input: UpdateInput): UpdateView {
     return view
   }
 
-  if (status.available && !staged) {
+  if (status.available) {
     view.phase = 'available'
     view.canDownload = !sessionBlocks
-    view.canRollback = !sessionBlocks
-    return view
-  }
-
-  if (staged) {
-    view.phase = 'downloaded'
-
-    // 已下载但未通过校验 / 未签名：不允许应用
-    if (!staged.verified) {
-      view.reason = '下载的包未通过校验，不能应用'
-    } else if (!trustConfigured) {
-      view.reason = '当前构建未内置发布公钥，应用更新已禁用'
-    } else if (!staged.signed) {
-      view.reason = '该下载未通过签名验证，不能应用'
-    } else if (sessionBlocks) {
-      // reason 已在上面设置
-    } else {
-      view.canApply = true
-    }
-
     view.canRollback = !sessionBlocks
     return view
   }

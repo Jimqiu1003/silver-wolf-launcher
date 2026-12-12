@@ -30,7 +30,7 @@
   /* ── 文本 ─────────────────────────────────────────────── */
   --color-text: #f3f4fa;
   --color-text-secondary: #b5bbcb;
-  --color-text-muted: #81899c;
+  --color-text-muted: #9ba3b8;
 
   /* ── 语义 ─────────────────────────────────────────────── */
   --color-success: #55c99a;
@@ -59,7 +59,7 @@
   --color-scrim: rgba(0, 0, 0, 0.56);
 
   /* ── 布局 ─────────────────────────────────────────────── */
-  --layout-sidebar-w: 224px;
+  --layout-sidebar-w: clamp(184px, 17vw, 224px);
   --layout-topbar-h: 64px;
   --layout-pad-x: 32px;
   --layout-pad-y: 28px;

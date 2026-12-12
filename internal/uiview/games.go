@@ -77,7 +77,7 @@ func BuildGames(
 		case derr != nil:
 			e.Installs = NewError[[]InstallView](fmt.Sprintf("探测安装失败: %v", derr))
 		case len(insts) == 0:
-			e.Installs = NewUnavailable[[]InstallView]("未检测到安装；请在「安装」中指定游戏目录")
+			e.Installs = NewUnavailable[[]InstallView]("未检测到安装，请在设置中选择客户端目录")
 		default:
 			views := make([]InstallView, 0, len(insts))
 			for _, in := range insts {

@@ -5,6 +5,35 @@
 
   export let state: State
 
+  $: result = state.running.connection
+  $: summary = result?.sampled ? [
+    result.checkedAt || '进行中', result.reused ? '复用服务端' : '新启动服务端',
+    result.proxyOn ? '系统代理开' : '系统代理关',
+    result.proxyObserved ? '观察到代理连接' : result.proxyOn ? '未观察到代理连接' : '未采样代理连接',
+    result.stage, result.confirmed ? '握手已确认' : '握手未确认',
+  ].join(' · ') : ''
+
+  let reviews: {time: string; stage: string}[] = []
+  let historyError = ''
+  const guide: Record<string, [string,string]> = {
+    boot: ['初始化未完成','核对服务端资源加载日志与可用磁盘空间。'],
+    ports: ['端口检查失败','对比下方的端口、进程和服务端配置。'],
+    service: ['接口未就绪','核对服务端 HTTP 端口与服务端日志。'],
+    failed: ['启动中断','在会话日志中查看启动失败前的最后一条消息。'],
+    waiting: ['等待分发','启动后稍候，过早退出也会停在此阶段。'],
+    delayed: ['未确认分发','核对客户端版本和本地组件。若显示官方登录页，请先退出。'],
+    dispatch: ['收到分发响应','尚未确认本地登录，请核对登录界面。'],
+    login: ['登录已验证','检查网关地址和服务端运行状态。'],
+    gateway: ['网关已收到请求','若已经点了进入游戏，请核对 UDP 端口归属。'],
+    handshake: ['握手未完成','检查服务端同一时间的连接错误和版本兼容性。'],
+    confirmed: ['握手已确认','已完成本地密钥交换，实际进场以画面为准。'],
+    offline: ['服务端退出','查看服务端退出前的错误，确认保存完成后再重启。'],
+    unknown: ['证据不足','请检查服务端日志是否可读，或是否由其他程序启动。'],
+  }
+  async function loadHistory() {
+    try { reviews = (await api.sessionReviews()) ?? []; historyError = '' }
+    catch { historyError = '暂时无法读取启动历史' }
+  }
   let rows: ProxyRow[] = []
   let timer: ReturnType<typeof setInterval> | null = null
 
@@ -18,7 +47,15 @@
 
   onMount(() => {
     load()
-    timer = setInterval(load, 2000)
+    void loadHistory()
+    let previous = state.running.connection
+    timer = setInterval(() => {
+      void load()
+      if (previous?.stage !== state.running.connection?.stage || previous?.checkedAt !== state.running.connection?.checkedAt || previous?.message !== state.running.connection?.message) {
+        previous = state.running.connection
+        void loadHistory()
+      }
+    }, 4000)
   })
   onDestroy(() => { if (timer) clearInterval(timer) })
 
@@ -42,14 +79,51 @@
 <header class="head">
   <div>
     <h3>网络诊断</h3>
-    <p class="muted sub">私服链路只使用 loopback 字面量地址，不读写 Clash 配置，不跟随系统代理。</p>
+    <p class="muted sub">本地探测直连回环地址。代理或虚拟网卡的存在不能单独说明故障原因。</p>
   </div>
 </header>
 
+{#if state.running.connection}
+  <section class="panel">
+    <div class="panel-title">{state.running.session ? '本次私服' : '上次私服'} · {state.running.connection.confirmed ? '已确认本地握手' : '未确认连接'}</div>
+    <div class="body">
+      <p>{state.running.connection.message}</p>
+      {#if summary}
+        <label>对照摘要（点击全选，Ctrl+C 复制）
+          <input readonly value={summary} on:focus={(e) => e.currentTarget.select()} />
+        </label>
+        {#if result?.proxyOn}
+          <p class="muted">只采样启动后前 90 秒内游戏到本机系统代理端口的连接。采样可能漏掉短连接，命中也无法判定哪条请求走了代理。</p>
+        {/if}
+      {/if}
+      <p class="muted">服务端探测、端口监听和普通网络请求都不能证明玩家已连接。手动启动的服务端若没有输出到启动器日志，连接可能无法确认。</p>
+    </div>
+  </section>
+{/if}
+
+{#if reviews.length || historyError}
+  <section class="panel review">
+    <div class="panel-title">近期启动 · 最后观察到的阶段</div>
+    <div class="body">
+      {#if historyError}<p>{historyError}</p>{/if}
+      {#each reviews as review}
+        <div class="record">
+          <time class="mono muted">{review.time}</time>
+          <strong data-tone={review.stage === 'confirmed' ? 'ok' : 'warn'}>{guide[review.stage]?.[0] ?? '未知阶段'}</strong>
+          <span class="muted">{guide[review.stage]?.[1] ?? ''}</span>
+        </div>
+      {/each}
+    </div>
+  </section>
+{/if}
 <section class="grid">
   <div class="panel">
     <div class="panel-title">环境</div>
     <div class="body">
+      <div class="row"><span>当前系统代理</span><span>{state.net.proxyUnknown ? '未知' : state.net.proxyOn ? '开启' : '关闭'}</span></div>
+      {#if state.net.proxyOn}
+        <p class="note">系统代理例外决定哪些地址跳过代理。Clash 的 DIRECT 规则只决定收到连接后如何出站。启动器不会修改这些设置。</p>
+      {/if}
       {#each state.net.notes ?? [] as note}
         <p class="note">{note}</p>
       {/each}
@@ -67,13 +141,13 @@
     <div class="panel-title">端口</div>
     <div class="body">
       <div class="row">
-        <span class="muted">TCP {state.ports.httpPort}</span>
+        <span class="muted">TCP {state.config.httpPort}</span>
         <span class="tag" data-tone={state.ports.httpOpen ? 'ok' : undefined}>
           {state.ports.httpOpen ? `监听中 · PID ${state.ports.httpOwner}` : '未监听'}
         </span>
       </div>
       <div class="row">
-        <span class="muted">UDP {state.ports.gamePort}</span>
+        <span class="muted">UDP {state.config.gamePort}</span>
         <span class="tag" data-tone={state.ports.gameOpen ? 'ok' : undefined}>
           {state.ports.gameOpen ? `监听中 · PID ${state.ports.gameOwner}` : '未监听'}
         </span>
@@ -88,8 +162,9 @@
   </div>
 
   <div class="panel">
-    <div class="panel-title">本次请求</div>
+    <div class="panel-title">最近请求</div>
     <div class="body rows">
+      <p class="muted">最近一份日志最多 120 条，可能包含之前的会话。</p>
       <div class="row"><span class="muted">redirect</span><span class="mono">{stats.redirect}</span></div>
       <div class="row"><span class="muted">tunnel</span><span class="mono">{stats.tunnel}</span></div>
       <div class="row"><span class="muted">passthrough</span><span class="mono">{stats.passthrough}</span></div>
@@ -132,6 +207,12 @@
 </section>
 
 <style>
+  .review { margin: 16px 0; }
+  .record { display:grid; grid-template-columns: 160px 135px 1fr; gap:10px; padding:6px 0; line-height:1.55; }
+  .record strong[data-tone="ok"] { color:var(--ok); }
+  @media (max-width: 860px) { .record { grid-template-columns:1fr 1fr; } .record span { grid-column:1 / -1; } }
+  label { display: grid; gap: 6px; min-width: 0; }
+  input { width: 100%; min-width: 0; user-select: text; }
   .head { margin-bottom: 24px; }
   h3 { font-size: 26px; font-weight: 600; }
   .sub { margin-top: 5px; font-size: 13px; }

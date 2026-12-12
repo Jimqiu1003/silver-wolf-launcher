@@ -31,7 +31,7 @@ var _ core.GameAdapter = (*Adapter)(nil)
 
 // New 返回使用真实探测函数的适配器。
 func New() *Adapter {
-	return &Adapter{discover: config.DiscoverGameDir}
+	return &Adapter{}
 }
 
 // newWithDiscover 供测试注入探测函数。
@@ -66,10 +66,18 @@ func (a *Adapter) DetectInstallations(ctx context.Context) ([]core.Installation,
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if a.discover == nil {
-		return nil, nil
+	var dir string
+	if a.discover != nil {
+		dir = a.discover()
+	} else {
+		// Load 在没有配置时自动探测，有配置时与实际启动使用同一目录。
+		cfg, err := config.Load()
+		if err != nil {
+			return nil, err
+		}
+		dir = cfg.GamePath
 	}
-	dir := strings.TrimSpace(a.discover())
+	dir = strings.TrimSpace(dir)
 	if dir == "" {
 		return nil, nil
 	}
