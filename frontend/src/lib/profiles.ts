@@ -15,6 +15,7 @@
 import { pickField, type Field } from './view'
 
 export type ProfileEntry = {
+  snapshot?: { server: string; client: string; version: string; mods: boolean; enabled: string[] | null; total: number; changed: boolean } | null
   id: string
   name: string
   isActive: boolean
@@ -44,6 +45,7 @@ function normalizeEntry(raw: unknown): ProfileEntry | null {
   if (id === '') return null
   return {
     id,
+    ...(r.snapshot !== undefined ? { snapshot: r.snapshot as ProfileEntry['snapshot'] } : {}),
     name: typeof r.name === 'string' ? r.name : '',
     isActive: r.isActive === true,
     createdAt: typeof r.createdAt === 'string' ? r.createdAt : '',

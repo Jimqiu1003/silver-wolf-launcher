@@ -43,7 +43,9 @@ func FindServers(sandboxDir string) ([]Server, error) {
 	if len(out) == 0 {
 		return nil, fmt.Errorf("在 %s 下没有找到 March7thHoney-* 服务端", sandboxDir)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	sort.Slice(out, func(i, j int) bool {
+		return compareVersion(strings.TrimPrefix(out[i].Name, "March7thHoney-"), strings.TrimPrefix(out[j].Name, "March7thHoney-")) < 0
+	})
 	return out, nil
 }
 
@@ -190,6 +192,7 @@ func (s Server) Start(opts StartOptions) (*exec.Cmd, error) {
 		if err != nil {
 			return nil, fmt.Errorf("打开日志文件失败: %w", err)
 		}
+		defer f.Close() // Start 后子进程已有自己的句柄，父进程无需一直持有。
 		cmd.Stdout = f
 		cmd.Stderr = f
 	}

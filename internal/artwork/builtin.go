@@ -8,7 +8,7 @@ import (
 
 // 内置占位图：**我们自己画的**矢量图，不含任何游戏官方美术。
 //
-// 画面只有三样东西——一块按游戏配色的渐变底、游戏标识缩写、一道极淡的描边。
+// 总览使用右侧星球构图，左侧为标题和操作区留白。
 // 它不会伪装成官方素材，也不会因为"看起来像封面"而被误认为可分发的美术图。
 //
 // 配色纪律：只用 design system（frontend/src/styles/tokens.css）里已冻结的
@@ -45,6 +45,12 @@ var gradientVectors = [][4]string{
 // 因此这里不需要 XML 转义：写进文档的字符集被限制在 [A-Z0-9?]。
 func renderSVG(gameID string, kind Kind, w, h int) string {
 	accent := accents[pick("hue:"+gameID, len(accents))]
+	if gameID == "hsr" {
+		accent = accents[0]
+	}
+	if kind == KindHero {
+		return orbitCover(glyph(gameID), accent, w, h)
+	}
 	vec := gradientVectors[pick("vec:"+gameID, len(gradientVectors))]
 	base := tokenBaseBG
 	if pick("tone:"+gameID, 2) == 1 {
@@ -121,4 +127,39 @@ func pick(key string, n int) int {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(key))
 	return int(h.Sum64() % uint64(n))
+}
+
+// orbitCover 的焦点在横向 74%、纵向 40% 处，适配桌面窗口的宽屏裁切。
+func orbitCover(label, accent string, w, h int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 1280 720">
+<title>%s</title><defs>
+<radialGradient id="sky" cx=".72" cy=".38" r=".56">
+<stop stop-color="%s"/><stop offset="1" stop-color="%s"/></radialGradient>
+<radialGradient id="sphere" cx=".67" cy=".73" r=".78">
+<stop stop-color="%s"/><stop offset=".6" stop-color="%s"/>
+<stop offset=".91" stop-color="%s"/><stop offset=".99" stop-color="%s"/></radialGradient>
+<linearGradient id="ring"><stop stop-color="%s" stop-opacity=".08"/>
+<stop offset=".48" stop-color="%s"/><stop offset="1" stop-color="%s" stop-opacity=".3"/></linearGradient>
+</defs>`, w, h, label, accent, tokenBaseBG, tokenBaseBG, tokenSurface, accent, tokenText, accent, tokenText, accent)
+	b.WriteString(`<path fill="url(#sky)" d="M0 0h1280v720H0z"/>`)
+	fmt.Fprintf(&b, `<g fill="%s">`, tokenText)
+	// 固定序列让启动与切换时的星空位置一致。
+	for i := 1; i <= 170; i++ {
+		fmt.Fprintf(&b, `<circle cx="%d" cy="%d" r="%.1f" opacity=".%d"/>`,
+			(i*389+i*i*31)%1280, (i*67+i*i*17)%719, 0.5+float64(i%6)*0.26, 1+i%9)
+	}
+	b.WriteString(`<path d="M683 185l3 13 13 3-13 3-3 13-3-13-13-3 13-3zM1150 294l2 10 10 2-10 2-2 10-2-10-10-2 10-2z"/>
+</g><g transform="translate(945 282) rotate(-19)" fill="none" stroke="url(#ring)">
+<ellipse rx="460" ry="180" stroke-opacity=".45"/>
+<ellipse rx="495" ry="184" stroke-opacity=".2"/>
+<ellipse rx="328" ry="62" stroke-width="9" stroke-opacity=".5"/>
+<ellipse rx="350" ry="68"/>
+<circle r="138" fill="url(#sphere)" stroke-width="1.2"/>
+<path d="M-328 0a328 62 0 0 0 656 0" stroke-width="9" stroke-opacity=".85"/>
+<path d="M-350 0a350 68 0 0 0 700 0M-304 0a304 55 0 0 0 608 0"/>
+<circle cx="-218" cy="-100" r="19" fill="url(#sphere)"/>
+<circle cx="237" cy="102" r="9" fill="url(#sphere)"/>
+</g></svg>`)
+	return b.String()
 }

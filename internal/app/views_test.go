@@ -195,3 +195,49 @@ func writeAppConfig(t *testing.T, appData, srmiDir string) {
 		t.Fatalf("写配置失败: %v", err)
 	}
 }
+
+func TestGamesRespectsConfiguredDirectory(t *testing.T) {
+	useTempConfigDir(t)
+	root := t.TempDir()
+	client := filepath.Join(root, "games", "custom")
+	if err := os.MkdirAll(filepath.Join(client, "StarRail_Data"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(client, "StarRail.exe"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := configLike()
+	c.GamePath = client
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	l := &Launcher{}
+	games := l.Games()
+	if len(games.Value) == 0 || len(games.Value[0].Installs.Value) != 1 || games.Value[0].Installs.Value[0].Root != client {
+		t.Fatalf("游戏库与已保存目录不同: %+v", games)
+	}
+	if _, err := officialLauncher(client); err == nil {
+		t.Fatal("缺少官方启动器时应提示")
+	}
+	path := filepath.Join(root, "launcher.exe")
+	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if actual, err := officialLauncher(client); err != nil || actual != path {
+		t.Fatalf("启动器探测失败 %q %v", actual, err)
+	}
+}
+
+func TestSaveRejectsInvalidServerPorts(t *testing.T) {
+	dir := useTempConfigDir(t)
+	for _, ports := range [][2]int{{-1, 1}, {65536, 1}, {1, -1}, {1, 65536}} {
+		c := configLike()
+		c.HTTPPort, c.GamePort = ports[0], ports[1]
+		if _, err := (&Launcher{}).SaveSettings(c); err == nil || !strings.Contains(err.Error(), "端口超出范围") {
+			t.Fatalf("应拒绝端口 %v，实际 %v", ports, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "silverwolf.json")); !os.IsNotExist(err) {
+		t.Fatal("无效配置不应落盘")
+	}
+}

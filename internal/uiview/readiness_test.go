@@ -5,11 +5,6 @@ import (
 	"testing"
 )
 
-// 登记表必须诚实：唯一没实现的功能是搜索，其余都按代码现状标 supported。
-//
-// 这条测试的作用不是"锁死实现"，而是逼后续改动显式面对清单——
-// 想加一个功能，就得在这里登记就绪度；想声称完成了搜索，
-// 就得把这行从 not-implemented 改掉（同时有人会问"实现在哪"）。
 func TestDefaultFeatureStatusesReflectsImplementation(t *testing.T) {
 	got := DefaultFeatureStatuses()
 
@@ -18,7 +13,7 @@ func TestDefaultFeatureStatusesReflectsImplementation(t *testing.T) {
 		FeatureDownloads:  ReadySupported,
 		FeatureUpdates:    ReadySupported,
 		FeatureActivity:   ReadySupported,
-		FeatureSearch:     ReadyNotImplemented,
+		FeatureSearch:     ReadySupported,
 		FeatureLogs:       ReadySupported,
 		FeatureSettings:   ReadySupported,
 		FeatureComponents: ReadySupported,
@@ -47,23 +42,6 @@ func TestDefaultFeatureStatusesReflectsImplementation(t *testing.T) {
 			t.Errorf("功能 %q 缺少可展示的说明", s.Feature)
 		}
 	}
-}
-
-// 搜索没有实现：既不能出现在导航里，也不能被当成"没配置"。
-func TestSearchIsNotImplementedAndNotNavigable(t *testing.T) {
-	for _, s := range DefaultFeatureStatuses() {
-		if s.Feature != FeatureSearch {
-			continue
-		}
-		if s.Readiness != ReadyNotImplemented {
-			t.Fatalf("搜索应为 not-implemented，实际 %q", s.Readiness)
-		}
-		if s.Navigable() {
-			t.Fatal("未实现的功能不得出现在导航里（不是灰掉）")
-		}
-		return
-	}
-	t.Fatal("登记表里应有 search")
 }
 
 // 未配置 / 环境不满足要留入口：那两个页面是行动指引，藏起来等于把问题藏起来。

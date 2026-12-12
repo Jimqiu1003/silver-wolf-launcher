@@ -67,6 +67,10 @@ func (l *Launcher) modsDir() (string, error) {
 		return "", err
 	}
 
+	return profileModsDir(cfg)
+}
+
+func profileModsDir(cfg config.Config) (string, error) {
 	srmiDir := strings.TrimSpace(cfg.SRMIDir)
 	if srmiDir == "" {
 		return "", errNoSRMI

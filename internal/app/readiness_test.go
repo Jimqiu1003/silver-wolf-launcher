@@ -29,7 +29,7 @@ func TestFeaturesListsAppFeatures(t *testing.T) {
 	for _, f := range []uiview.AppFeature{
 		uiview.FeatureLibrary, uiview.FeatureDownloads, uiview.FeatureUpdates,
 		uiview.FeatureActivity, uiview.FeatureLogs, uiview.FeatureSettings,
-		uiview.FeatureComponents, uiview.FeaturePackages,
+		uiview.FeatureComponents, uiview.FeaturePackages, uiview.FeatureSearch,
 	} {
 		s, ok := byFeature[f]
 		if !ok {
@@ -44,20 +44,6 @@ func TestFeaturesListsAppFeatures(t *testing.T) {
 		}
 	}
 
-	// 唯一没实现的：搜索。入口必须隐藏，不能灰掉。
-	s, ok := byFeature[uiview.FeatureSearch]
-	if !ok {
-		t.Fatal("缺少 search 的就绪度")
-	}
-	if s.Readiness != uiview.ReadyNotImplemented {
-		t.Fatalf("search 应为 not-implemented，实际 %q", s.Readiness)
-	}
-	if s.Navigable() {
-		t.Fatal("未实现的功能不得出现在导航里")
-	}
-	if s.Message == "" {
-		t.Fatal("未实现的功能必须说明原因，否则界面只能说「不可用」")
-	}
 }
 
 // 就绪度必须是纯查询：不发网络请求、不打开数据库。

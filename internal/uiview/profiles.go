@@ -23,11 +23,21 @@ type ProfilesData struct {
 }
 
 // ProfileView 是单个 Profile 的可见信息。
+type ProfileSummary struct {
+	Client  string   `json:"client"`
+	Server  string   `json:"server"`
+	Version string   `json:"version"`
+	Mods    bool     `json:"mods"`
+	Enabled []string `json:"enabled"`
+	Total   int      `json:"total"`
+	Changed bool     `json:"changed"`
+}
 type ProfileView struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	IsActive  bool   `json:"isActive"`
-	CreatedAt string `json:"createdAt"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	IsActive  bool            `json:"isActive"`
+	CreatedAt string          `json:"createdAt"`
+	Snapshot  *ProfileSummary `json:"snapshot"`
 }
 
 // ProfileInput 是构造视图的输入。
@@ -35,10 +45,11 @@ type ProfileView struct {
 // 刻意不复用 store.Profile：视图层不依赖数据库包，
 // 存储结构变化时界面契约不必跟着改。
 type ProfileInput struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	IsActive  bool   `json:"isActive"`
-	CreatedAt string `json:"createdAt"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	IsActive  bool            `json:"isActive"`
+	CreatedAt string          `json:"createdAt"`
+	Snapshot  *ProfileSummary `json:"snapshot"`
 }
 
 // BuildProfiles 把存储层的 Profile 记录转成视图。
@@ -57,7 +68,7 @@ func BuildProfiles(inputs []ProfileInput) ProfilesView {
 			ID:        in.ID,
 			Name:      in.Name,
 			IsActive:  in.IsActive,
-			CreatedAt: in.CreatedAt,
+			CreatedAt: in.CreatedAt, Snapshot: in.Snapshot,
 		}
 		views = append(views, v)
 		if in.IsActive {

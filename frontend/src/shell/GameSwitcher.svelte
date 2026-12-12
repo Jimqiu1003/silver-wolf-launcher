@@ -54,7 +54,6 @@
     aria-controls="game-switcher-popover"
     on:click={() => (open = !open)}
   >
-    <span class="badge" aria-hidden="true">{initial(current?.name ?? '')}</span>
     <span class="trigger-name">{currentName}</span>
     <svg
       class="chevron"
@@ -82,7 +81,7 @@
       {:else if games === null}
         <StateBlock state="unknown" title="读不到游戏列表" message={message} />
       {:else if games.length === 0}
-        <StateBlock state="empty" title="还没有添加游戏" message="添加游戏将在 P3 实现。" />
+        <StateBlock state="empty" title="还没有添加游戏" message="请在游戏库中重新检测。" />
       {:else}
         <div class="cards">
           {#each games as game (game.id)}
@@ -132,7 +131,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: var(--text-base);
+    font-size: 13px;
     color: var(--color-text);
   }
 
@@ -238,7 +237,7 @@
     min-width: 0;
   }
   .card-name {
-    font-size: var(--text-base);
+    font-size: 13px;
     color: var(--color-text);
     overflow: hidden;
     text-overflow: ellipsis;

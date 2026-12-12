@@ -70,7 +70,7 @@ func (l *Launcher) networkReport() netenv.Report {
 	l.netMu.Lock()
 	defer l.netMu.Unlock()
 	if !l.netAt.IsZero() && time.Since(l.netAt) < netTTL {
-		return l.netReport
+		return l.netReport.RefreshProxy()
 	}
 	l.netReport = netenv.Detect()
 	l.netAt = time.Now()
@@ -162,6 +162,7 @@ type Ports struct {
 type Net struct {
 	Notes        []string `json:"notes"`
 	TunnelUp     bool     `json:"tunnelUp"`
+	ProxyUnknown bool     `json:"proxyUnknown"`
 	ProxyOn      bool     `json:"proxyOn"`
 	ProxyAddr    string   `json:"proxyAddr"`
 	LoopbackOnly bool     `json:"loopbackOnly"`
@@ -170,11 +171,12 @@ type Net struct {
 
 // Running 是运行态。
 type Running struct {
-	Game    bool `json:"game"`
-	Server  bool `json:"server"`
-	Session bool `json:"session"`
-	GamePID int  `json:"gamePid"`
-	SrvPID  int  `json:"srvPid"`
+	Connection *session.Connection `json:"connection,omitempty"`
+	Game       bool                `json:"game"`
+	Server     bool                `json:"server"`
+	Session    bool                `json:"session"`
+	GamePID    int                 `json:"gamePid"`
+	SrvPID     int                 `json:"srvPid"`
 
 	// 会话状态来自会话进程写的共享文件，而不是进程名猜测。
 	SessionMode  string `json:"sessionMode"`
@@ -185,20 +187,22 @@ type Running struct {
 
 // State 是首页/各页共用的完整快照。
 type State struct {
-	Version    string         `json:"version"`
-	Client     Component      `json:"client"`
-	Server     Component      `json:"server"`
-	Declared   string         `json:"declared"`
-	Compatible bool           `json:"compatible"`
-	CompatMsg  string         `json:"compatMsg"`
-	Servers    []ServerRow    `json:"servers"`
-	Chain      Chain          `json:"chain"`
-	Ports      Ports          `json:"ports"`
-	Net        Net            `json:"net"`
-	Running    Running        `json:"running"`
-	ServerRun  ServerRun      `json:"serverRun"`
-	Components []ComponentRow `json:"components"`
-	Update     update.Status  `json:"update"`
+	FirstRun      bool           `json:"firstRun"`
+	Version       string         `json:"version"`
+	Client        Component      `json:"client"`
+	OfficialIssue string         `json:"officialIssue,omitempty"`
+	Server        Component      `json:"server"`
+	Declared      string         `json:"declared"`
+	Compatible    bool           `json:"compatible"`
+	CompatMsg     string         `json:"compatMsg"`
+	Servers       []ServerRow    `json:"servers"`
+	Chain         Chain          `json:"chain"`
+	Ports         Ports          `json:"ports"`
+	Net           Net            `json:"net"`
+	Running       Running        `json:"running"`
+	ServerRun     ServerRun      `json:"serverRun"`
+	Components    []ComponentRow `json:"components"`
+	Update        update.Status  `json:"update"`
 	// UpdateTrustConfigured 报告是否配置了发布签名公钥。
 	// 未配置时界面必须禁用「应用更新」（后端也只认这一条）。
 	UpdateTrustConfigured bool `json:"updateTrustConfigured"`
@@ -245,22 +249,37 @@ func (l *Launcher) Snapshot() (State, error) {
 		return State{}, err
 	}
 	st := State{Config: cfg, Version: version.Version}
+	if path, e := config.Path(); e == nil {
+		_, err := os.Stat(path)
+		st.FirstRun = os.IsNotExist(err)
+	}
 
 	// 客户端
 	st.Client = Component{Path: cfg.GamePath}
-	if config.ValidateGame(cfg.GamePath) == nil {
+	if err := config.ValidateGame(cfg.GamePath); err != nil {
+		st.Client.Note = err.Error()
+		st.OfficialIssue = st.Client.Note
+	} else {
+		if _, err := officialLauncher(cfg.GamePath); err != nil {
+			st.OfficialIssue = err.Error()
+		}
 		ini := filepath.Join(cfg.GamePath, "config.ini")
 		st.Client.Version = l.cached(ini, func() string {
 			v, _ := hsr.ClientVersion(cfg.GamePath)
 			return v
 		})
 		st.Client.Ready = st.Client.Version != ""
+		if !st.Client.Ready {
+			st.Client.Note = "无法读取客户端版本，请检查 config.ini"
+		}
 	}
 
 	// 服务端
 	srv := hsr.Server{Dir: cfg.ServerPath, Name: filepath.Base(cfg.ServerPath)}
 	st.Server = Component{Path: cfg.ServerPath}
-	if config.ValidateServer(cfg.ServerPath) == nil {
+	if err := config.ValidateServer(cfg.ServerPath); err != nil {
+		st.Server.Note = err.Error()
+	} else {
 		st.Server.Version = l.cached(srv.Exe(), srv.ProductVersion)
 		st.Declared = l.cached(filepath.Join(cfg.ServerPath, "Config", "Hotfix.json"), srv.DeclaredVersion)
 		if st.Declared == "" {
@@ -328,11 +347,13 @@ func (l *Launcher) Snapshot() (State, error) {
 	r := l.networkReport()
 	st.Net = Net{
 		Notes: r.Notes(), TunnelUp: r.TunnelUp(),
-		ProxyOn: r.ProxyOn, ProxyAddr: r.ProxyAddr,
+		ProxyUnknown: r.ProxyUnknown, ProxyOn: r.ProxyOn, ProxyAddr: r.ProxyAddr,
 	}
 	// loopback 不是常量，而是读服务端配置算出来的：
 	// 硬编码成 true 会让界面永远显示「符合设计」，哪怕配置已经指向 LAN IP。
-	if config.ValidateServer(cfg.ServerPath) == nil {
+	if !st.Server.Ready {
+		st.Net.LoopbackMsg = "服务端未就绪，无法确认 loopback"
+	} else {
 		if rt, err := srv.Runtime(); err == nil {
 			if err := rt.ValidateLoopback(); err != nil {
 				st.Net.LoopbackOnly = false
@@ -343,8 +364,6 @@ func (l *Launcher) Snapshot() (State, error) {
 		} else {
 			st.Net.LoopbackMsg = "读不到服务端配置，无法确认 loopback"
 		}
-	} else {
-		st.Net.LoopbackMsg = "服务端未就绪，无法确认 loopback"
 	}
 
 	// 进程：一次全表扫描同时找两个目标，不做两轮。
@@ -410,16 +429,18 @@ func (l *Launcher) Snapshot() (State, error) {
 	// 会话状态：以会话进程写的共享状态为准。
 	// 同时把「读不出来」如实标成 unknown —— 不能让它显示成「空闲」，
 	// 否则界面会告诉用户「没有会话」，而实际状态未知。
-	if _, state, probeErr := session.Probe(); probeErr != nil || state == session.StateUnknown {
+	if s, state, probeErr := session.Probe(); probeErr != nil || state == session.StateUnknown {
 		st.Running.SessionPhase = "unknown"
 		st.Running.SessionMsg = "会话状态读取失败：" + probeErrText(probeErr)
-	}
-	if s, ok := l.activeSession(); ok {
+	} else if state == session.StateActive {
+		st.Running.Connection = s.Connection
 		st.Running.Session = true
 		st.Running.SessionMode = s.Mode
 		st.Running.SessionPhase = s.Phase
 		st.Running.SessionPID = s.PID
 		st.Running.SessionMsg = s.Message
+	} else {
+		st.Running.Connection = session.LastConnection()
 	}
 	return st, nil
 }
@@ -457,6 +478,8 @@ func buildChain(cfg config.Config) Chain {
 // 这里只负责拉起自身带 --private 的子进程，子进程会按需自己再提权一次。
 // 互斥由子进程里的跨进程锁保证；界面这一层的检查只是为了早点给出人话提示。
 func (l *Launcher) StartPrivate() (string, error) {
+	environmentMu.Lock()
+	defer environmentMu.Unlock()
 	cfg, err := config.Load()
 	if err != nil {
 		return "", err
@@ -479,8 +502,17 @@ func (l *Launcher) StartPrivate() (string, error) {
 	}
 	// 只在拉起成功后记录：UAC 被拒、互斥未过都会走上面的错误返回，不写历史。
 	l.recordOperation(OpKindSessionStartPrivate, hsradapter.GameID,
-		"以私服模式启动会话（注入 + 代理 + 本地服务端）")
+		"已提交启动请求，玩家连接另行确认")
 	return msg, nil
+}
+
+// officialLauncher 供快照和启动时复核共用。
+func officialLauncher(gamePath string) (string, error) {
+	path := filepath.Join(filepath.Dir(filepath.Dir(gamePath)), "launcher.exe")
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("找不到官方启动器: %s", path)
+	}
+	return path, nil
 }
 
 // StartOfficial 以会话形式打开官方启动器。
@@ -488,6 +520,8 @@ func (l *Launcher) StartPrivate() (string, error) {
 // 官方模式不注入、不改代理、不装证书，但同样占用会话锁——
 // 否则「官方服开着、再点启动私服」就会绕过互斥。
 func (l *Launcher) StartOfficial() (string, error) {
+	environmentMu.Lock()
+	defer environmentMu.Unlock()
 	cfg, err := config.Load()
 	if err != nil {
 		return "", err
@@ -498,10 +532,8 @@ func (l *Launcher) StartOfficial() (string, error) {
 	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
 		return "", fmt.Errorf("StarRail.exe 已在运行（PID %d），先退出游戏", g[0].Pid)
 	}
-	// 客户端在 miHoYo Launcher\games\Star Rail Game，启动器在上两级。
-	launcher := filepath.Join(filepath.Dir(filepath.Dir(cfg.GamePath)), "launcher.exe")
-	if _, err := os.Stat(launcher); err != nil {
-		return "", fmt.Errorf("找不到官方启动器: %s", launcher)
+	if _, err := officialLauncher(cfg.GamePath); err != nil {
+		return "", err
 	}
 	if s, ok := l.activeSession(); ok {
 		return "", fmt.Errorf("已有%s会话在运行（%s），不能再启动", modeLabel(s.Mode), s.Phase)
@@ -647,6 +679,8 @@ func (l *Launcher) StopServer() (string, error) {
 
 // ServerUse 切换服务端版本，并对齐端口。
 func (l *Launcher) ServerUse(target string) (string, error) {
+	environmentMu.Lock()
+	defer environmentMu.Unlock()
 	cfg, err := config.Load()
 	if err != nil {
 		return "", err
@@ -705,6 +739,11 @@ func (l *Launcher) ServerUse(target string) (string, error) {
 
 // SaveSettings 保存路径与开关。逐项校验，不接受半对半错的配置。
 func (l *Launcher) SaveSettings(c config.Config) (string, error) {
+	environmentMu.Lock()
+	defer environmentMu.Unlock()
+	return saveSettings(c)
+}
+func saveSettings(c config.Config) (string, error) {
 	// 会话进行中不允许改配置：路径、端口、注入目标中的任何一项变了，
 	// 正在跑的进程与配置就不再对应，之后所有判断都会对着错误的对象做。
 	if s, state, err := session.Probe(); state == session.StateActive {
@@ -744,6 +783,9 @@ func (l *Launcher) SaveSettings(c config.Config) (string, error) {
 		if _, err := srmi.Locate(c.SRMIDir); err != nil {
 			return "", fmt.Errorf("开启模型注入前需先指定可用的 SRMI 目录: %w", err)
 		}
+	}
+	if c.HTTPPort < 0 || c.HTTPPort > 65535 || c.GamePort < 0 || c.GamePort > 65535 {
+		return "", fmt.Errorf("服务端端口超出范围，允许 1 到 65535，0 表示使用默认值")
 	}
 	if c.ProxyPort < 0 || c.ProxyPort > 65535 {
 		return "", fmt.Errorf("代理端口超出范围: %d", c.ProxyPort)

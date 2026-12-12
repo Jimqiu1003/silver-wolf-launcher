@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -241,11 +242,18 @@ func DiscoverSRMIDir() string {
 // DiscoverGameDir 在固定磁盘上查找 miHoYo Launcher 的星铁客户端。
 // 不硬编码盘符：逐个盘符尝试已知相对路径。
 func DiscoverGameDir() string {
-	rel := filepath.Join("02_Game", "miHoYo Launcher", "games", "Star Rail Game")
-	for _, root := range driveRoots() {
-		candidate := filepath.Join(root, rel)
-		if isFile(filepath.Join(candidate, "StarRail.exe")) {
-			return candidate
+	return gameUnder(driveRoots())
+}
+
+func gameUnder(roots []string) string {
+	for _, prefix := range []string{"02_Game", "", "Games", "Program Files", "Program Files (x86)"} {
+		for _, root := range roots {
+			for _, launcher := range []string{"miHoYo Launcher", "HoYoPlay"} {
+				candidate := filepath.Join(root, prefix, launcher, "games", "Star Rail Game")
+				if ValidateGame(candidate) == nil {
+					return candidate
+				}
+			}
 		}
 	}
 	return ""
@@ -275,8 +283,17 @@ func DiscoverServerDir() string {
 		if len(names) == 0 {
 			continue
 		}
-		sort.Strings(names)
-		// 目录名形如 March7thHoney-4.7.0 / -4.6，字典序最大的即最高版本
+		sort.SliceStable(names, func(i, j int) bool {
+			a, b := strings.Split(strings.TrimPrefix(names[i], "March7thHoney-"), "."), strings.Split(strings.TrimPrefix(names[j], "March7thHoney-"), ".")
+			for k := 0; k < min(len(a), len(b)); k++ {
+				x, _ := strconv.Atoi(a[k])
+				y, _ := strconv.Atoi(b[k])
+				if x != y {
+					return x < y
+				}
+			}
+			return len(a) < len(b)
+		})
 		return filepath.Join(sandbox, names[len(names)-1])
 	}
 	return ""

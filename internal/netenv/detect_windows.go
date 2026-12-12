@@ -16,8 +16,7 @@ const internetSettings = `Software\Microsoft\Windows\CurrentVersion\Internet Set
 // 只读取，不修改任何系统设置。读取失败时降级为「未发现」，而不是报错——
 // 排障信息缺失不应该阻塞 status 这类只读命令。
 func Detect() Report {
-	on, addr := systemProxy()
-	return analyze(snapshotInterfaces(), on, addr)
+	return analyze(snapshotInterfaces(), false, "").RefreshProxy()
 }
 
 // snapshotInterfaces 抓取所有网卡的名称、Up 状态与地址。
@@ -54,19 +53,30 @@ func snapshotInterfaces() []iface {
 	return out
 }
 
+// RefreshProxy 只刷新代理开关和地址，不重复枚举网卡。无法读取时保留未知状态。
+func (r Report) RefreshProxy() Report {
+	r.ProxyOn, r.ProxyAddr, r.ProxyUnknown = systemProxy()
+	return r
+}
+
 // systemProxy 读取 HKCU 下的 ProxyEnable / ProxyServer。
-func systemProxy() (on bool, addr string) {
+func systemProxy() (on bool, addr string, unknown bool) {
 	k, err := registry.OpenKey(registry.CURRENT_USER, internetSettings, registry.QUERY_VALUE)
 	if err != nil {
-		return false, ""
+		return false, "", true
 	}
 	defer k.Close()
 
-	if v, _, err := k.GetIntegerValue("ProxyEnable"); err == nil && v != 0 {
-		on = true
+	v, _, err := k.GetIntegerValue("ProxyEnable")
+	if err == registry.ErrNotExist {
+		return false, "", false
 	}
-	if s, _, err := k.GetStringValue("ProxyServer"); err == nil {
-		addr = s
+	if err != nil {
+		return false, "", true
 	}
-	return on, addr
+	if v == 0 {
+		return false, "", false
+	}
+	addr, _, _ = k.GetStringValue("ProxyServer")
+	return true, addr, false
 }

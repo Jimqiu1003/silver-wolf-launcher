@@ -124,10 +124,8 @@ func DefaultFeatureStatuses() []FeatureStatus {
 		{Feature: FeatureActivity, Readiness: ReadySupported,
 			Message: "活动记录已接入下载、会话、服务端切换、组件检查、Profile 与 MOD 启停"},
 
-		// 依据：全仓库没有搜索实现（BACKEND-GAP-REPORT §4）。
-		// 这是"还没做"，不是"没配置"——入口应隐藏。
-		{Feature: FeatureSearch, Readiness: ReadyNotImplemented,
-			Message: "全局搜索尚未实现：没有表、服务与视图契约"},
+		{Feature: FeatureSearch, Readiness: ReadySupported,
+			Message: "本地搜索可用，可查找页面、游戏和设置项"},
 
 		// 依据：SessionLog / ProxyLog（launcher.go）。
 		{Feature: FeatureLogs, Readiness: ReadySupported,

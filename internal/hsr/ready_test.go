@@ -95,3 +95,33 @@ func TestWaitDispatchReadyFailsOnClosedPort(t *testing.T) {
 		t.Fatal("没有监听者时必须失败")
 	}
 }
+
+func TestDispatchNeverFollowsRedirect(t *testing.T) {
+	var hits atomic.Int32
+	dest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer dest.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, dest.URL, http.StatusFound)
+	}))
+	defer srv.Close()
+	if dispatchAnswers(context.Background(), srv.Listener.Addr().(*net.TCPAddr).Port) || hits.Load() != 0 {
+		t.Fatal("不能跟随重定向")
+	}
+}
+
+func TestDispatchRespectsCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cancel()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	before := time.Now()
+	if WaitDispatchReady(ctx, srv.Listener.Addr().(*net.TCPAddr).Port, time.Minute) == nil || time.Since(before) > 2*time.Second {
+		t.Fatal("取消后未及时退出")
+	}
+}

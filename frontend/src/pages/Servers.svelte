@@ -2,6 +2,7 @@
   import { api, errText } from '../lib/api'
   import type { State } from '../lib/types'
 
+  export let stale = false
   export let state: State
   export let onRefresh: () => Promise<void>
 
@@ -29,7 +30,7 @@
     }
   }
 
-  $: rows = (state.servers ?? []).slice().sort((a, b) => (a.name < b.name ? 1 : -1))
+  $: rows = (state.servers ?? []).slice().sort((a, b) => b.name.localeCompare(a.name, 'zh-CN', { numeric: true }))
 </script>
 
 <header class="head">
@@ -73,10 +74,12 @@
               {#if r.current}
                 <span class="tag" data-tone="ok">当前</span>
               {:else}
-                <button class="quiet small" disabled={busy || state.running.server || state.running.game || state.running.session} on:click={() => use(r.name)}>切换</button>
+                <button class="quiet small" disabled={busy || stale || state.running.sessionPhase === 'unknown' || state.running.server || state.running.game || state.running.session} on:click={() => use(r.name)}>切换</button>
               {/if}
             </td>
           </tr>
+        {:else}
+          <tr><td colspan="6">没有找到可切换的服务端，请在设置中检查服务端目录。</td></tr>
         {/each}
       </tbody>
     </table>

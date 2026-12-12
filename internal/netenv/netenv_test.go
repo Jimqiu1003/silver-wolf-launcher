@@ -154,3 +154,10 @@ func TestDirectClientHasNilProxy(t *testing.T) {
 		t.Fatal("Direct() 的 Transport.Proxy 必须为 nil")
 	}
 }
+
+func TestUnknownProxyDoesNotClaimDisabled(t *testing.T) {
+	notes := Report{ProxyUnknown: true}.Notes()
+	if len(notes) != 1 || !strings.Contains(notes[0], "无法读取") {
+		t.Fatal(notes)
+	}
+}

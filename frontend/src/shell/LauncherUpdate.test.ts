@@ -171,3 +171,24 @@ describe('更新面板的确认与进度', () => {
     expect(document.body.textContent).toContain('正在校验签名并解压')
   })
 })
+
+it('重启后没有上游缓存时仍可确认已验证版本，状态变化撤销确认', async () => {
+  const staged = { version: '0.9.12', signed: true, verified: true }
+  const { component } = render(LauncherUpdate, {
+    props: { state: stateWith({ update: { ...STATUS, latest: '', available: false }, updateStaged: staged }), onRefresh: async () => {} },
+  })
+  expect(applyButton().disabled).toBe(false)
+  await fireEvent.click(applyButton())
+  expect(document.body.textContent).toContain('应用 0.9.12 后')
+  await component.$set({ state: stateWith({ updateStaged: { ...staged, version: '0.9.13' } }) })
+  expect(findButton('确认应用并重启')).toBeUndefined()
+  expect(applyUpdate).not.toHaveBeenCalled()
+})
+
+it('未保存的配置阻止两种重启操作', () => {
+  render(LauncherUpdate, {
+    props: { restartBlock: '有草稿', state: stateWith({ updateStaged: { version: '0.9.12', signed: true, verified: true } }), onRefresh: async () => {} },
+  })
+  expect(applyButton().disabled).toBe(true)
+  expect(findButton('回退上一版')?.disabled).toBe(true)
+})

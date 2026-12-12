@@ -90,7 +90,7 @@
     height: 100%;
     min-height: 0;
     /* 子元素（切换器下拉、长路径）偶尔比栏宽，溢出会顶到窗口左缘露出被裁的字。 */
-    overflow-x: hidden;
+    min-width: 0;
     padding: var(--space-6) var(--space-3) var(--space-4);
     background: var(--color-base-bg);
     border-right: 1px solid var(--color-border);
@@ -136,7 +136,7 @@
   /* 游戏切换器由 AppShell 传入，这里只负责位置 */
   .switcher {
     position: relative;
-    padding: 0 var(--space-2) var(--space-5);
+    padding: 0 0 var(--space-5);
   }
 
   .groups {
