@@ -1,33 +1,54 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"silver-wolf-launcher/internal/update"
 )
 
-// 真实上游的 target_commitish 是 "main"，不是 commit hash。
-// 拿它和本地构建哈希比对会得出「有更新」——这是假阳性，必须挡住。
-func TestApplyComponentLatestNoFalsePositiveOnBranchName(t *testing.T) {
+// 服务端行比较的是声明支持的游戏版本与 prod-* 正式服版本（都是 4.x）。
+func TestApplyComponentLatestServerComparesProdVersion(t *testing.T) {
 	rows := []ComponentRow{
-		{ID: "server", LocalVersion: "1.0.0+d729daba9604e1e183e52519d0bc5590cb6f2bef", Status: "ok"},
+		{ID: "server", LocalVersion: "4.7.0", Status: "ok"},
 	}
 	cc := update.ComponentCache{
 		ByRepo: map[string]update.Latest{
-			"Mar7thDev/March7thHoney": {Repo: "Mar7thDev/March7thHoney", Tag: "1.3.2", Commit: "main"},
+			"Mar7thDev/March7thHoney": {Repo: "Mar7thDev/March7thHoney", Tag: "4.8.0"},
+		},
+		Errors: map[string]string{},
+	}
+	applyComponentLatest(rows, map[string]string{"server": "Mar7thDev/March7thHoney"}, cc)
+
+	if rows[0].Status != "update" {
+		t.Fatalf("本地 4.7.0、上游正式服 4.8.0 应判定可更新，实际 %q", rows[0].Status)
+	}
+	if rows[0].LatestVersion != "4.8.0" {
+		t.Fatalf("上游版本应展示，实际 %q", rows[0].LatestVersion)
+	}
+	if !strings.Contains(rows[0].Message, "4.8.0") {
+		t.Fatalf("说明里应写出上游版本，实际 %q", rows[0].Message)
+	}
+}
+
+// 本地已是最新正式服时不能反向提示更新。
+func TestApplyComponentLatestServerAlreadyLatest(t *testing.T) {
+	rows := []ComponentRow{
+		{ID: "server", LocalVersion: "4.8.0", Status: "ok"},
+	}
+	cc := update.ComponentCache{
+		ByRepo: map[string]update.Latest{
+			"Mar7thDev/March7thHoney": {Repo: "Mar7thDev/March7thHoney", Tag: "4.8.0"},
 		},
 		Errors: map[string]string{},
 	}
 	applyComponentLatest(rows, map[string]string{"server": "Mar7thDev/March7thHoney"}, cc)
 
 	if rows[0].Status == "update" {
-		t.Fatal("不得因为 target_commitish=main 就判定有更新")
+		t.Fatal("同版本不应判定为可更新")
 	}
-	if rows[0].LatestVersion != "1.3.2" {
-		t.Fatalf("上游版本应展示，实际 %q", rows[0].LatestVersion)
-	}
-	if rows[0].Message == "" {
-		t.Fatal("应说明为什么没有自动判断")
+	if !strings.Contains(rows[0].Message, "已是最新") {
+		t.Fatalf("应说明已是最新，实际 %q", rows[0].Message)
 	}
 }
 

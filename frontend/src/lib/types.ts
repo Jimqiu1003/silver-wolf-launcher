@@ -116,6 +116,23 @@ export interface UpdateStatus {
   error: string
 }
 
+export interface ServerUpdateStatus {
+  checkedAt: string
+  current: string
+  latest: string
+  tag: string
+  available: boolean
+  installed: boolean
+  url: string
+  notes: string
+  published: string
+  assetName: string
+  assetUrl: string
+  size: number
+  sha256: string
+  error: string
+}
+
 export interface State {
   firstRun?: boolean
   version: string
@@ -140,6 +157,10 @@ export interface State {
   updateDownload?: { stage: string; done: number; total: number }
   /** 程序旁是否存在上一版备份（决定要不要显示回退入口） */
   canRollback: boolean
+  /** 服务端正式服更新状态：快照里只读缓存，不联网；未检查过时 latest 为空 */
+  serverUpdate?: ServerUpdateStatus
+  /** 仅服务端更新下载/解压进行中存在 */
+  serverUpdateDownload?: { stage: string; done: number; total: number }
   config: Settings
 }
 

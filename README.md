@@ -139,7 +139,7 @@ pwsh -File .\scripts\installer\test-installer.ps1   # 装/升/卸 实机验收
 实现过程中最贵的教训，都固定在代码里了：
 
 1. **整条私服链路只用 `127.0.0.1` 字面量地址。** 本机 Clash 曾同时开着 TUN + `mode: global` + `dns-hijack: any:53`，网络层抓包，改系统代理 / hosts / WinHTTP 全部无效。loopback 是唯一确定不受影响的通道，而且不随用户切换 Clash 模式失效。
-2. **不读写 Clash 的配置，不跟随系统代理。** 本项目自己的出网显式 `Proxy: nil`（`internal/netenv`），否则 Go 的 `ProxyFromEnvironment` 会读 `HTTP_PROXY`，而私服链路恰好会设它，形成自我代理环。
+2. **不读写 Clash 的配置，不跟随环境代理。** 私服链路与本地探测显式 `Proxy: nil`（`internal/netenv`），否则 Go 的 `ProxyFromEnvironment` 会读 `HTTP_PROXY`，而私服链路恰好会设它，形成自我代理环。唯一例外是 GitHub 更新下载：先直连，传输层失败且用户启用了 Windows 系统代理时，仅 `github.com` / `*.githubusercontent.com` 的资产请求改用系统代理，`api.github.com` 元数据请求始终直连（见下文「服务端更新」）。
 3. **不写机器级证书信任。** 代理根 CA 只装 `CurrentUser` 根存储。上游 Cyrene 是先试机器级再退用户级，那会在全体用户范围信任一张私钥就在磁盘上的 CA。
 
 配套的可观测性：每条请求落一行 JSONL，覆盖 Host / SNI / 路由判定 / 上游目标 / TLS 状态 / HTTP 状态 / 字节数 / 耗时。
@@ -171,6 +171,18 @@ Authenticode 暂不购买证书，也不生成自签证书冒充发布者；安�
 提示，用 `checksums.txt` / `installer-checksums.txt` 核对即可。
 
 威胁模型、密钥保管、轮换步骤与已知剩余风险见 [docs/UPDATE-TRUST.md](docs/UPDATE-TRUST.md)。
+
+### 服务端更新（March7thHoney）
+
+「服务端」页可以检查并更新上游 **正式服** 构建：
+
+- 上游通道：`Mar7thDev/March7thHoney` 的 `prod-*` 发布（如 `prod-4.8.0`）。上游把 `prod-*` 标成 prerelease，因此不能取 `/releases/latest`，而是枚举 releases 选版本号最高的 `prod-*`。
+- 取件：`win-x64.zip` 下载到 `%AppData%\SilverWolfLauncher\server-updates`；按 GitHub API 返回的资产大小与 `digest`（SHA-256）校验，不符就删除半成品并报错。
+- 安装：解压到服务端目录旁的 `March7thHoney-<版本>`。先解压到同目录临时目录，确认包含 `March7thHoney.exe` 后再改名；拒绝路径穿越、符号链接与超限包。目标目录已存在时不覆盖，只切换配置。
+- 切换：写入配置并记入活动历史；旧版本目录保留，可随时在「服务端」页切回。会话进行中、服务端或游戏运行中会拒绝安装 / 切换。
+- 真实性边界：上游没有 Ed25519 签名清单，摘要与资产同源于 GitHub API（HTTPS），只能证明与 GitHub 登记内容一致；信任边界是 GitHub 仓库与账号。
+
+更新下载（启动器自更新与服务端更新共用）不读取 `HTTP_PROXY` / `HTTPS_PROXY`，优先直连；直连传输层失败（连不上、握手超时、半途断开）且当前用户启用了 Windows 系统代理时，再改用系统代理下载 `github.com` / `*.githubusercontent.com` 资产。`api.github.com` 元数据请求始终直连。
 
 ---
 

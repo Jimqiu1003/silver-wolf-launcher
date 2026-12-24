@@ -74,6 +74,28 @@ func TestConnectionRequiresSameLocalPlayer(t *testing.T) {
 	}
 }
 
+// 4.8.0 默认日志级别下只有 Info 级的「玩家 N 已从 127.0.0.1:port 连接」
+// （或 CHT / 英文）；旧 Debug 行不再输出。必须能据此确认本地玩家连接，
+// 但不能把非回环地址当成确认。
+func TestConnectionConfirmsFromPlayerConnectedLog(t *testing.T) {
+	for _, line := range []string{
+		"[18:51:04][GameServer] 玩家 10002 已从 127.0.0.1:49788 连接。",
+		"[18:51:04][GameServer] 玩家 10002 已從 127.0.0.1:49788 連線。",
+		"[18:51:04][GameServer] Player 10002 connected from 127.0.0.1:49788.",
+	} {
+		e := evidence{}
+		e.observe(line)
+		if !e.confirmed || e.result(time.Minute, true, true).Stage != "confirmed" {
+			t.Fatalf("应确认本地玩家连接: %s", line)
+		}
+	}
+	e := evidence{}
+	e.observe("[18:51:04][GameServer] 玩家 10002 已从 192.168.1.20:49788 连接。")
+	if e.confirmed {
+		t.Fatal("非回环地址不应确认本地连接")
+	}
+}
+
 func TestNoFalseSuccessFromProbes(t *testing.T) {
 	r := &runner{out: io.Discard}
 	for _, v := range []patchproxy.Event{

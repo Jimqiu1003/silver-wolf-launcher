@@ -111,6 +111,8 @@ export const api = {
   downloadUpdate: () => call<import('./types').UpdateProgress>('DownloadUpdate'),
   applyUpdate: () => call<import('./types').UpdateProgress>('ApplyUpdate'),
   rollbackUpdate: () => call<import('./types').UpdateProgress>('RollbackUpdate'),
+  checkServerUpdate: () => call<import('./types').ServerUpdateStatus>('CheckServerUpdate'),
+  installServerUpdate: () => call<import('./types').UpdateProgress>('InstallServerUpdate'),
 }
 
 /**

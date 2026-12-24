@@ -11,13 +11,15 @@ import (
 	"silver-wolf-launcher/internal/update"
 )
 
-// componentRepo 从登记表里取出每个需要检查的外部组件对应的仓库。
-func componentRepos() (map[string]string, []string) {
+// componentRepos 从登记表里取出每个需要检查的外部组件对应的仓库。
+// prod 标记走 prod-* 正式服通道的仓库（见 components.json 的 channel）。
+func componentRepos() (map[string]string, []string, map[string]bool) {
 	byID := map[string]string{}
+	prod := map[string]bool{}
 	var repos []string
 	m, err := components.Default()
 	if err != nil {
-		return byID, nil
+		return byID, nil, prod
 	}
 	for _, c := range m.Components {
 		if c.Check != components.CheckRelease {
@@ -29,8 +31,11 @@ func componentRepos() (map[string]string, []string) {
 		}
 		byID[c.ID] = repo
 		repos = append(repos, repo)
+		if c.Channel == "prod" {
+			prod[repo] = true
+		}
 	}
-	return byID, repos
+	return byID, repos, prod
 }
 
 // CheckComponents 查询外部组件上游的最新发布（只读，不下载）。
@@ -38,11 +43,11 @@ func componentRepos() (map[string]string, []string) {
 // 与自更新检查共用同一个 Checker，但结果单独缓存：
 // 外部组件查询失败不该影响「本程序有没有新版」这件事。
 func (l *Launcher) CheckComponents() ([]ComponentRow, error) {
-	_, repos := componentRepos()
+	_, repos, prod := componentRepos()
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 
-	cc := l.updateChecker().RefreshComponents(ctx, repos)
+	cc := l.updateChecker().RefreshComponentsWith(ctx, repos, prod)
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -64,9 +69,8 @@ func (l *Launcher) CheckComponents() ([]ComponentRow, error) {
 // applyComponentLatest 把缓存里的上游版本合并进组件行。
 //
 // 合并策略因组件而异——这正是「本地版本怎么和上游比」不能一刀切的原因：
-//   - semver 组件（SRMI）直接比版本号
-//   - 服务端的版本号里带构建哈希，比的是哈希，不是版本号
-//   - 来源不明的（CyreneHook）只展示，不判断
+//   - 服务端用 prod-* 正式服版本与声明支持的游戏版本比较（都是 4.x）
+//   - SRMI 与 XXMI 启动器版本不同源，只展示不判断
 func applyComponentLatest(rows []ComponentRow, repoByID map[string]string, cc update.ComponentCache) {
 	for i := range rows {
 		repo, ok := repoByID[rows[i].ID]
@@ -89,12 +93,21 @@ func applyComponentLatest(rows []ComponentRow, repoByID map[string]string, cc up
 		// 强行比对只会产生假阳性。所以只呈现信息，不冒充「有更新」的判断。
 		switch rows[i].ID {
 		case "server":
-			// 本地 ProductVersion 形如 1.0.0+d729daba…：前段是服务端软件版本，
-			// 后段是构建哈希。上游 release 的 target_commitish 实测是 "main"，
-			// 不是哈希，所以没有可比对的锚点。
-			rows[i].Status = "unknown"
-			rows[i].Message = mergeMessage(rows[i].Message,
-				fmt.Sprintf("上游发布 %s；本地版本不含可比对的发布号，未自动判断", lt.Tag))
+			// 服务端行的 LocalVersion 是声明支持的游戏版本（4.7.0），
+			// 上游 prod 通道的 Tag 是正式服版本（4.8.0），同源可直接比较。
+			local := strings.TrimPrefix(rows[i].LocalVersion, "v")
+			if local == "" || lt.Tag == "" {
+				rows[i].Status = "unknown"
+				rows[i].Message = mergeMessage(rows[i].Message, "无法比对：缺少本地或上游版本号")
+				continue
+			}
+			if update.Compare(lt.Tag, local) > 0 {
+				rows[i].Status = "update"
+				rows[i].Message = mergeMessage(rows[i].Message,
+					fmt.Sprintf("上游正式服 %s 有更新（本地 %s）；可在「服务端」页下载更新", lt.Tag, local))
+			} else {
+				rows[i].Message = mergeMessage(rows[i].Message, "已是最新正式服 "+lt.Tag)
+			}
 		case "srmi":
 			// 本地读的是 d3d11.dll 的版本（3DMigoto 自己的版本号），
 			// 上游是 XXMI 启动器的版本号。两者不同源。

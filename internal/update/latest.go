@@ -61,6 +61,14 @@ func (c *Checker) ReadComponentCache() ComponentCache {
 // repos 里的空字符串会被跳过（比如没有配置上游的外部组件）。
 // 单个仓库失败不影响其他仓库——错误按仓库记录。
 func (c *Checker) RefreshComponents(ctx context.Context, repos []string) ComponentCache {
+	return c.RefreshComponentsWith(ctx, repos, nil)
+}
+
+// RefreshComponentsWith 同 RefreshComponents，但 prod 里的仓库走 prod-* 正式服通道。
+//
+// March7thHoney 同时发 prod-*（正式服）与 v1.x（测试服）两条线；
+// /releases/latest 会挑到非 prerelease 的 v1.x，对正式服客户端是错的包。
+func (c *Checker) RefreshComponentsWith(ctx context.Context, repos []string, prod map[string]bool) ComponentCache {
 	cc := ComponentCache{
 		CheckedAt: time.Now(),
 		ByRepo:    map[string]Latest{},
@@ -70,7 +78,17 @@ func (c *Checker) RefreshComponents(ctx context.Context, repos []string) Compone
 		if strings.TrimSpace(repo) == "" {
 			continue
 		}
-		lt, err := c.LatestRelease(ctx, repo)
+		var lt Latest
+		var err error
+		if prod[repo] {
+			var rel ProdRelease
+			rel, err = c.LatestProd(ctx, repo)
+			if err == nil {
+				lt = Latest{Repo: repo, Tag: rel.Version, URL: rel.URL, Published: rel.Published}
+			}
+		} else {
+			lt, err = c.LatestRelease(ctx, repo)
+		}
 		if err != nil {
 			cc.Errors[repo] = err.Error()
 			continue

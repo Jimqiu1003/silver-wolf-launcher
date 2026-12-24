@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, errText } from '../lib/api'
-  import type { State } from '../lib/types'
+  import type { ServerUpdateStatus, State } from '../lib/types'
 
   export let stale = false
   export let state: State
@@ -9,6 +9,92 @@
   let message = ''
   let busy = false
 
+  // ── 服务端正式服更新（GitHub Releases 的 prod-* 通道）────────────────
+  // 与「启动器更新」分开：服务端没有签名清单，校验依赖 GitHub 资产摘要。
+  const EMPTY_UPDATE: ServerUpdateStatus = {
+    checkedAt: '', current: '', latest: '', tag: '', available: false, installed: false,
+    url: '', notes: '', published: '', assetName: '', assetUrl: '', size: 0, sha256: '', error: '',
+  }
+  let checkingUpdate = false
+  let updating = false
+  let updateMsg = ''
+  let updateTone: '' | 'ok' | 'bad' = ''
+
+  $: su = state.serverUpdate ?? EMPTY_UPDATE
+  $: srvDl = state.serverUpdateDownload
+  $: updateBlocked = stale || state.running.session || state.running.sessionPhase === 'unknown' || state.running.server || state.running.game
+  $: updateBlockReason = stale ? '状态已过期，请刷新后再更新服务端。'
+    : state.running.session || state.running.sessionPhase === 'unknown' ? '会话进行中或状态未知，结束后才能更新服务端。'
+    : state.running.server ? '服务端正在运行，请先停止再更新。'
+    : state.running.game ? '游戏正在运行，请先退出再更新。'
+    : ''
+  $: updatePct = srvDl && srvDl.total > 0 ? Math.min(100, Math.round((srvDl.done / srvDl.total) * 100)) : 0
+  $: updateStage = !srvDl ? ''
+    : srvDl.stage === 'downloading' ? `正在下载服务端 ${su.latest || ''}`
+    : srvDl.stage === 'verifying' ? '正在校验 SHA-256'
+    : srvDl.stage === 'extracting' ? '正在解压到 Sandbox'
+    : srvDl.stage === 'bootstrapping' ? '正在首次初始化服务端（生成配置与回环绑定）'
+    : srvDl.stage === 'switching' ? '正在切换服务端配置'
+    : '正在处理'
+
+  function fmtMB(n: number): string {
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`
+  }
+
+  function since(iso: string): string {
+    if (!iso || iso.startsWith('0001-01-01')) return ''
+    const t = new Date(iso).getTime()
+    if (!Number.isFinite(t)) return ''
+    const min = Math.floor((Date.now() - t) / 60000)
+    if (min < 1) return '刚刚'
+    if (min < 60) return `${min} 分钟前`
+    const h = Math.floor(min / 60)
+    if (h < 24) return `${h} 小时前`
+    return new Date(t).toLocaleDateString()
+  }
+
+  async function checkUpdate() {
+    if (checkingUpdate || updating) return
+    checkingUpdate = true
+    updateMsg = '正在查询上游正式服发布…'
+    updateTone = ''
+    try {
+      const st = await api.checkServerUpdate()
+      await onRefresh()
+      if (st.error) {
+        updateMsg = `检查失败：${st.error}`
+        updateTone = 'bad'
+      } else {
+        updateMsg = st.available
+          ? `上游最新正式服 ${st.latest}（当前 ${st.current || '未知'}）`
+          : `已是最新正式服 ${st.latest}`
+        updateTone = 'ok'
+      }
+    } catch (e) {
+      updateMsg = `检查失败：${errText(e)}`
+      updateTone = 'bad'
+    } finally {
+      checkingUpdate = false
+    }
+  }
+
+  async function installUpdate() {
+    if (updating || checkingUpdate || updateBlocked || !su.available) return
+    updating = true
+    updateMsg = su.installed ? `正在切换到 ${su.latest}…` : `正在下载并更新到 ${su.latest}…`
+    updateTone = ''
+    try {
+      const p = await api.installServerUpdate()
+      await onRefresh()
+      updateMsg = p.message || '服务端已更新'
+      updateTone = p.stage === 'error' ? 'bad' : 'ok'
+    } catch (e) {
+      updateMsg = errText(e)
+      updateTone = 'bad'
+    } finally {
+      updating = false
+    }
+  }
   async function use(v: string) {
     if (busy) return
     busy = true
@@ -42,6 +128,73 @@
 </header>
 
 {#if message}<div class="banner">{message}</div>{/if}
+
+<section class="panel" aria-labelledby="server-update-title">
+  <div class="panel-title">
+    <span id="server-update-title">正式服更新</span>
+    <span class="dim mono">{since(su.checkedAt) ? `上次检查 ${since(su.checkedAt)}` : '尚未检查'}</span>
+  </div>
+  <div class="body update-body">
+    <div class="row">
+      <span class="muted">当前配置</span>
+      <span class="mono">{su.current || state.declared || '未知'}</span>
+    </div>
+    <div class="row">
+      <span class="muted">上游最新正式服</span>
+      <span class="mono">
+        {#if su.latest}
+          {#if su.url}<a href={su.url} target="_blank" rel="noreferrer">{su.latest}</a>{:else}{su.latest}{/if}
+          {#if su.installed}<span class="tag installed" data-tone="ok">已安装</span>{/if}
+        {:else}
+          <span class="dim">未检查</span>
+        {/if}
+      </span>
+    </div>
+    {#if su.error}<p class="warn" role="alert">检查失败：{su.error}</p>{/if}
+
+    {#if srvDl}
+      <div class="progress" aria-live="polite">
+        <div class="progress-head">
+          <span>{updateStage}</span>
+          {#if srvDl.stage === 'downloading' && srvDl.total > 0}
+            <span class="mono">{fmtMB(srvDl.done)} / {fmtMB(srvDl.total)} · {updatePct}%</span>
+          {/if}
+        </div>
+        <div
+          class="bar"
+          role="progressbar"
+          aria-label="服务端更新进度"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow={srvDl.stage === 'downloading' ? updatePct : 100}
+          data-indeterminate={srvDl.stage !== 'downloading'}
+        >
+          <i style:width={`${srvDl.stage === 'downloading' ? updatePct : 100}%`}></i>
+        </div>
+      </div>
+    {:else}
+      <div class="update-actions">
+        <button class="quiet" on:click={checkUpdate} disabled={checkingUpdate || updating} aria-busy={checkingUpdate}>
+          {checkingUpdate ? '检查中…' : '检查服务端更新'}
+        </button>
+        {#if su.available && su.latest}
+          <button class="primary" on:click={installUpdate} disabled={updating || checkingUpdate || updateBlocked} aria-busy={updating}>
+            {updating ? '更新中…' : su.installed ? `切换到 ${su.latest}` : `下载并更新到 ${su.latest}`}
+          </button>
+        {/if}
+      </div>
+    {/if}
+    {#if updateBlockReason}<p class="hint">{updateBlockReason}</p>{/if}
+    {#if updateMsg}<div class="banner" data-tone={updateTone} role="status">{updateMsg}</div>{/if}
+    {#if !su.available && su.latest && !su.error && !updateMsg}
+      <p class="hint">当前配置指向的服务端已是正式服 {su.latest}。</p>
+    {/if}
+    <p class="hint">
+      从 GitHub Releases 的 prod-* 正式服发布下载 win-x64.zip，按资产 SHA-256 校验后解压到服务端目录旁的
+      March7thHoney-版本号，再切换配置；旧版本目录保留，可随时切回。
+    </p>
+  </div>
+</section>
 
 {#if state.serverRun?.mismatch}
   <div class="banner warn-banner">
@@ -164,6 +317,22 @@
   .small-text { font-size: 11.5px; }
   .ellipsis { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .warn { color: var(--warn); font-size: 12px; }
+  .update-body { gap: 12px; }
+  .update-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .installed { margin-left: 8px; font-size: 11px; }
+  .hint { color: var(--dim); font-size: 12px; line-height: 1.6; }
+  .update-body .banner { margin-bottom: 0; }
+  .banner[data-tone='bad'] { border-color: var(--color-danger-border); color: var(--color-danger); }
+  .banner[data-tone='ok'] { border-color: var(--color-success-border); }
+  .progress { display: flex; flex-direction: column; gap: 8px; }
+  .progress-head { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--muted); }
+  .bar { height: 4px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--color-brand); transition: width 0.3s ease; }
+  .bar[data-indeterminate='true'] > i { width: 32% !important; animation: sway 1.4s ease infinite; }
+  @keyframes sway { 0% { transform: translateX(-60%); } 100% { transform: translateX(320%); } }
+  @media (prefers-reduced-motion: reduce) {
+    .bar > i { animation: none; transition: none; }
+  }
 </style>
 
 

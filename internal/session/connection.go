@@ -144,6 +144,10 @@ type evidence struct {
 
 var localHandshake = regexp.MustCompile(`^\[\d\d:\d\d:\d\d\]\[GameServer\] Accepting game handshake from (127\.0\.0\.1:[0-9]+)\.`)
 
+// 4.8.0 起 PlayerGetToken 接受后的 Info 级日志（旧 Debug 行默认日志级别看不到）。
+// 中文 / 繁体 / 英文三种语言包都要认；只认本机回环的远程地址。
+var localPlayerConnected = regexp.MustCompile(`^\[\d\d:\d\d:\d\d\]\[GameServer\] (?:玩家 [0-9]+ 已从|玩家 [0-9]+ 已從|Player [0-9]+ connected from) (127\.0\.0\.1:[0-9]+)`)
+
 func (e *evidence) observe(line string) {
 	switch {
 	case strings.Contains(line, "][ComboLoginV2]") && strings.Contains(line, "Combo login validated"):
@@ -151,6 +155,12 @@ func (e *evidence) observe(line string) {
 	case strings.Contains(line, "][GatewayServer] Client request: query_gateway"):
 		e.gateway = true
 	case strings.Contains(line, "][GameServer]"):
+		if m := localPlayerConnected.FindStringSubmatch(line); m != nil {
+			e.peer = m[1]
+			e.accepted = true
+			e.confirmed = true
+			return
+		}
 		if match := localHandshake.FindStringSubmatch(line); match != nil {
 			e.peer = match[1]
 			e.accepted = false

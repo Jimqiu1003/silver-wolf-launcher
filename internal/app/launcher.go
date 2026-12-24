@@ -60,6 +60,14 @@ type Launcher struct {
 	// 也不想为一个进度条引入一条新的推送链路。
 	updMu sync.Mutex
 	upd   *UpdateDownloadState
+
+	// 服务端更新的字节进度与并发闸门：与启动器自更新分开，互不覆盖。
+	srvUpdMu    sync.Mutex
+	srvUpd      *UpdateDownloadState
+	srvUpdateMu sync.Mutex
+
+	// srvAPIBase 只供测试把 GitHub API 指到 httptest 服务；生产为空。
+	srvAPIBase string
 }
 
 // 网络环境的缓存有效期。切 Wi-Fi / 开关代理客户端后最多延迟这么久才反映出来。
@@ -216,6 +224,11 @@ type State struct {
 	// 只会让人点了才发现没得退。
 	CanRollback bool          `json:"canRollback"`
 	Config      config.Config `json:"config"`
+
+	// ServerUpdate 是服务端正式服更新的只读缓存状态（不联网）。
+	ServerUpdate ServerUpdateStatus `json:"serverUpdate"`
+	// ServerUpdateDownload 只在服务端更新下载/解压进行中有值。
+	ServerUpdateDownload *UpdateDownloadState `json:"serverUpdateDownload,omitempty"`
 }
 
 // StagedUpdate 是快照里对「已下载版本」的最小描述。
@@ -425,6 +438,8 @@ func (l *Launcher) Snapshot() (State, error) {
 	}
 	st.UpdateDownload = l.downloadState()
 	st.CanRollback = hasRollbackBackup()
+	st.ServerUpdate = l.serverUpdateStatus()
+	st.ServerUpdateDownload = l.serverUpdateDownloadState()
 
 	// 会话状态：以会话进程写的共享状态为准。
 	// 同时把「读不出来」如实标成 unknown —— 不能让它显示成「空闲」，

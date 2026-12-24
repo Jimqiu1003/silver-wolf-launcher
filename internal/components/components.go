@@ -48,7 +48,9 @@ type Component struct {
 	Kind   Kind    `json:"kind"`
 	Source string  `json:"source"`
 	Check  Checker `json:"check"`
-	Note   string  `json:"note"`
+	// Channel 是上游发布通道：留空/latest 用 /releases/latest，prod 只认 prod-* 发布。
+	Channel string `json:"channel,omitempty"`
+	Note    string `json:"note"`
 }
 
 // Manifest 是整份登记表。
@@ -107,6 +109,11 @@ func (m Manifest) Validate() error {
 		case CheckRelease, CheckSelf, CheckNone:
 		default:
 			return fmt.Errorf("组件 %s 的 check 未知：%s", c.ID, c.Check)
+		}
+		switch c.Channel {
+		case "", "latest", "prod":
+		default:
+			return fmt.Errorf("组件 %s 的 channel 未知：%s", c.ID, c.Channel)
 		}
 		if c.Check == CheckRelease && c.Source == "" {
 			return fmt.Errorf("组件 %s 要求检查更新，但没有 source", c.ID)

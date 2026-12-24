@@ -2,6 +2,16 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的结构，版本号按阶段推进。
 
+## [Unreleased]
+
+### 新增
+- 「服务端」页支持从 GitHub 检查并更新 March7thHoney 正式服（`prod-*`）：下载 `win-x64.zip`，按 GitHub 资产大小与 SHA-256 校验后解压到 `March7thHoney-<版本>`，切换配置并保留旧版本目录；服务端、游戏或会话运行中时拒绝更新。
+- 组件页的 March7thHoney 行改用正式服通道与声明版本比对，组件检查可识别 4.8.0。
+- 更新下载不读取 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量，优先直连；直连传输层失败且用户启用 Windows 系统代理时，仅 GitHub 资产主机改用系统代理，`api.github.com` 元数据请求始终直连（启动器自更新与服务端更新共用）。
+- 服务端首次安装 / 首次启动自动生成 `Config.json` 与 `Config/Hotfix.json`，并把上游默认的 `BindAddress=0.0.0.0` 归一为 `127.0.0.1`（保留备份）；新装的 4.8.0 可直接被启动器拉起。
+- 私服启动检测到 Windows 系统代理 / VPN 时，在控制台、会话状态与会话日志给出提醒，不阻断启动、不修改系统设置。
+- 连接确认识别 4.8.0 服务端 Info 级的玩家连接日志（中文 / 繁体 / 英文），不再把已进游戏的会话误报为未确认。
+
 ## [0.11.0] - 2026-12-13
 
 - 增加首次配置入口、路径填写进度和资源查找，读取服务端端口，按数字比较版本。
@@ -172,7 +182,8 @@ matrix / job / runner / env / vars / steps / inputs。已改成 secrets 落到 j
 装到 %LOCALAPPDATA%\Programs\SilverWolfLauncher，RequestExecutionLevel user——
 **不需要管理员权限**，只写 HKCU、当前用户目录和当前用户快捷方式；不碰 HKLM、系统代理、
 hosts、证书存储，也不加 Defender 排除项。构建脚本每次回读 setup.exe 清单断言
-sInvoker 并拒绝 equireAdministrator。
+sInvoker 并拒绝 
+equireAdministrator。
 
 ### 升级与卸载
 InstallDirRegKey 沿用上次的安装位置；DisplayVersion 判断全新安装还是升级。
