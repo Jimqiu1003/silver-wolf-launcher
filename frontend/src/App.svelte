@@ -20,6 +20,7 @@
   import AppShell from './shell/AppShell.svelte'
   import StateBlock from './components/StateBlock.svelte'
   import Dashboard from './pages/Dashboard.svelte'
+  import Lab from './pages/Lab.svelte'
   import Library from './pages/Library.svelte'
   import Network from './pages/Network.svelte'
   import Servers from './pages/Servers.svelte'
@@ -202,7 +203,7 @@
 
   function poll() {
     if (document.hidden) return
-    void refresh(false)
+    if (!lab || fatal || !state || !['dashboard','server','mods'].includes(route)) void refresh(false)
     void refreshDownloads()
   }
 
@@ -237,7 +238,8 @@
   $: currentItem = [...nav.global, ...nav.game].find((item) => item.id === route) ?? null
   $: title = currentItem?.label ?? ''
   $: subtitle = SUBTITLES[route] ?? ''
-  $: status = state && !fatal ? { game: state.running.game, server: state.running.server } : null
+  $: lab = capabilities.includes('game-lab')
+  $: status = state && !fatal && !lab ? { game: state.running.game, server: state.running.server } : null
   $: navIds = [...nav.global, ...nav.game].map((item) => item.id)
   $: canShowComponents = featureVisible('components', readiness)
   $: canShowPackages = featureVisible('packages', readiness)
@@ -388,7 +390,11 @@
   {:else if loading}
     <StateBlock state="loading" title="正在读取状态" />
   {:else if state}
-    {#if route === 'dashboard'}
+    {#if lab && activeGame && (route === 'dashboard' || route === 'server')}
+      {#key activeGame.id + route}
+        <Lab gameId={activeGame.id} title={activeGame.name} server={route === 'server'}/>
+      {/key}
+    {:else if route === 'dashboard'}
       {#key activeGame?.id}
         <Dashboard {state} game={activeGame} stale={!!fatal || !!gamesMessage} onRefresh={rescan} {navIds} onNavigate={go} onLocate={locate}/>
       {/key}
@@ -404,7 +410,9 @@
     {:else if route === 'profiles'}
       <Profiles onRefresh={rescan} blocked={dirty ? '请先保存或撤销设置草稿。' : fatal || !state ? '状态不可用，请刷新。' : state.running.game || state.running.session || state.running.sessionPhase === 'unknown' ? '请在游戏和会话结束后切换配置。' : ''} />
     {:else if route === 'mods'}
-      <Mods />
+      {#key activeGame?.id}
+        <Mods gameId={lab ? activeGame?.id : ''} />
+      {/key}
     {:else if route === 'resources'}
       <nav class="section-switch" aria-label="资源分类">
         {#if canShowComponents}

@@ -1,0 +1,75 @@
+package gamelab
+
+import (
+	"os"
+	"path/filepath"
+	"silver-wolf-launcher/internal/platform/win"
+	"strings"
+	"testing"
+)
+
+func TestOnlyLocalOwner(t *testing.T) {
+	ep := []Endpoint{{"game", "UDP", 13100, 0}}
+	for _, rows := range [][]win.Listener{nil, {{PID: 19, Local: true}}, {{PID: 18}}, {{PID: 18, Local: true}, {PID: 18, Local: true}}, {{PID: 18, Local: true}}} {
+		_, ok, e := inspectPorts(ep, []identity{{PID: 18}}, win.Listeners{UDP: map[int][]win.Listener{13100: rows}})
+		want := len(rows) == 1 && rows[0].Local && rows[0].PID == 18
+		if ok != want || (e != nil) != (len(rows) > 0 && !want) {
+			t.Fatal(rows, ok, e)
+		}
+	}
+}
+func TestProxyPreserved(t *testing.T) {
+	got := localEnv([]string{"HTTPS_PROXY=http://proxy", "no_proxy=example.org"})
+	if strings.Join(got, ";") != "HTTPS_PROXY=http://proxy;NO_PROXY=localhost,127.0.0.1,::1,example.org" {
+		t.Fatal(got)
+	}
+}
+func TestLab(t *testing.T) {
+	if _, e := Lookup("../hsr"); e == nil {
+		t.Fatal("unknown game")
+	}
+	s, _ := Lookup(WuWa)
+	root := t.TempDir()
+	l := layout(s, root, root, root)
+	put := func(path, data string) {
+		t.Helper()
+		if e := os.MkdirAll(filepath.Dir(path), 0700); e != nil {
+			t.Fatal(e)
+		}
+		if e := os.WriteFile(path, []byte(data), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	put(filepath.Join(l.Client, l.ClientExe), "client")
+	path := filepath.Join(l.Client, "launcherDownloadConfig", "common.json")
+	put(path, `{"version":"3.8.0","packName":"common"}`)
+	if l.Version() != "" {
+		t.Fatal("wrong version")
+	}
+	put(path, `{"version":"4.0.0","packName":"common"}`)
+	if l.Version() != "4.0.0" || l.CheckClient(l.Version()) == nil {
+		t.Fatal("missing private entry")
+	}
+	if _, err := l.modCommand(); err == nil {
+		t.Fatal("missing WWMI")
+	}
+	put(filepath.Join(l.ServerPath, "state/account/link/sample"), ".{ .player_id = 123 }")
+	put(filepath.Join(l.ServerPath, "state/player/123/basic_info"), ".{ .level = 33 }")
+	put(filepath.Join(l.ServerPath, "state/player/123/inventory_info"), ".{ .normal_items = .{ .{ .id = 1, .count = 2 }, .{ .id = 9 } }, .extra = .{ .id = 3 } }")
+	players, e := l.Players()
+	if e != nil || len(players) != 1 || players[0].Level != "33" || len(players[0].Items) != 2 || players[0].Items[1].Count != "1" {
+		t.Fatal(players, e)
+	}
+	b, e := l.openLog()
+	if e != nil {
+		t.Fatal(e)
+	}
+	w := lineWriter{book: b, name: "test"}
+	w.Write([]byte("pass"))
+	w.Write([]byte("word=private\nnormal\n"))
+	b.close()
+	logs, e := l.Logs(10)
+	if e != nil || strings.Contains(logs, "private") || !strings.Contains(logs, "normal") {
+		t.Fatal(logs, e)
+	}
+}

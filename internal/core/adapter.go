@@ -50,6 +50,9 @@ const (
 	CapNetworkHook Capability = "network-hook"
 	// CapExternalServer 表示由本启动器管理外部服务端进程。
 	CapExternalServer Capability = "external-server"
+	// CapGameLab uses per-game process, launch and update controls.
+	CapGameLab Capability = "game-lab"
+	CapPlayers Capability = "players"
 )
 
 // Installation 是一个游戏安装。

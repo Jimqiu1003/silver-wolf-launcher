@@ -54,6 +54,8 @@ type rawConfig struct {
 			ImporterFolder string `json:"importer_folder"`
 			GameFolder     string `json:"game_folder"`
 			Game           string `json:"game"`
+			Launch         string `json:"game_launch"`
+			Custom         string `json:"custom_launch"`
 		} `json:"Importer"`
 	} `json:"Importers"`
 }
@@ -134,6 +136,8 @@ func Resolve(configPath, importerKey string) (Resolved, error) {
 			ImporterFolder string `json:"importer_folder"`
 			GameFolder     string `json:"game_folder"`
 			Game           string `json:"game"`
+			Launch         string `json:"game_launch"`
+			Custom         string `json:"custom_launch"`
 		} `json:"Importer"`
 	}
 	found := false

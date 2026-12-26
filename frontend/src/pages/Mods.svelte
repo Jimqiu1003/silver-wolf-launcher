@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  export let gameId = ''
   import { api, errText } from '../lib/api'
   import { modCountDisabled, parseMods } from '../lib/mods'
   import type { ModView, ModsData, ModsView } from '../lib/view'
@@ -56,7 +57,7 @@
   async function load(showSpinner = false) {
     if (showSpinner) loading = true
     try {
-      view = parseMods(await api.mods())
+      view = parseMods(await (gameId ? api.labMods(gameId) : api.mods()))
     } catch (e) {
       // 绑定缺失/调用抛错也是"读不到"，绝不能落成"没有 MOD"
       view = { state: 'error', value: EMPTY, message: errText(e) }
@@ -79,7 +80,7 @@
     actionMsg = ''
 
     try {
-      const msg = await api.toggleMod(m.relPath, !m.enabled)
+      const msg = await (gameId ? api.toggleLabMod(gameId, m.relPath, !m.enabled) : api.toggleMod(m.relPath, !m.enabled))
       actionMsg = msg || ''
       // 改名会改 relPath、也可能改变冲突集合，乐观更新只能猜对一半，
       // 所以成功后一律重读后端（重读失败会落到 error 态，也不会假装成功）
@@ -200,7 +201,7 @@
 {:else if block === 'unavailable'}
   <StateBlock
     state="unavailable"
-    title="未配置 SRMI MOD 目录"
+    title={gameId ? '未配置当前游戏的 MOD 目录' : '未配置 SRMI MOD 目录'}
     message={view.message ||
       'MOD 目录由 XXMI 配置决定。请先在 XXMI 中配置 SRMI importer，再回到本页。'}
     actionLabel="重新读取"

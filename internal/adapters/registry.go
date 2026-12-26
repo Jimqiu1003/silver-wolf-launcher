@@ -6,6 +6,7 @@ package adapters
 
 import (
 	hsa "silver-wolf-launcher/internal/adapters/hsr"
+	"silver-wolf-launcher/internal/adapters/lab"
 	"silver-wolf-launcher/internal/core"
 )
 
@@ -13,13 +14,12 @@ import (
 //
 // 顺序即界面展示顺序：HSR 是第一个完整适配目标，排在最前。
 func Default() (*core.Registry, error) {
-	return core.NewRegistry(
-		hsa.New(),
-	)
+	return DefaultWith()
 }
 
 // DefaultWith 用额外的适配器扩展默认注册表，供测试与将来的游戏使用。
 func DefaultWith(extra ...core.GameAdapter) (*core.Registry, error) {
-	all := append([]core.GameAdapter{hsa.New()}, extra...)
+	all := append([]core.GameAdapter{hsa.New()}, lab.Adapters()...)
+	all = append(all, extra...)
 	return core.NewRegistry(all...)
 }

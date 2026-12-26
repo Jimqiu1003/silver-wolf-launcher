@@ -94,12 +94,34 @@ func loadFrom(path string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("读取配置失败: %w", err)
 	}
-	cfg := Default()
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	// 探测只补缺项。每次刷新都先调用 Default 会遍历所有盘符，
+	// 即使用户已经指定了每个路径。显式保存的空路径也不能被自动填回。
+	var saved struct {
+		Config
+		Game   *string `json:"gamePath"`
+		Server *string `json:"serverPath"`
+		CA     *string `json:"caPath"`
+		Hook   *string `json:"hookDLL"`
+		SRMI   *string `json:"srmiDir"`
+	}
+	if err := json.Unmarshal(data, &saved); err != nil {
 		return Config{}, fmt.Errorf("配置文件不是合法 JSON（%s）: %w", path, err)
 	}
+	cfg := saved.Config
+	cfg.GamePath = orDiscover(saved.Game, DiscoverGameDir)
+	cfg.ServerPath = orDiscover(saved.Server, DiscoverServerDir)
+	cfg.CAPath = orDiscover(saved.CA, DiscoverCAPath)
+	cfg.HookDLL = orDiscover(saved.Hook, DiscoverHookDLL)
+	cfg.SRMIDir = orDiscover(saved.SRMI, DiscoverSRMIDir)
 	cfg.normalize()
 	return cfg, nil
+}
+
+func orDiscover(value *string, discover func() string) string {
+	if value == nil {
+		return discover()
+	}
+	return *value
 }
 
 // Save 原子写入配置文件。
@@ -221,6 +243,17 @@ func DiscoverHookDLL() string {
 		candidate := filepath.Join(root, rel)
 		if isFile(candidate) {
 			return candidate
+		}
+	}
+	return ""
+}
+
+// DiscoverLabRoot 只检查约定布局，不扫描游戏或项目内容。
+func DiscoverLabRoot() string {
+	for _, drive := range driveRoots() {
+		root := filepath.Join(drive, "06_Game-Lab")
+		if isDir(filepath.Join(root, "PrivateServers")) {
+			return root
 		}
 	}
 	return ""

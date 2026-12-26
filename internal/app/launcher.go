@@ -289,6 +289,8 @@ func (l *Launcher) Snapshot() (State, error) {
 
 	// 服务端
 	srv := hsr.Server{Dir: cfg.ServerPath, Name: filepath.Base(cfg.ServerPath)}
+	var runtime hsr.Runtime
+	var runtimeErr error
 	st.Server = Component{Path: cfg.ServerPath}
 	if err := config.ValidateServer(cfg.ServerPath); err != nil {
 		st.Server.Note = err.Error()
@@ -300,7 +302,8 @@ func (l *Launcher) Snapshot() (State, error) {
 			st.Declared = srv.DeclaredVersion()
 		}
 		st.Server.Ready = true
-		if rt, err := srv.Runtime(); err == nil {
+		runtime, runtimeErr = srv.Runtime()
+		if rt := runtime; runtimeErr == nil {
 			st.Ports.HTTPPort = rt.HTTPPort
 			st.Ports.GamePort = rt.GamePort
 			if e := rt.CheckPorts(cfg.HTTPPort, cfg.GamePort); e != nil {
@@ -333,12 +336,18 @@ func (l *Launcher) Snapshot() (State, error) {
 		if list, err := hsr.FindServers(sandbox); err == nil {
 			for _, s := range list {
 				row := ServerRow{
-					Name:     s.Name,
-					Path:     filepath.Clean(s.Dir),
-					Declared: s.DeclaredVersion(),
-					Current:  filepath.Clean(s.Dir) == filepath.Clean(cfg.ServerPath),
+					Name:    s.Name,
+					Path:    filepath.Clean(s.Dir),
+					Current: strings.EqualFold(filepath.Clean(s.Dir), filepath.Clean(cfg.ServerPath)),
 				}
-				if rt, err := s.Runtime(); err == nil {
+				rt, err := runtime, runtimeErr
+				if row.Current && st.Server.Ready {
+					row.Declared = st.Declared
+				} else {
+					row.Declared = s.DeclaredVersion()
+					rt, err = s.Runtime()
+				}
+				if err == nil {
 					row.HTTPPort = rt.HTTPPort
 					row.GamePort = rt.GamePort
 					row.Database = rt.DatabaseType
@@ -353,8 +362,10 @@ func (l *Launcher) Snapshot() (State, error) {
 
 	// 端口占用：查监听表，不发起连接。拨号探测在对端未监听时要等超时，
 	// 而这个函数每两秒跑一次。
-	st.Ports.HTTPOpen = hsr.TCPListening(cfg.HTTPPort)
-	st.Ports.GameOpen = hsr.UDPListening(cfg.GamePort)
+	httpPID, httpOpen := hsr.TCPOwner(cfg.HTTPPort)
+	gamePID, gameOpen := hsr.UDPOwner(cfg.GamePort)
+	st.Ports.HTTPOpen, st.Ports.HTTPOwner = httpOpen, int(httpPID)
+	st.Ports.GameOpen, st.Ports.GameOwner = gameOpen, int(gamePID)
 
 	// 网络：枚举网卡是这次快照里最贵的一步，按 TTL 缓存
 	r := l.networkReport()
@@ -367,8 +378,8 @@ func (l *Launcher) Snapshot() (State, error) {
 	if !st.Server.Ready {
 		st.Net.LoopbackMsg = "服务端未就绪，无法确认 loopback"
 	} else {
-		if rt, err := srv.Runtime(); err == nil {
-			if err := rt.ValidateLoopback(); err != nil {
+		if runtimeErr == nil {
+			if err := runtime.ValidateLoopback(); err != nil {
 				st.Net.LoopbackOnly = false
 				st.Net.LoopbackMsg = err.Error()
 			} else {
@@ -394,7 +405,7 @@ func (l *Launcher) Snapshot() (State, error) {
 		}
 	}
 	// 正在运行的服务端身份：配置说一套、进程可能是另一套
-	if pid, exe, running := session.RunningServer(); running {
+	if pid, exe, running := session.RunningServerFrom(procs); running {
 		run := ServerRun{Running: true, PID: pid, Exe: exe}
 		if exe == "" {
 			run.Message = "读不到该进程的可执行文件路径，无法确认版本"
@@ -413,12 +424,6 @@ func (l *Launcher) Snapshot() (State, error) {
 	}
 
 	// 端口归属：谁在监听，和正在运行的服务端是不是同一个
-	if pid, ok := hsr.TCPOwner(cfg.HTTPPort); ok {
-		st.Ports.HTTPOwner = int(pid)
-	}
-	if pid, ok := hsr.UDPOwner(cfg.GamePort); ok {
-		st.Ports.GameOwner = int(pid)
-	}
 	if st.Running.Server && st.Running.SrvPID != 0 {
 		httpWrong := st.Ports.HTTPOpen && st.Ports.HTTPOwner != st.Running.SrvPID
 		gameWrong := st.Ports.GameOpen && st.Ports.GameOwner != st.Running.SrvPID

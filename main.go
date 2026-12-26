@@ -28,6 +28,7 @@ import (
 
 	"silver-wolf-launcher/internal/app"
 	"silver-wolf-launcher/internal/config"
+	"silver-wolf-launcher/internal/gamelab"
 	"silver-wolf-launcher/internal/platform/win"
 	"silver-wolf-launcher/internal/session"
 )
@@ -39,6 +40,13 @@ import (
 var assets embed.FS
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--lab-host" {
+		if err := gamelab.Host(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "--apply-update":
@@ -145,7 +153,7 @@ func runGUI() error {
 	svc := &app.Launcher{}
 	app := application.New(application.Options{
 		Name:        "silver-wolf-launcher",
-		Description: "银狼 · 星穹铁道私服启动器",
+		Description: "银狼 · 本地游戏启动器",
 		Icon:        icon,
 		Services:    []application.Service{application.NewService(svc)},
 		Assets:      application.AssetOptions{Handler: assetHandler(ui)},

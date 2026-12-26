@@ -14,8 +14,18 @@ func TestDefaultRegistersHSR(t *testing.T) {
 	if err != nil {
 		t.Fatalf("默认注册表构造失败: %v", err)
 	}
-	if r.Len() != 1 {
-		t.Fatalf("应只有 HSR 一个适配器，实际 %d: %v", r.Len(), r.IDs())
+	if r.Len() != 2 {
+		t.Fatalf("应有两个适配器，实际 %d: %v", r.Len(), r.IDs())
+	}
+	for _, id := range []string{"wuwa"} {
+		for _, cap := range []core.Capability{core.CapGameLab, core.CapExternalServer, core.CapPrivateServer, core.CapModInjection, core.CapPlayers} {
+			if err := r.RequireCapability(id, cap); err != nil {
+				t.Error(err)
+			}
+		}
+		if r.Supports(id, core.CapNetworkHook) || r.Supports(id, core.CapProfile) {
+			t.Fatalf("unexpected HSR-only capability on %s", id)
+		}
 	}
 
 	a, err := r.Get("hsr")
@@ -48,8 +58,8 @@ func TestExtendWithFakeGame(t *testing.T) {
 	if err != nil {
 		t.Fatalf("扩展注册失败: %v", err)
 	}
-	if r.Len() != 2 {
-		t.Fatalf("应有 2 个适配器，实际 %d", r.Len())
+	if r.Len() != 3 {
+		t.Fatalf("应有 3 个适配器，实际 %d", r.Len())
 	}
 	if r.IDs()[0] != "hsr" {
 		t.Fatalf("HSR 应排在最前，实际顺序: %v", r.IDs())
