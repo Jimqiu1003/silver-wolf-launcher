@@ -88,11 +88,14 @@ func (l Layout) modCommand() (*exec.Cmd, error) {
 	if e != nil {
 		return nil, fmt.Errorf("请先在 XXMI 安装 %s 并选择独立客户端", l.Importer)
 	}
-	if !sameFile(cfg.GameFolder, l.Client) {
-		return nil, errors.New("XXMI 的游戏目录与当前私服不一致")
-	}
 	if !isFile(filepath.Join(cfg.ImporterRoot, "d3d11.dll")) || !isFile(filepath.Join(cfg.ImporterRoot, "d3dx.ini")) {
 		return nil, errors.New("请在 XXMI 中完成组件安装")
+	}
+	if cfg.GameFolder == "" {
+		return nil, fmt.Errorf("%s 已安装，尚未指定游戏目录", l.Importer)
+	}
+	if !sameFile(cfg.GameFolder, l.Client) {
+		return nil, fmt.Errorf("%s 绑定了其他游戏目录，请核对独立客户端路径", l.Importer)
 	}
 	raw, _, e := xxmi.ReadConfig(cfg.ConfigPath)
 	if e != nil {
@@ -216,11 +219,15 @@ func (l Layout) Action(ctx context.Context, op string) (string, error) {
 		return "", errors.New("未确认客户端启动，服务端仍可查看日志")
 	case "logs":
 		return l.Logs(160)
-	case "folder":
-		if !isDir(l.ServerPath) {
+	case "folder", "client-folder":
+		path, label := l.ServerPath, "服务端"
+		if op == "client-folder" {
+			path, label = l.Client, "游戏"
+		}
+		if !isDir(path) {
 			return "", os.ErrNotExist
 		}
-		return "已打开服务端目录", exec.Command("explorer.exe", l.ServerPath).Start()
+		return "已打开" + label + "目录", exec.Command("explorer.exe", path).Start()
 	}
 	return "", errors.New("未知操作")
 }

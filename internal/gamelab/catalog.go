@@ -270,7 +270,7 @@ func (l Layout) CheckClient(version string) error {
 	}
 	for _, f := range required {
 		if !isFile(filepath.Join(l.Client, f)) {
-			return fmt.Errorf("缺少本地私服组件 %s，已阻止启动", filepath.Base(f))
+			return fmt.Errorf("缺少 %s，暂时无法启动私服客户端", filepath.Base(f))
 		}
 	}
 	return nil

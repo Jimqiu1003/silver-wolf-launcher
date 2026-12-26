@@ -239,7 +239,8 @@
   $: title = currentItem?.label ?? ''
   $: subtitle = SUBTITLES[route] ?? ''
   $: lab = capabilities.includes('game-lab')
-  $: status = state && !fatal && !lab ? { game: state.running.game, server: state.running.server } : null
+  let labStatus: { game: boolean; server: boolean } | null = null
+  $: status = lab ? labStatus : state && !fatal ? { game: state.running.game, server: state.running.server } : null
   $: navIds = [...nav.global, ...nav.game].map((item) => item.id)
   $: canShowComponents = featureVisible('components', readiness)
   $: canShowPackages = featureVisible('packages', readiness)
@@ -392,7 +393,8 @@
   {:else if state}
     {#if lab && activeGame && (route === 'dashboard' || route === 'server')}
       {#key activeGame.id + route}
-        <Lab gameId={activeGame.id} title={activeGame.name} server={route === 'server'}/>
+        <Lab gameId={activeGame.id} title={activeGame.name} server={route === 'server'}
+          onStatus={(value) => labStatus = value} onMods={() => go('game', 'mods')}/>
       {/key}
     {:else if route === 'dashboard'}
       {#key activeGame?.id}

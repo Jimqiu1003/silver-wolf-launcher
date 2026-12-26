@@ -53,6 +53,15 @@ func TestLab(t *testing.T) {
 	if _, err := l.modCommand(); err == nil {
 		t.Fatal("missing WWMI")
 	}
+	for _, file := range []string{"d3d11.dll", "d3dx.ini"} {
+		put(filepath.Join(root, "WWMI", file), "fixture")
+	}
+	for folder, reason := range map[string]string{"": "尚未指定游戏目录", "elsewhere": "绑定了其他游戏目录"} {
+		put(filepath.Join(root, "XXMI Launcher Config.json"), `{"Importers":{"WWMI":{"Importer":{"importer_folder":"WWMI","game_folder":"`+folder+`"}}}}`)
+		if _, err := l.modCommand(); err == nil || !strings.Contains(err.Error(), reason) {
+			t.Fatalf("folder %q: %v", folder, err)
+		}
+	}
 	put(filepath.Join(l.ServerPath, "state/account/link/sample"), ".{ .player_id = 123 }")
 	put(filepath.Join(l.ServerPath, "state/player/123/basic_info"), ".{ .level = 33 }")
 	put(filepath.Join(l.ServerPath, "state/player/123/inventory_info"), ".{ .normal_items = .{ .{ .id = 1, .count = 2 }, .{ .id = 9 } }, .extra = .{ .id = 3 } }")

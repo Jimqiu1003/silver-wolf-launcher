@@ -45,6 +45,7 @@
     profile: '配置档',
     'network-hook': '网络注入',
     'external-server': '外部服务端',
+    'players': '账号与背包',
   }
 
   let query = ''
@@ -87,7 +88,7 @@
       installed: !!primary,
       versionLabel: version ? `版本 ${version}` : '版本未知',
       versionNote: versionField?.state === 'ok' ? '' : (versionField?.message ?? installsField.message ?? ''),
-      caps: (g.capabilities ?? []).map((key) => ({ key, label: CAP_LABELS[key] ?? key })),
+      caps: (g.capabilities ?? []).filter(key => key !== 'game-lab').map((key) => ({ key, label: CAP_LABELS[key] ?? key })),
       card: view ? view.Card : { state: 'unknown', value: EMPTY_IMAGE, message: '正在读取素材' },
     }
   }
