@@ -25,7 +25,7 @@
     flex: none;
     height: var(--layout-topbar-h);
     padding-inline: var(--layout-pad-x);
-    border-bottom: 1px solid var(--color-border);
+    padding-top: var(--space-3);
     background: var(--color-app-bg);
   }
   .bar-content, .titles, .right { display: flex; align-items: center; }
@@ -39,7 +39,7 @@
   .titles { min-width: 0; gap: 10px; }
   .titles :global(svg) { color: var(--color-brand-hover); flex: none; }
   .title, .subtitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .title { font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: var(--leading-tight); flex: none; }
+  .title { font-size: 22px; font-weight: var(--weight-semibold); line-height: var(--leading-tight); flex: none; }
   .title:focus { outline: none; }
   .subtitle {
     border-left: 1px solid var(--color-border-strong);
@@ -49,6 +49,7 @@
     line-height: 1.35;
     color: var(--color-text-secondary);
   }
+  .right :global(button.quiet:not(:hover)) { border-color: transparent; }
   .right { gap: var(--space-2); flex: none; }
   @media (max-width: 950px) {
     .titles { gap: var(--space-2); }

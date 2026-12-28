@@ -5,9 +5,9 @@
   import type { NavItem, Workspace } from '../lib/nav'
   import type { GameEntry } from '../lib/view'
 
-  // 侧栏、顶栏和内容区共用布局变量。
+  // 导航、顶栏和内容区共用布局变量。
   //
-  // 这一层只做三件事：摆位置、转发导航回调、把游戏切换器放进侧栏。
+  // 这一层只做三件事：摆位置、转发导航回调、把游戏切换器放进导航。
   // 它**不取数据、不调后端**——外壳一旦开始取数，每个页面都要和它抢生命周期。
   // 因此"切换游戏不触发启动/停止"在这里是结构性的：外壳根本没有那类能力。
 
@@ -61,7 +61,8 @@
 <style>
   .shell {
     display: grid;
-    grid-template-columns: var(--layout-sidebar-w) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     height: 100%;
     min-height: 0;
     background: var(--color-app-bg);
@@ -82,7 +83,7 @@
     padding: var(--layout-pad-y) calc(var(--layout-pad-x) - var(--layout-scrollbar)) var(--space-6) var(--layout-pad-x);
   }
 
-  /* 统一右侧工作区的宽度与面板间距。 */
+  /* 统一工作区的宽度与面板间距。 */
   .stack {
     display: flex;
     flex-direction: column;

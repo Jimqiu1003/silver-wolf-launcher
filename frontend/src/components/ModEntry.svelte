@@ -113,7 +113,7 @@
   .line, .filename, .meta { font-size: var(--text-sm); color: var(--color-text-secondary); }
   .line { display: flex; align-items: center; gap: 8px; min-height: 20px; }
   .line span, strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .line .kind { flex: 0 1 auto; max-width: 88px; color: var(--color-brand-hover); }
+  .line .kind { flex: 0 1 auto; max-width: 88px; color: var(--color-text-muted); }
   svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linejoin: round; }
   .star { color: var(--color-text-muted); }
   .star[aria-pressed=true] { color: var(--color-warning); }
@@ -123,7 +123,7 @@
   i::after { content: ''; display: block; width: 12px; height: 12px; background: var(--color-text-secondary); border-radius: 50%; transition: transform var(--duration-fast) var(--ease); }
   [role=switch][aria-checked=true] i { background: var(--color-brand); }
   [aria-checked=true] i::after { transform: translateX(14px); background: var(--color-text); }
-  [aria-checked=true] span { color: var(--color-success); }
+  [aria-checked=true] span { color: var(--color-text-secondary); }
   section { display: grid; gap: 12px; padding: 4px 16px 18px 40px; overflow-wrap: anywhere; }
   section label { display: grid; grid-template-columns: 40px minmax(0,1fr); align-items: center; gap: 8px; font-size: var(--text-sm); }
   section img { max-width: 100%; max-height: 270px; border-radius: var(--radius-control); object-fit: contain; }

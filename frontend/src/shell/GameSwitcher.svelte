@@ -115,9 +115,9 @@
     gap: var(--space-2);
     width: 100%;
     padding: var(--space-2);
-    border: 1px solid var(--color-border);
+    border: 1px solid transparent;
     border-radius: var(--radius-control);
-    background: var(--color-surface);
+    background: var(--color-surface-hover);
     text-align: left;
   }
   .trigger:hover:not(:disabled) {
@@ -178,7 +178,7 @@
     /* 比侧栏宽：错误原文与游戏名不该被挤成一条窄柱 */
     width: 320px;
     max-width: calc(100vw - var(--layout-sidebar-w) - var(--space-8));
-    max-height: 420px;
+    max-height: min(420px, 70vh);
     overflow-y: auto;
     padding: var(--space-3);
     border: 1px solid var(--color-border-strong);

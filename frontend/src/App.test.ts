@@ -202,12 +202,12 @@ async function mountApp() {
 }
 
 describe('外壳接管导航', () => {
-  it('侧栏只显示八个唯一入口', async () => {
+  it('顶部导航先显示游戏页，再显示全局工具，各入口唯一', async () => {
     await mountApp()
     expect(topTitle()).toBe('总览')
     const nav = screen.getByRole('navigation', { name: '主导航' })
     expect(within(nav).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual([
-      '游戏库', '活动', '资源中心', '设置', '总览', 'MOD', '服务端', '配置',
+      '总览', 'MOD', '服务端', '配置', '游戏库', '活动', '资源中心', '设置',
     ])
   })
 

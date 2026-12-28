@@ -31,14 +31,14 @@
 
 :root {
   /* ── 基础色（冻结值）──────────────────────────────────── */
-  --color-app-bg: #11131a;
-  --color-base-bg: #181b25;
-  --color-surface: #222634;
+  --color-app-bg: #111216;
+  --color-base-bg: #191a20;
+  --color-surface: #23252d;
   --color-elevated: #303648;
 
   /* ── 品牌（固定紫色）──────────────────────────────────── */
-  --color-brand: #8174e8;
-  --color-brand-hover: #a49aff;
+  --color-brand: #b2a6fb;
+  --color-brand-hover: #c6beff;
 
   /* ── 文本 ─────────────────────────────────────────────── */
   --color-text: #f3f4fa;
@@ -52,11 +52,11 @@
 
   /* ── 派生：边框（由文本色降透明度，不新增色相）────────── */
   --color-border: rgba(243, 244, 250, 0.08);
-  --color-border-strong: rgba(243, 244, 250, 0.14);
+  --color-border-strong: rgba(243, 244, 250, 0.11);
   --color-border-brand: rgba(129, 116, 232, 0.42);
 
   /* ── 派生：状态底色与描边 ─────────────────────────────── */
-  --color-brand-soft: rgba(129, 116, 232, 0.14);
+  --color-brand-soft: rgba(129, 116, 232, 0.11);
   --color-brand-softer: rgba(129, 116, 232, 0.08);
   --color-success-soft: rgba(85, 201, 154, 0.12);
   --color-success-border: rgba(85, 201, 154, 0.32);
@@ -74,7 +74,7 @@
   /* ── 布局 ─────────────────────────────────────────────── */
   --layout-sidebar-w: clamp(184px, 17vw, 224px);
   --layout-topbar-h: 68px;
-  --layout-pad-x: clamp(20px, 2.1vw, 32px);
+  --layout-pad-x: clamp(22px, 3.2vw, 54px);
   --layout-pad-y: 20px;
   --layout-content-max: 1536px;
   --layout-scrollbar: 10px;

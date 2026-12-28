@@ -2,14 +2,6 @@
   import NavIcon from './NavIcon.svelte'
   import type { NavItem, Workspace } from '../lib/nav'
 
-  // 固定展开的侧栏。
-  //
-  // 为什么不做可折叠：任务书冻结"固定展开"。折叠态要么丢图标语义，
-  // 要么变成 hover 才出现标签——两种都比多占 56px 更差。
-  //
-  // 分组是两轴模型的界面投影：全局区（应用级）在上，游戏区（适配器能力）在下，
-  // 用户一眼能看出"这个入口跟着哪个东西变"。
-
   export let navGroups: { global: NavItem[]; game: NavItem[] } = { global: [], game: [] }
   export let activeRoute = ''
   export let onNavigate: (workspace: Workspace, id: string) => void = () => {}
@@ -17,10 +9,11 @@
   export let status: { game: boolean; server: boolean } | null = null
   export let version = ''
 
+  $: runningLabel = status?.game && status?.server ? '游戏和服务端运行中' : status?.game ? '游戏运行中' : '服务端运行中'
   $: globalItems = navGroups.global.filter((item) => !item.topbar)
 </script>
 
-<aside class="sidebar">
+<div class="mast"><div class="bar">
   <div class="brand">
     <img class="brand-mark" src="/brand-mark.png" alt="" />
     <div class="brand-type">
@@ -34,12 +27,26 @@
   </div>
 
   <nav class="groups" aria-label="主导航">
+    {#if navGroups.game.length}
+      <div class="group pages" role="group" aria-label="游戏">
+        {#each navGroups.game as item (item.id)}
+          <button
+            class="nav-item" title={item.label}
+            class:active={item.id === activeRoute}
+            aria-current={item.id === activeRoute ? 'page' : undefined}
+            on:click={() => onNavigate('game', item.id)}
+          >
+            <NavIcon name={item.id} />
+            <span class="nav-label">{item.label}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
     {#if globalItems.length}
-      <div class="group">
-        <p class="group-label">全局</p>
+      <div class="group utilities" role="group" aria-label="全局">
         {#each globalItems as item (item.id)}
           <button
-            class="nav-item"
+            class="nav-item" title={item.label}
             class:active={item.id === activeRoute}
             aria-current={item.id === activeRoute ? 'page' : undefined}
             on:click={() => onNavigate('global', item.id)}
@@ -51,196 +58,66 @@
       </div>
     {/if}
 
-    {#if navGroups.game.length}
-      <div class="group">
-        <p class="group-label">游戏</p>
-        {#each navGroups.game as item (item.id)}
-          <button
-            class="nav-item"
-            class:active={item.id === activeRoute}
-            aria-current={item.id === activeRoute ? 'page' : undefined}
-            on:click={() => onNavigate('game', item.id)}
-          >
-            <NavIcon name={item.id} />
-            <span class="nav-label">{item.label}</span>
-          </button>
-        {/each}
-      </div>
-    {/if}
   </nav>
 
   <div class="foot">
     {#if status?.game || status?.server}
-      <div class="foot-row" role="status">
+      <div class="foot-row" role="status" title={runningLabel}>
         <span class="dot" data-tone="ok" />
-        <span>{status.game && status.server ? '游戏和服务端运行中' : status.game ? '游戏运行中' : '服务端运行中'}</span>
+        <span class="running">{runningLabel}</span>
       </div>
     {/if}
     {#if version}
       <p class="foot-version mono">v{version}</p>
     {/if}
   </div>
-</aside>
+</div></div>
+
 
 <style>
-  .sidebar {
-    display: flex;
-    flex-direction: column;
-    width: var(--layout-sidebar-w);
-    height: 100%;
-    min-height: 0;
-    /* 子元素（切换器下拉、长路径）偶尔比栏宽，溢出会顶到窗口左缘露出被裁的字。 */
-    min-width: 0;
-    padding: 0 var(--space-3) var(--space-4);
-    background: var(--color-base-bg);
-    border-right: 1px solid var(--color-border);
-  }
-
-  /* 品牌区：方形标 + 矢量字标。
-     位图锁定版在 224px 栏里头像过重、字标过细，比例不匀；改成图形当标、
-     文字走矢量后，字重和字距都能按栏宽精确控制，也不会随缩放发糊。 */
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    padding: 0 var(--space-2);
-    height: var(--layout-topbar-h);
-    flex: none;
-  }
-  .brand-mark {
-    display: block;
-    flex: none;
-    width: 40px;
-    height: 40px;
-  }
-  .brand-type {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    line-height: 1;
-  }
-  .brand-a {
-    font-size: 10px;
-    letter-spacing: 0.22em;
-    color: var(--color-text-muted);
-  }
-  .brand-b {
-    margin-top: 3px;
-    font-size: 14px;
-    font-weight: var(--weight-semibold);
-    letter-spacing: 0.16em;
-    color: var(--color-text);
-  }
-
-  /* 游戏切换器由 AppShell 传入，这里只负责位置 */
-  .switcher {
-    position: relative;
-    padding: var(--space-2) 0 var(--space-5);
-  }
-
-  .groups {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-5);
-    overflow-y: auto;
-    min-height: 0;
-  }
-
-  .group {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .group-label {
-    padding: 0 var(--space-2) var(--space-2);
-    font-size: var(--text-xs);
-    letter-spacing: 0.14em;
-    color: var(--color-text-muted);
-  }
-
+  .mast { padding-inline: var(--layout-pad-x); border-bottom: 1px solid var(--color-border); container: mast / inline-size; }
+  .bar,.brand,.groups,.group,.foot,.foot-row,.nav-item { display:flex; align-items:center; }
+  .bar { max-width:var(--layout-content-max); margin:auto; gap:clamp(12px,2vw,32px); min-height:62px; }
+  .brand { gap:9px; }
+  .brand-mark { width:34px; height:34px; border-radius:9px; }
+  .brand-type { display:grid; line-height:1.2; }
+  .brand-a { font-size:10px; letter-spacing:.19em; color:var(--color-text-secondary); }
+  .brand-b { font-size:13px; letter-spacing:.14em; font-weight:700; }
+  .switcher { width:clamp(112px,13vw,164px); }
+  .groups { flex:1; min-width:0; justify-content:space-between; gap:12px; }
+  .group { gap:4px; }
+  .utilities .nav-item { font-size:var(--text-control); }
   .nav-item {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    width: 100%;
-    padding: var(--space-2) var(--space-2);
-    border: 1px solid transparent;
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--color-text-secondary);
-    font-size: var(--text-base);
-    text-align: left;
-    transition:
-      background var(--duration) var(--ease),
-      color var(--duration) var(--ease);
+    position:relative; gap:7px; justify-content:center; white-space:nowrap;
+    padding:0 11px; min-height:44px; background:transparent; border:0;
+    color:var(--color-text-secondary); font-size:var(--text-base);
   }
-
-  .nav-item:hover:not(.active) {
-    background: var(--color-surface-hover);
-    color: var(--color-text);
+  .nav-item:hover:not(:disabled),.nav-item.active { background:transparent; color:var(--color-text); }
+  .active { font-weight:var(--weight-semibold); }
+  .active::after {
+    content:''; position:absolute; bottom:0; inset-inline:10px; height:2px;
+    background:var(--color-brand); border-radius:2px;
   }
-
-  /* 当前项：底色 + 文本色 + 左侧细条。不用 glow、不用位移。 */
-  .nav-item.active {
-    background: var(--color-brand-soft);
-    border-color: transparent;
-    color: var(--color-text);
+  .pages :global(svg) { display:none; }
+  .foot:empty { display:none; }
+  .foot { gap:10px; font-size:var(--text-xs); color:var(--color-text-muted); }
+  .foot-row { gap:6px; padding:8px 0; }
+  @container mast (max-width: 1240px) {
+    .running { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
   }
-  .nav-item.active::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 50%;
-    width: 2px;
-    height: 16px;
-    transform: translateY(-50%);
-    border-radius: var(--radius-pill);
-    background: var(--color-brand);
+  @container mast (max-width: 1040px) {
+    .utilities .nav-label { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+    .utilities .nav-item { width:40px; padding:0; }
   }
-  .nav-item.active :global(.nav-icon) {
-    color: var(--color-brand-hover);
+  @container mast (max-width: 870px) {
+    .brand-type,.foot-version { display:none; }
+    .nav-item { padding-inline:8px; }
+    .bar { gap:10px; }
   }
-
-  .nav-label {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .foot {
-    margin-top: auto;
-    padding: var(--space-4) var(--space-2) 0;
-    border-top: 1px solid var(--color-border);
-    font-size: var(--text-sm);
-    color: var(--color-text-secondary);
-  }
-  .foot-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    margin-bottom: var(--space-1);
-  }
-  .foot-version {
-    margin-top: var(--space-2);
-    font-size: var(--text-xs);
-    color: var(--color-text-muted);
-  }
-
-  /* 矮屏（≤700 高）：压缩上下留白，保证 5+8 个入口仍能一屏看完 */
-  @media (max-height: 760px) {
-    .sidebar {
-      padding-bottom: var(--space-3);
-    }
-    .switcher { padding-block: var(--space-1) var(--space-4); }
-    .groups { gap: var(--space-4); }
-    .nav-item { padding: 6px var(--space-2); }
-  }
-  @media (max-height: 670px) {
-    .nav-item { padding-block: var(--space-1); }
-    .groups { gap: var(--space-3); }
-    .foot { padding-top: var(--space-2); }
+  @container mast (max-width: 720px) {
+    .bar { flex-wrap:wrap; gap:0 10px; padding-top:6px; }
+    .groups { order:2; flex-basis:100%; overflow-x:auto; }
+    .foot { margin-left:auto; }
+    .running { position:static; clip-path:none; width:auto; height:auto; }
   }
 </style>

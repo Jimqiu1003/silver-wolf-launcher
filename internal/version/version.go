@@ -22,4 +22,4 @@ package version
 //
 // 影响面：界面侧栏底部、CLI 输出、安装包文件名与 setup.exe 的版本资源，
 // 以及 update.Compare 判断"有没有新版本"。
-const Version = "0.14.0"
+const Version = "0.14.1"
