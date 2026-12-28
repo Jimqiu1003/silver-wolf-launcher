@@ -174,3 +174,27 @@ func TestLab(t *testing.T) {
 		t.Fatal(logs, e)
 	}
 }
+
+func TestWuWaQualityAndEntry(t *testing.T) {
+	const entry = "D:/Game Lab/helios_launcher.exe"
+	for _, tc := range []struct {
+		cmd   string
+		valid bool
+	}{
+		{entry, true}, {entry + " -krqlv=hd", true}, {"\"" + entry + "\" -krqlv=uhd", true},
+		{entry + ".exe", false}, {entry + " -krqlv=hd & other", false}, {entry + " -other", false},
+	} {
+		if wuwaEntryMatches(tc.cmd, entry) != tc.valid {
+			t.Errorf("unexpected WWMI validation for %q", tc.cmd)
+		}
+	}
+	var l Layout
+	l.Channel = "global"
+	if l.wuwaQuality() != "-krqlv=hd" {
+		t.Error("global HD")
+	}
+	l.Channel = "live"
+	if l.wuwaQuality() != "-krqlv=uhd" {
+		t.Error("live UHD")
+	}
+}

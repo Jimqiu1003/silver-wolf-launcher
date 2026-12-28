@@ -10,6 +10,22 @@ import (
 	"silver-wolf-launcher/internal/xxmi"
 )
 
+func (l Layout) wuwaQuality() string {
+	if l.Channel == "global" {
+		return "-krqlv=hd"
+	}
+	return "-krqlv=uhd"
+}
+
+func wuwaEntryMatches(custom, entry string) bool {
+	for _, suffix := range []string{"", " -krqlv=hd", " -krqlv=uhd"} {
+		if strings.HasSuffix(custom, suffix) && targetsEntry(strings.TrimSuffix(custom, suffix), entry) {
+			return true
+		}
+	}
+	return false
+}
+
 func (l Layout) plainCommand() (*exec.Cmd, error) {
 	if l.Entry == "" {
 		return nil, errors.New("该版本需通过已配置的 XXMI 私服预设启动")
@@ -20,7 +36,7 @@ func (l Layout) plainCommand() (*exec.Cmd, error) {
 	}
 	var args []string
 	if l.Key == WuWa {
-		args = []string{"-krqlv=uhd"}
+		args = []string{l.wuwaQuality()}
 	}
 	cmd := exec.Command(entry, args...)
 	cmd.Dir = filepath.Dir(entry)
@@ -38,7 +54,7 @@ func (l Layout) checkProfile(cfg xxmi.Resolved) error {
 	custom := strings.TrimSpace(imp.Custom)
 	entry := filepath.Join(l.Client, l.Entry)
 	if l.Key == WuWa {
-		if imp.Launch != "CUSTOM" || !targetsEntry(custom, entry) {
+		if imp.Launch != "CUSTOM" || !wuwaEntryMatches(custom, entry) {
 			return errors.New("须在 XXMI 将自定义启动指向当前私服入口，避免误启官服")
 		}
 		return nil

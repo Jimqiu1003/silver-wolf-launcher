@@ -1,4 +1,5 @@
 /bin/
+/network/target/
 /tools/
 /art/
 /.local/

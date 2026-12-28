@@ -280,7 +280,7 @@ func (l Layout) action(ctx context.Context, op string, seconds int) (string, err
 		}
 		if e = cmd.Start(); errors.Is(e, windows.ERROR_ELEVATION_REQUIRED) && op == "launch" && l.Key == WuWa {
 			ptr := func(s string) *uint16 { p, _ := windows.UTF16PtrFromString(s); return p }
-			e = windows.ShellExecute(0, ptr("runas"), ptr(cmd.Path), ptr("-krqlv=uhd"), ptr(cmd.Dir), windows.SW_SHOWNORMAL)
+			e = windows.ShellExecute(0, ptr("runas"), ptr(cmd.Path), ptr(l.wuwaQuality()), ptr(cmd.Dir), windows.SW_SHOWNORMAL)
 		} else if errors.Is(e, windows.ERROR_ELEVATION_REQUIRED) {
 			return "", errors.New("此入口要求管理员权限，请在本机确认受信任的启动预设")
 		} else if e == nil {
