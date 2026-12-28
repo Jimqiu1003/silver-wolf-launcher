@@ -282,36 +282,72 @@ func ParseChecksums(s string) map[string]string {
 	return out
 }
 
+// downloadClients 返回下载尝试顺序：直连优先，其次（仅当用户启用了 Windows
+// 系统代理时）走系统代理的 client。注入的 Client 只尝试一次。
+//
+// 实测两种网络都存在：有时 github.com 直连不可达而代理可用，有时直连正常、
+// 代理极慢且中途断连。所以不在列表里死选一条，而是失败后换路。
+func (c *Checker) downloadClients() []*http.Client {
+	if c.Client != nil {
+		return []*http.Client{c.Client}
+	}
+	out := []*http.Client{{Transport: directTransport()}}
+	if systemProxyURL() != nil {
+		out = append(out, &http.Client{Transport: updateTransport()})
+	}
+	return out
+}
+
 // download 把 url 下到本地文件，返回 sha256 与字节数。
 //
 // 使用下载专用 client：它没有总超时（大文件必然超过任何固定值），
 // 由调用方的 ctx 控制整体时长，另设连接与响应头超时防止卡死。
+// 只在传输层失败（连不上、握手超时、半途断开）时换下一条路；HTTP 4xx 不重试。
 func (c *Checker) download(ctx context.Context, url, dest string, progress func(int64, int64)) (string, int64, error) {
+	clients := c.downloadClients()
+	var lastErr error
+	for i, cl := range clients {
+		sum, n, retry, err := c.downloadOnce(ctx, cl, url, dest, progress)
+		if err == nil {
+			return sum, n, nil
+		}
+		_ = os.Remove(dest)
+		lastErr = err
+		if !retry || ctx.Err() != nil {
+			return "", 0, err
+		}
+		if i == len(clients)-1 {
+			return "", 0, err
+		}
+	}
+	return "", 0, lastErr
+}
+
+func (c *Checker) downloadOnce(ctx context.Context, cl *http.Client, url, dest string, progress func(int64, int64)) (string, int64, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
 	req.Header.Set("User-Agent", "silver-wolf-launcher/"+c.Current)
 
-	resp, err := c.downloadClient().Do(req)
+	resp, err := cl.Do(req)
 	if err != nil {
-		return "", 0, fmt.Errorf("下载更新包失败: %w", err)
+		return "", 0, true, fmt.Errorf("下载更新包失败: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", 0, fmt.Errorf("下载更新包失败: HTTP %d", resp.StatusCode)
+		return "", 0, resp.StatusCode >= 500, fmt.Errorf("下载更新包失败: HTTP %d", resp.StatusCode)
 	}
 
 	total := resp.ContentLength
 	if total > maxAssetBytes {
-		return "", 0, fmt.Errorf("更新包声明大小超过上限（%d 字节）", total)
+		return "", 0, false, fmt.Errorf("更新包声明大小超过上限（%d 字节）", total)
 	}
 
 	f, err := os.Create(dest)
 	if err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
-	defer f.Close()
 
 	h := sha256.New()
 	var writer io.Writer = io.MultiWriter(f, h)
@@ -319,24 +355,28 @@ func (c *Checker) download(ctx context.Context, url, dest string, progress func(
 		writer = io.MultiWriter(f, h, &progressWriter{fn: progress, total: total})
 	}
 
-	n, err := io.Copy(writer, io.LimitReader(resp.Body, maxAssetBytes+1))
-	if err != nil {
-		_ = os.Remove(dest)
-		return "", 0, fmt.Errorf("下载更新包失败: %w", err)
+	n, copyErr := io.Copy(writer, io.LimitReader(resp.Body, maxAssetBytes+1))
+	if copyErr != nil {
+		_ = f.Close()
+		return "", 0, true, fmt.Errorf("下载更新包失败: %w", copyErr)
 	}
 	if n > maxAssetBytes {
-		_ = os.Remove(dest)
-		return "", 0, fmt.Errorf("更新包超过 %d 字节上限", maxAssetBytes)
+		_ = f.Close()
+		return "", 0, false, fmt.Errorf("更新包超过 %d 字节上限", maxAssetBytes)
 	}
-	// 声明长度与实际不一致：按不完整处理
+	// 声明长度与实际不一致：按不完整处理，换下一条路重试。
 	if total >= 0 && n != total {
-		_ = os.Remove(dest)
-		return "", 0, fmt.Errorf("下载不完整：声明 %d 字节，实际 %d 字节", total, n)
+		_ = f.Close()
+		return "", 0, true, fmt.Errorf("下载不完整：声明 %d 字节，实际 %d 字节", total, n)
 	}
 	if err := f.Sync(); err != nil {
-		return "", 0, err
+		_ = f.Close()
+		return "", 0, false, err
 	}
-	return hex.EncodeToString(h.Sum(nil)), n, nil
+	if err := f.Close(); err != nil {
+		return "", 0, false, err
+	}
+	return hex.EncodeToString(h.Sum(nil)), n, false, nil
 }
 
 type progressWriter struct {

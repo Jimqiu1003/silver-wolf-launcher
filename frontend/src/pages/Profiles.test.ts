@@ -213,6 +213,7 @@ describe('删除：两步确认', () => {
 
     await fireEvent.click(button('删除 主线进度'))
     expect(screen.getByText(/这是正在使用的配置档/)).toBeTruthy()
+    expect(button('确认删除 主线进度').disabled).toBe(true)
     expect(deleteFn).not.toHaveBeenCalled()
   })
 })
@@ -226,4 +227,17 @@ describe('异常降级', () => {
     expect(screen.getByText('绑定未上线：Profiles')).toBeTruthy()
     expect(screen.queryByText('还没有配置档')).toBeNull()
   })
+})
+
+it('快照预览后才切换，旧空档不会覆盖设置', async () => {
+  profilesFn.mockResolvedValue(okRaw([{ ...MAIN, snapshot: null }, { ...CLEAN, snapshot: {
+    client: 'C:/Game', server: 'D:/Server', version: '4.7.0', mods: true, enabled: ['Example'], total: 2,
+  } }], { state: 'ok', value: MAIN }))
+  render(Profiles)
+  expect(await screen.findByText(/旧版仅保存/)).toBeTruthy()
+  expect(screen.getByText('MOD 1 / 2')).toBeTruthy()
+  await fireEvent.click(button('切换配置'))
+  expect(activateFn).not.toHaveBeenCalled()
+  await fireEvent.click(button('确认应用'))
+  expect(activateFn).toHaveBeenCalledWith('p-clean')
 })

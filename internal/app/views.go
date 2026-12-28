@@ -46,12 +46,7 @@ func (l *Launcher) Games() uiview.GamesView {
 // 解析失败时**明确返回原因**，不返回空列表——
 // 空列表会让用户以为"没有装 MOD"，而真相是"路径没找对"。
 func (l *Launcher) Mods() uiview.ModsView {
-	dir, err := l.modsDir()
-	if err != nil {
-		return uiview.ModsView{Field: uiview.NewUnavailable[uiview.ModsData](
-			modsDirReason(err))}
-	}
-	return uiview.BuildMods(dir)
+	return l.libraryView("hsr")
 }
 
 // modsDir 解析出 MOD 目录。
@@ -67,6 +62,10 @@ func (l *Launcher) modsDir() (string, error) {
 		return "", err
 	}
 
+	return profileModsDir(cfg)
+}
+
+func profileModsDir(cfg config.Config) (string, error) {
 	srmiDir := strings.TrimSpace(cfg.SRMIDir)
 	if srmiDir == "" {
 		return "", errNoSRMI

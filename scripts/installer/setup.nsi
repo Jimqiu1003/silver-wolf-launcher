@@ -7,7 +7,7 @@
 ; 三条不能动的边界：
 ;   1) RequestExecutionLevel user —— 安装全程不需要管理员权限，不碰 HKLM、
 ;      不改系统代理 / hosts / 证书存储 / Defender 排除项、不动游戏目录。
-;      私服模式需要的 UAC 由启动器自己按需申请，与安装无关。
+;      由桌面启动器自己的清单在运行时请求管理员权限。
 ;   2) 程序装在 %LOCALAPPDATA%\Programs\SilverWolfLauncher；用户数据在
 ;      %APPDATA%\SilverWolfLauncher（代码里的 config.Dir()）。两者互不包含，
 ;      所以卸载删程序目录不会碰到配置、日志、路径、MOD。
@@ -55,7 +55,7 @@ SetCompressorDictSize 32
 
 !define APP_DISPLAY "Silver Wolf Launcher"
 !define APP_EXE "SilverWolf.exe"
-; main.go 里 Wails 主窗口的标题。运行检测先靠它找窗口，找不到再靠文件锁。
+; 快捷方式说明使用桌面版窗口标题。安装前只检查目标 EXE。
 !define APP_TITLE "银狼 · Silver Wolf"
 !define APP_PUBLISHER "Jim Qiu"
 !define APP_URL "https://github.com/Jimqiu1003/silver-wolf-launcher"
@@ -130,6 +130,7 @@ ShowInstDetails show
 !define MUI_FINISHPAGE_TITLE "$(STR_FINISH_TITLE)"
 !define MUI_FINISHPAGE_TEXT "$(STR_FINISH_TEXT)"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
+!define MUI_FINISHPAGE_RUN_FUNCTION RunLauncher
 !define MUI_FINISHPAGE_RUN_TEXT "$(STR_FINISH_RUN)"
 !define MUI_FINISHPAGE_NOREBOOTSUPPORT
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "$(STR_UNCONFIRM)"
@@ -156,8 +157,8 @@ LangString STR_WELCOME_TITLE ${LANG_ENGLISH}     "Welcome to ${APP_DISPLAY}"
 
 ; MUI 的标签是 SS_LEFT，只在空格处断行；中文没有空格，一整段会被右边裁掉。
 ; 所以中文文案一律手写 $\r$\n 断行，单行不超过约 22 个汉字。
-LangString STR_WELCOME_TEXT ${LANG_SIMPCHINESE} "${APP_DISPLAY} ${APP_VERSION}$\r$\n$\r$\n星穹铁道的统一启动器。$\r$\n官方服与私服一键切换，$\r$\nXXMI / SRMI / 3DMigoto 集中管理。$\r$\n$\r$\n安装到当前用户目录，$\r$\n不需要管理员权限。$\r$\n$\r$\n点击「下一步」继续。"
-LangString STR_WELCOME_TEXT ${LANG_ENGLISH}     "${APP_DISPLAY} ${APP_VERSION}$\r$\n$\r$\nOne launcher for Honkai: Star Rail.$\r$\nSwitch between the official and$\r$\nprivate servers. XXMI / SRMI /$\r$\n3DMigoto in one place.$\r$\n$\r$\nInstalls into your user profile:$\r$\nno administrator rights.$\r$\n$\r$\nClick Next to continue."
+LangString STR_WELCOME_TEXT ${LANG_SIMPCHINESE} "${APP_DISPLAY} ${APP_VERSION}$\r$\n$\r$\n集中管理游戏、服务端和本地 MOD。$\r$\n支持星穹铁道、原神、绝区零和鸣潮。$\r$\n$\r$\n安装到当前用户目录。打开桌面版时，Windows 会请求管理员权限。$\r$\n$\r$\n点击「下一步」继续。"
+LangString STR_WELCOME_TEXT ${LANG_ENGLISH}     "${APP_DISPLAY} ${APP_VERSION}$\r$\n$\r$\nManage your games, local servers and mods in one place.$\r$\n$\r$\nSetup installs into your user profile. Windows will request administrator rights when you open the desktop app.$\r$\n$\r$\nClick Next to continue."
 
 LangString STR_INSTALL_TITLE ${LANG_SIMPCHINESE} "安装位置与快捷方式"
 LangString STR_INSTALL_TITLE ${LANG_ENGLISH}     "Install location and shortcuts"
@@ -171,8 +172,8 @@ LangString STR_INTRO      ${LANG_SIMPCHINESE} "程序文件放在下面的目录
 LangString STR_INTRO      ${LANG_ENGLISH}     "Program files go to the folder below.$\r$\nSettings and logs live in$\r$\n%APPDATA%\SilverWolfLauncher and survive uninstall."
 LangString STR_WHERE      ${LANG_SIMPCHINESE} "安装位置"
 LangString STR_WHERE      ${LANG_ENGLISH}     "Install location"
-LangString STR_HINT       ${LANG_SIMPCHINESE} "只写入当前用户目录与 HKCU，不会请求管理员权限。"
-LangString STR_HINT       ${LANG_ENGLISH}     "Writes only to your user profile and HKCU; never asks for administrator rights."
+LangString STR_HINT       ${LANG_SIMPCHINESE} "安装到当前用户目录。打开启动器时，Windows 会请求管理员权限。"
+LangString STR_HINT       ${LANG_ENGLISH}     "Installs for the current user. Windows requests administrator rights when opening the launcher."
 LangString STR_SHORTCUTS  ${LANG_SIMPCHINESE} "快捷方式"
 LangString STR_SHORTCUTS  ${LANG_ENGLISH}     "Shortcuts"
 LangString STR_DESKTOP    ${LANG_SIMPCHINESE} "创建桌面快捷方式"
@@ -196,10 +197,8 @@ LangString STR_BAD_CHARS ${LANG_ENGLISH}     "A path cannot contain any of:  < >
 LangString STR_BAD_DIR   ${LANG_SIMPCHINESE} "无法在这个位置创建目录：$\r$\n$\r$\n$0$\r$\n$\r$\n换一个位置，或者先把父目录建好。"
 LangString STR_BAD_DIR   ${LANG_ENGLISH}     "Cannot create a folder at:$\r$\n$\r$\n$0$\r$\n$\r$\nPick another location, or create the parent folder first."
 
-LangString STR_RUNNING ${LANG_SIMPCHINESE} "${APP_DISPLAY} 正在运行。$\r$\n$\r$\n点「重试」会请它正常关闭（和点窗口右上角的叉一样），然后继续；你也可以自己关掉再重试。$\r$\n$\r$\n不会强制结束进程。"
-LangString STR_RUNNING ${LANG_ENGLISH}     "${APP_DISPLAY} is running.$\r$\n$\r$\nRetry asks it to close the way its window's X button would, then continues. You can also close it yourself and retry.$\r$\n$\r$\nNothing is force-killed."
-LangString STR_UNRUNNING ${LANG_SIMPCHINESE} "${APP_DISPLAY} 正在运行，程序文件删不掉。$\r$\n$\r$\n请先关闭它，再点「重试」。"
-LangString STR_UNRUNNING ${LANG_ENGLISH}     "${APP_DISPLAY} is running, so its files cannot be removed.$\r$\n$\r$\nClose it, then click Retry."
+LangString STR_RUNNING ${LANG_SIMPCHINESE} "${APP_DISPLAY} 的安装文件正被使用或无法写入。$\r$\n$\r$\n请先关闭此安装目录的启动器和相关会话，确认目录可写后点击「重试」。"
+LangString STR_RUNNING ${LANG_ENGLISH}     "The ${APP_DISPLAY} executable is in use or not writable.$\r$\n$\r$\nClose the app and sessions from this installation. Check the folder permissions and click Retry."
 
 LangString STR_WV2_PROMPT ${LANG_SIMPCHINESE} "没有检测到 Microsoft Edge WebView2 运行时。$\r$\n$\r$\n${APP_DISPLAY} 的界面靠它渲染；Windows 11 一般自带，精简系统可能没有。$\r$\n$\r$\n现在打开微软官方下载页吗？（装好之后回来重新运行本安装包）"
 LangString STR_WV2_PROMPT ${LANG_ENGLISH}     "Microsoft Edge WebView2 Runtime was not found.$\r$\n$\r$\n${APP_DISPLAY} uses it to render its window. Windows 11 normally ships it; trimmed images may not.$\r$\n$\r$\nOpen Microsoft's official download page now? (Install it, then run this setup again)"
@@ -217,8 +216,8 @@ LangString STR_FINISH_TITLE ${LANG_SIMPCHINESE} "安装完成"
 LangString STR_FINISH_TITLE ${LANG_ENGLISH}     "Installation complete"
 LangString STR_FINISH_TEXT  ${LANG_SIMPCHINESE} "${APP_DISPLAY} ${APP_VERSION} 已安装。$\r$\n配置与日志仍在 AppData，$\r$\n升级与卸载都不会删除。"
 LangString STR_FINISH_TEXT  ${LANG_ENGLISH}     "${APP_DISPLAY} ${APP_VERSION} is installed.$\r$\n$\r$\nSettings and logs stay in AppData,$\r$\nacross upgrades and uninstall."
-LangString STR_FINISH_RUN   ${LANG_SIMPCHINESE} "立即运行 ${APP_DISPLAY}"
-LangString STR_FINISH_RUN   ${LANG_ENGLISH}     "Run ${APP_DISPLAY} now"
+LangString STR_FINISH_RUN   ${LANG_SIMPCHINESE} "以管理员身份运行 ${APP_DISPLAY}"
+LangString STR_FINISH_RUN   ${LANG_ENGLISH}     "Run ${APP_DISPLAY} as administrator"
 
 LangString STR_UNCONFIRM ${LANG_SIMPCHINESE} "这会移除 ${APP_DISPLAY} 的程序文件与快捷方式。$\r$\n$\r$\n配置、日志、游戏路径、服务端路径和 MOD 都会保留。"
 LangString STR_UNCONFIRM ${LANG_ENGLISH}     "This removes ${APP_DISPLAY}'s program files and shortcuts.$\r$\n$\r$\nSettings, logs, game and server paths, and mods are kept."
@@ -234,8 +233,6 @@ Var pathEdit
 Var wv2Label
 Var chkDesktop
 Var chkStartMenu
-Var running
-Var appHwnd
 Var isSilent
 Var isUpgrade
 Var descState
@@ -296,69 +293,37 @@ Function CheckWebView2
   ${EndIf}
 FunctionEnd
 
-; 判断程序是否在跑。两条独立证据：
-;   a) 主窗口标题命中 —— 还能顺手拿到 HWND，用来礼貌关窗；
-;   b) 程序文件被独占 —— 映像映射中时打不开写句柄。
-; 只用 a 会在标题改字后失效；只用 b 拿不到 HWND。
-Function CheckRunning
-  StrCpy $running "0"
-  StrCpy $appHwnd 0
-  FindWindow $appHwnd "" "${APP_TITLE}"
-  ${If} $appHwnd != 0
-    StrCpy $running "1"
-    Return
-  ${EndIf}
-  ; 只有文件确实存在时，"打不开写句柄"才等价于"正在运行"。
-  ; 文件不存在也会让 FileOpen 报错，那是另一回事，不能当成在跑。
+; The same window title can belong to another portable installation.
+; Check only the target image. Never close a window or a running server.
+!macro GuardTarget prefix message
+Function ${prefix}EnsureNotRunning
+sw.check:
   ${If} ${FileExists} "$INSTDIR\${APP_EXE}"
     ClearErrors
     FileOpen $0 "$INSTDIR\${APP_EXE}" a
-    ${If} ${Errors}
-      StrCpy $running "1"
-    ${Else}
+    ${IfNot} ${Errors}
       FileClose $0
+      Return
     ${EndIf}
+    ${If} $isSilent == "1"
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(${message})" IDRETRY sw.check
+    Abort
   ${EndIf}
 FunctionEnd
+!macroend
 
-; 请程序自己退出，被拒才问用户。全程不发 WM_KILL / taskkill。
-Function EnsureNotRunning
-  Call CheckRunning
-  ${If} $running == "0"
-    Return
-  ${EndIf}
-
-  ${If} $appHwnd != 0
-    SendMessage $appHwnd 0x0010 0 0
-  ${EndIf}
-  Sleep 1500
-  Call CheckRunning
-  ${If} $running == "0"
-    Return
-  ${EndIf}
-
-  ${If} $isSilent == "1"
-    SetErrorLevel 2
-    Quit
-  ${EndIf}
-
-sw.loop:
-  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(STR_RUNNING)" IDRETRY sw.retry IDCANCEL sw.cancel
-sw.retry:
-  ${If} $appHwnd != 0
-    SendMessage $appHwnd 0x0010 0 0
-  ${EndIf}
-  Sleep 1500
-  Call CheckRunning
-  ${If} $running == "0"
-    Return
-  ${EndIf}
-  Goto sw.loop
-sw.cancel:
-  Abort
-FunctionEnd
+!insertmacro GuardTarget "" STR_RUNNING
+!insertmacro GuardTarget "un." STR_RUNNING
 
 ; ---- 初始化 -------------------------------------------------------------
+; NSIS Exec uses CreateProcess, which cannot display the UAC consent prompt.
+Function RunLauncher
+  ExecShell "open" "$INSTDIR\${APP_EXE}"
+FunctionEnd
+
 Function .onInit
   SetShellVarContext current
 
@@ -614,53 +579,3 @@ Section "Uninstall"
 
   DeleteRegKey HKCU "${REG_UNINST}"
 SectionEnd
-
-; 卸载前的运行检测。$INSTDIR 在卸载器里就是 uninstall.exe 所在目录，
-; 不需要再去注册表里找。
-Function un.EnsureNotRunning
-  StrCpy $running "0"
-  StrCpy $appHwnd 0
-  FindWindow $appHwnd "" "${APP_TITLE}"
-  ${If} $appHwnd != 0
-    StrCpy $running "1"
-  ${ElseIf} ${FileExists} "$INSTDIR\${APP_EXE}"
-    ClearErrors
-    FileOpen $0 "$INSTDIR\${APP_EXE}" a
-    ${If} ${Errors}
-      StrCpy $running "1"
-    ${Else}
-      FileClose $0
-    ${EndIf}
-  ${EndIf}
-  ${If} $running == "0"
-    Return
-  ${EndIf}
-
-  ${If} $appHwnd != 0
-    SendMessage $appHwnd 0x0010 0 0
-  ${EndIf}
-  Sleep 1500
-
-  FindWindow $appHwnd "" "${APP_TITLE}"
-  ${If} $appHwnd == 0
-    Return
-  ${EndIf}
-
-  ${If} $isSilent == "1"
-    SetErrorLevel 2
-    Quit
-  ${EndIf}
-
-un.sw.loop:
-  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(STR_UNRUNNING)" IDRETRY un.sw.retry IDCANCEL un.sw.cancel
-un.sw.retry:
-  SendMessage $appHwnd 0x0010 0 0
-  Sleep 1500
-  FindWindow $appHwnd "" "${APP_TITLE}"
-  ${If} $appHwnd != 0
-    Goto un.sw.loop
-  ${EndIf}
-  Return
-un.sw.cancel:
-  Abort
-FunctionEnd

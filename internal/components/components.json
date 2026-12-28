@@ -39,7 +39,8 @@
       "kind": "external",
       "source": "github:Mar7thDev/March7thHoney",
       "check": "release",
-      "note": "私服服务端。外部程序，只提示不下载。"
+      "channel": "prod",
+      "note": "私服服务端。正式服构建（prod-*）可在「服务端」页从 GitHub Releases 下载更新。"
     }
   ]
 }

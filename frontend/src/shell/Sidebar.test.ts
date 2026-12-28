@@ -8,8 +8,8 @@ afterEach(cleanup)
 describe('Sidebar', () => {
   it('分区渲染全局与游戏两组', () => {
     render(Sidebar, { props: { navGroups: visibleNavFor(['mod-injection']) } })
-    expect(screen.getByText('全局')).toBeTruthy()
-    expect(screen.getByText('游戏')).toBeTruthy()
+    expect(screen.getByRole('group', { name: '全局' })).toBeTruthy()
+    expect(screen.getByRole('group', { name: '游戏' })).toBeTruthy()
     expect(screen.getByRole('navigation', { name: '主导航' })).toBeTruthy()
     // 全局 4 项 + 游戏 2 项（dashboard / mods）
     expect(screen.getAllByRole('button')).toHaveLength(6)

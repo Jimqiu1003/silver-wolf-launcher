@@ -26,6 +26,19 @@ func RunningServer() (pid int, exe string, ok bool) {
 	)
 }
 
+// RunningServerFrom 复用同一轮状态刷新已经读取的进程表。操作前仍重新检查。
+func RunningServerFrom(snapshot []proc.Info) (int, string, bool) {
+	return runningServerIn(func() ([]proc.Info, error) {
+		var servers []proc.Info
+		for _, p := range snapshot {
+			if p.Name == "march7thhoney" {
+				servers = append(servers, p)
+			}
+		}
+		return servers, nil
+	}, proc.ImagePath, proc.Alive)
+}
+
 // runningServerIn 是 RunningServer 的可注入版本。
 //
 // 这里必须再确认一次 alive：进程表快照只能证明「快照那一刻它还在」，

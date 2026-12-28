@@ -20,7 +20,7 @@
 // 应用里都出现过（见 view.ts 关于 pickField 的长注释）。归一函数同时被测试
 // 夹具与真实返回值喂数据，双写让两者走同一条路径。
 import { pickField } from './view'
-import type { ConflictView, ModView, ModsData, ModsView } from './view'
+import type { ConflictView, ModView, ModsData, ModsView, ModIndex } from './view'
 
 /**
  * 外层不可用时的占位值。
@@ -71,7 +71,13 @@ function normalizeMod(raw: unknown): ModView | null {
   const relPath = str(pick(o, 'relPath', 'RelPath')) || dirName
   if (!relPath) return null
 
+  const d = obj(o.detail)
   return {
+    ...(d && typeof d.group === 'string' ? { detail: {
+      group: d.group, tags: strList(d.tags), favorite: d.favorite === true, preview: d.preview === true,
+      notes: str(d.notes), author: str(d.author), issue: str(d.issue),
+      modified: typeof d.modified === 'number' ? d.modified : 0,
+    } } : {}),
     name: str(pick(o, 'name', 'Name')),
     dirName,
     relPath,
@@ -126,7 +132,16 @@ export function parseMods(raw: unknown): ModsView {
     if (c) conflicts.push(c)
   }
 
-  return { state: 'ok', value: { items, conflicts }, message: outer.message }
+  let library: ModIndex | undefined
+  const lib = obj(data.library)
+  if (lib && typeof lib.revision === 'string' && lib.revision && Array.isArray(lib.groups) && Array.isArray(lib.presets)) {
+    library = {
+      revision: lib.revision, undo: lib.undo === true, skipped: Number(lib.skipped) || 0,
+      groups: lib.groups.filter(g => g && typeof g.path === 'string' && typeof g.name === 'string'),
+      presets: lib.presets.filter(p => p && typeof p.name === 'string'),
+    }
+  }
+  return { state: 'ok', value: { items, conflicts, ...(library ? { library } : {}) }, message: outer.message }
 }
 
 /**

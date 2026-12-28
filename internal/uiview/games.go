@@ -77,7 +77,7 @@ func BuildGames(
 		case derr != nil:
 			e.Installs = NewError[[]InstallView](fmt.Sprintf("探测安装失败: %v", derr))
 		case len(insts) == 0:
-			e.Installs = NewUnavailable[[]InstallView]("未检测到安装；请在「安装」中指定游戏目录")
+			e.Installs = NewUnavailable[[]InstallView]("未检测到安装，请在设置中选择客户端目录")
 		default:
 			views := make([]InstallView, 0, len(insts))
 			for _, in := range insts {
@@ -146,17 +146,19 @@ type ModsView struct {
 
 // ModsData 是 MOD 列表与冲突。
 type ModsData struct {
-	Items []ModView `json:"items"`
+	Items   []ModView   `json:"items"`
+	Library *mods.Index `json:"library,omitempty"`
 	// Conflicts 非空时界面必须显示警告条，而不是让用户自己发现。
 	Conflicts []ConflictView `json:"conflicts"`
 }
 
 // ModView 是单个 MOD。
 type ModView struct {
-	Name    string `json:"name"`
-	DirName string `json:"dirName"`
-	RelPath string `json:"relPath"`
-	Enabled bool   `json:"enabled"`
+	Detail  *mods.Detail `json:"detail,omitempty"`
+	Name    string       `json:"name"`
+	DirName string       `json:"dirName"`
+	RelPath string       `json:"relPath"`
+	Enabled bool         `json:"enabled"`
 	// CanToggle 为 false 时界面禁用开关并显示 Reason。
 	CanToggle bool   `json:"canToggle"`
 	Reason    string `json:"reason"`
@@ -185,7 +187,19 @@ func BuildMods(modsDir string) ModsView {
 		return ModsView{Field: NewError[ModsData](fmt.Sprintf("扫描 MOD 失败: %v", err))}
 	}
 
-	data := ModsData{Items: make([]ModView, 0, len(list))}
+	return renderMods(list, mods.DetectConflicts(list), nil, nil)
+}
+
+func BuildModLibrary(lib mods.Library) ModsView {
+	s, err := lib.Read()
+	if err != nil {
+		return ModsView{Field: NewError[ModsData](fmt.Sprintf("读取 MOD 库失败: %v", err))}
+	}
+	return renderMods(s.List, s.Conflicts, &s.Index, s.Details)
+}
+
+func renderMods(list []mods.Mod, conflicts []mods.Conflict, index *mods.Index, details map[string]*mods.Detail) ModsView {
+	data := ModsData{Items: make([]ModView, 0, len(list)), Library: index}
 	for _, m := range list {
 		v := ModView{
 			Name:      m.Name,
@@ -197,10 +211,15 @@ func BuildMods(modsDir string) ModsView {
 		if m.Name == "" {
 			v.Reason = "目录名只有禁用前缀，无法恢复原名"
 		}
+		v.Detail = details[m.RelPath]
+		if v.Detail != nil && v.Detail.Issue != "" {
+			v.CanToggle = false
+			v.Reason = v.Detail.Issue
+		}
 		data.Items = append(data.Items, v)
 	}
 
-	for _, c := range mods.DetectConflicts(list) {
+	for _, c := range conflicts {
 		data.Conflicts = append(data.Conflicts, ConflictView{
 			Kind:   string(c.Kind),
 			Names:  c.Names,

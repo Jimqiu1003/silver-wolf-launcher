@@ -4,6 +4,8 @@
   import type { State } from '../lib/types'
 
   export let state: State
+  export let restartBlock = ''
+  export let visible = true
   export let onRefresh: () => Promise<void>
 
   // ── 本程序自更新 ──────────────────────────────────────
@@ -12,12 +14,13 @@
 
   async function checkUpdate() {
     if (checking || busy) return
+    confirm = null
     checking = true
     checkMsg = '正在查询上游…'
     try {
       const st = await api.checkUpdate()
       await onRefresh()
-      checkMsg = st.error ? '检查失败' : '已是最新状态'
+      checkMsg = st.error ? '检查失败' : ''
     } catch (e) {
       checkMsg = errText(e)
     } finally {
@@ -33,6 +36,8 @@
 
   // 应用/回退都会让程序退出并重启，误触的代价很高——先确认再动手。
   let confirm: 'apply' | 'rollback' | null = null
+  let confirmedVersion = ''
+  $: if (!visible || restartBlock || (confirm === 'apply' && confirmedVersion !== state.updateStaged?.version)) confirm = null
 
   // 按钮可点与否统一由 deriveUpdateView 决定，后端另有同样的拦截
   $: updateView = deriveUpdateView({
@@ -69,7 +74,7 @@
     return new Date(t).toLocaleDateString()
   }
 
-  $: statusLine = up?.error
+  $: statusLine = up?.error && !state.updateStaged
     ? '更新检查失败'
     : dl
       ? dl.stage === 'verifying'
@@ -98,7 +103,7 @@
             ? 'warn'
             : 'ok'
 
-  $: metaLine = up?.error
+  $: metaLine = up?.error && !state.updateStaged
     ? '检查通道可能被网络挡住，稍后重试即可'
     : dl
       ? dl.stage === 'verifying'
@@ -107,13 +112,15 @@
             dl.total > 0 ? ` · ${downloadPct}%` : ''
           }`
       : state.updateStaged
-        ? `已验签（Ed25519）· 当前 ${state.version}`
+        ? `${state.updateStaged.signed && state.updateStaged.verified ? '已验签（Ed25519）' : '校验未完成'} · 当前 ${state.version}`
         : up?.latest
           ? `当前 ${state.version} · 上次检查 ${since(up.checkedAt) || '刚刚'}`
           : `当前 ${state.version} · 更新从 GitHub Releases 获取`
 
   async function run(action: 'download' | 'apply' | 'rollback') {
-    if (busy) return
+    if (busy || checking) return
+    if (action === 'apply' && (restartBlock || !updateView.canApply || confirmedVersion !== state.updateStaged?.version)) return
+    if (action === 'rollback' && (restartBlock || !updateView.canRollback || !state.canRollback)) return
     busy = action
     actionMsg = ''
     actionTone = ''
@@ -133,6 +140,7 @@
       actionMsg = errText(e)
       actionTone = 'bad'
     } finally {
+      if (action === 'download') await onRefresh()
       busy = ''
     }
   }
@@ -175,7 +183,7 @@
     <div class="confirm" role="alertdialog" aria-labelledby="confirm-q">
       <p id="confirm-q">
         {confirm === 'apply'
-          ? `应用 ${up?.latest ?? '新版本'} 后程序会退出并自动重启。现在继续吗？`
+          ? `应用 ${confirmedVersion} 后程序会退出并自动重启。现在继续吗？`
           : '回退会把程序换回上一版并重启。现在继续吗？'}
       </p>
       <div class="actions">
@@ -184,7 +192,7 @@
           on:click={() => {
             if (confirm) run(confirm)
           }}
-          disabled={!!busy}
+          disabled={!!busy || !!restartBlock || (confirm === 'apply' ? !updateView.canApply : !updateView.canRollback || !state.canRollback)}
         >
           {confirm === 'apply' ? '确认应用并重启' : '确认回退'}
         </button>
@@ -205,8 +213,8 @@
       {#if state.updateStaged}
         <button
           class="primary"
-          on:click={() => (confirm = 'apply')}
-          disabled={!updateView.canApply}
+          on:click={() => { confirmedVersion = state.updateStaged?.version ?? ''; confirm = 'apply' }}
+          disabled={!!restartBlock || !updateView.canApply}
         >
           应用并重启
         </button>
@@ -215,7 +223,7 @@
         <button
           class="link"
           on:click={() => (confirm = 'rollback')}
-          disabled={!!busy || !updateView.canRollback}
+          disabled={!!restartBlock || !!busy || !updateView.canRollback}
         >
           回退上一版
         </button>
@@ -223,6 +231,9 @@
     </div>
   {/if}
 
+  {#if restartBlock}
+    <p class="note" data-tone="warn">{restartBlock}</p>
+  {/if}
   {#if updateView.reason && updateView.phase !== 'idle'}
     <p class="note" data-tone="warn">{updateView.reason}</p>
   {/if}
@@ -238,6 +249,9 @@
     </p>
   {/if}
 
+  {#if checkMsg && !checking && !up?.error}
+    <p class="note" data-tone="bad" role="alert">{checkMsg}</p>
+  {/if}
   {#if !up?.error && !checkMsg && !busy}
     <details class="tech">
       <summary>这次替换做了什么</summary>

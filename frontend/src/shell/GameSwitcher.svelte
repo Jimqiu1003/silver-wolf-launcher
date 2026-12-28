@@ -54,7 +54,6 @@
     aria-controls="game-switcher-popover"
     on:click={() => (open = !open)}
   >
-    <span class="badge" aria-hidden="true">{initial(current?.name ?? '')}</span>
     <span class="trigger-name">{currentName}</span>
     <svg
       class="chevron"
@@ -82,7 +81,7 @@
       {:else if games === null}
         <StateBlock state="unknown" title="读不到游戏列表" message={message} />
       {:else if games.length === 0}
-        <StateBlock state="empty" title="还没有添加游戏" message="添加游戏将在 P3 实现。" />
+        <StateBlock state="empty" title="还没有添加游戏" message="请在游戏库中重新检测。" />
       {:else}
         <div class="cards">
           {#each games as game (game.id)}
@@ -116,9 +115,9 @@
     gap: var(--space-2);
     width: 100%;
     padding: var(--space-2);
-    border: 1px solid var(--color-border);
+    border: 1px solid transparent;
     border-radius: var(--radius-control);
-    background: var(--color-surface);
+    background: var(--color-surface-hover);
     text-align: left;
   }
   .trigger:hover:not(:disabled) {
@@ -132,7 +131,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: var(--text-base);
+    font-size: 13px;
     color: var(--color-text);
   }
 
@@ -179,7 +178,7 @@
     /* 比侧栏宽：错误原文与游戏名不该被挤成一条窄柱 */
     width: 320px;
     max-width: calc(100vw - var(--layout-sidebar-w) - var(--space-8));
-    max-height: 420px;
+    max-height: min(420px, 70vh);
     overflow-y: auto;
     padding: var(--space-3);
     border: 1px solid var(--color-border-strong);
@@ -238,7 +237,7 @@
     min-width: 0;
   }
   .card-name {
-    font-size: var(--text-base);
+    font-size: 13px;
     color: var(--color-text);
     overflow: hidden;
     text-overflow: ellipsis;

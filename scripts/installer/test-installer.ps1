@@ -6,13 +6,14 @@
 # 这是 CI 的必过关卡，也是本地发布前的最后一道。它验证的是"用户能不能装上、
 # 升级会不会丢配置、卸载会不会删数据"，不是"脚本跑起来没报错"。
 #
-# 全部用 /S 静默跑：不需要点界面，也不依赖屏幕状态。返回值非 0 即失败。
+# 仅在独立 Windows 测试用户或干净的 CI 环境运行。安装器使用 /S，窗口测试会实际启动桌面程序。
 
 [CmdletBinding()]
 param(
     [string]$SetupPath,
     [string]$ZipPath,
     [string]$WorkRoot,
+    [switch]$CheckOnly,
     [switch]$KeepInstall
 )
 
@@ -44,8 +45,6 @@ if (-not $ZipPath) { $ZipPath = Join-Path $dist "SilverWolfLauncher-$version-win
 if (-not (Test-Path $SetupPath)) { throw "找不到安装包：$SetupPath" }
 
 if (-not $WorkRoot) { $WorkRoot = Join-Path $root ".local\acceptance-$version" }
-if (Test-Path $WorkRoot) { Remove-Item $WorkRoot -Recurse -Force -ErrorAction SilentlyContinue }
-New-Item -ItemType Directory -Force -Path $WorkRoot | Out-Null
 
 # 安装路径刻意带中文和空格：这是最容易在 NSIS 里出事的组合
 $target = Join-Path $WorkRoot '测试 目录\银狼 Launcher'
@@ -61,15 +60,19 @@ $isElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsI
 Info "当前会话是否管理员：$isElevated（应为 False，否则'非管理员安装'这条没被真正验证）"
 Info "安装路径：$target"
 
-# ---- 0. 干净起点 -------------------------------------------------------
-if (Test-Path $uninstKey) {
-    Write-Host '  清理已有安装…'
-    $old = (Get-ItemProperty $uninstKey).UninstallString
-    if ($old) {
-        $exe = $old.Trim('"')
-        if (Test-Path $exe) { Start-Process $exe -ArgumentList '/S' -Wait; Start-Sleep -Seconds 2 }
+# 真实安装器会修改当前用户的卸载项、快捷方式和配置。遇到现有数据直接退出。
+$occupied = @($uninstKey, $cfgDir, $desktopLnk, $startMenuDir, $WorkRoot,
+    (Join-Path $env:LOCALAPPDATA 'Programs\SilverWolfLauncher')) |
+    Where-Object { Test-Path -LiteralPath $_ }
+if ($occupied) {
+    if ($CheckOnly) {
+        Info '当前用户或测试目录中有既有数据，已阻止安装验收。未写入任何文件。'
+        return
     }
+    throw '安装验收需要没有银狼安装、配置或快捷方式的专用测试用户，且工作目录必须尚未创建。已保留现有环境。'
 }
+if ($CheckOnly) { Info '未检测到既有安装或配置。仅完成预检。'; return }
+New-Item -ItemType Directory -Path $WorkRoot | Out-Null
 
 # ---- 1. 全新安装 -------------------------------------------------------
 Write-Host '-- 全新安装 --'
@@ -82,6 +85,10 @@ Check '程序文件落在指定目录（含中文与空格）' {
     (Test-Path (Join-Path $target 'README.md'))
 }
 Check '生成了卸载器' { Test-Path (Join-Path $target 'uninstall.exe') }
+Check '安装后的桌面程序与构建产物一致' {
+    (Get-FileHash -LiteralPath (Join-Path $target 'SilverWolf.exe')).Hash -eq
+        (Get-FileHash -LiteralPath (Join-Path $root 'bin\SilverWolf.exe')).Hash
+}
 Check '安装包不含外部工具（只装自己的东西）' {
     $names = @(Get-ChildItem $target -File | ForEach-Object { $_.Name })
     $names.Count -eq 5 -and -not ($names -match 'cli|XXMI|SRMI|3DMigoto|March7th')
@@ -134,7 +141,7 @@ Start-Sleep -Seconds 6
 $alive = -not $app.HasExited
 Info "启动器已启动：$alive（窗口标题 $(($app.MainWindowTitle))）"
 $p3 = Start-Process -FilePath $SetupPath -ArgumentList '/S' -PassThru -Wait
-Check '运行中执行静默安装不会破坏产物（退出码 0 或 2）' { $p3.ExitCode -in @(0, 2) }
+Check '运行中拒绝静默安装并保持原窗口' { $alive -and $p3.ExitCode -eq 2 -and -not $app.HasExited }
 Check '程序文件仍然完整' { Test-Path (Join-Path $target 'SilverWolf.exe') }
 if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Seconds 2
@@ -167,6 +174,18 @@ if (Test-Path $ZipPath) {
     Start-Sleep -Seconds 8
     Check '便携版能启动出主窗口' {
         -not $portable.HasExited -and $portable.MainWindowTitle -like '*银狼*'
+    }
+    $parallelInstall = Start-Process -FilePath $SetupPath -ArgumentList '/S', "/D=$target" -PassThru -Wait
+    Check '独立安装不关闭便携版' {
+        $parallelInstall.ExitCode -eq 0 -and -not $portable.HasExited -and
+        (Test-Path -LiteralPath (Join-Path $target 'SilverWolf.exe'))
+    }
+    if (Test-Path -LiteralPath (Join-Path $target 'uninstall.exe')) {
+        $parallelRemove = Start-Process -FilePath (Join-Path $target 'uninstall.exe') -ArgumentList '/S' -PassThru -Wait
+        Start-Sleep -Seconds 3
+        Check '卸载独立安装不关闭便携版' {
+            $parallelRemove.ExitCode -eq 0 -and -not $portable.HasExited -and -not (Test-Path -LiteralPath $target)
+        }
     }
     if (-not $portable.HasExited) { Stop-Process -Id $portable.Id -Force -ErrorAction SilentlyContinue }
 } else {

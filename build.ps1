@@ -72,7 +72,7 @@ if (-not (Test-Path $keep)) {
     Write-Host '已补回 frontend/dist/.gitkeep（vite emptyOutDir 会清空该目录）'
 }
 
-# ---- 图标资源 ------------------------------------------------------------
+# ---- 桌面端图标和 UAC 清单 ------------------------------------------------
 #
 # Windows 的可执行文件图标不是链接期从 .ico 读的，必须先把图标编进一个 .syso
 # 资源对象，Go 链接时才会带上。仓库里已提交的 rsrc_windows_*.syso 让新克隆
@@ -83,8 +83,8 @@ if (-not (Test-Path $keep)) {
 # 没装则沿用仓库里的 syso 并明确提示。
 $winres = Join-Path (& go env GOPATH) 'bin\go-winres.exe'
 if (Test-Path $winres) {
-    & $winres simply --icon 'build\windows\icon.ico' 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { Write-Warning '图标资源生成失败，沿用仓库中的 .syso' }
+    & $winres simply --admin --icon 'build\windows\icon.ico'
+    if ($LASTEXITCODE -ne 0) { throw '生成桌面图标与管理员清单失败' }
 } else {
     Write-Host '未安装 go-winres，沿用仓库中的 .syso（改了 icon.ico 也不会生效）'
 }
@@ -113,6 +113,9 @@ if (-not $needles) { throw 'frontend/dist/index.html 里没有 assets/*.js|css �
 
 $exeText = [System.Text.Encoding]::GetEncoding(28591).GetString(
     [System.IO.File]::ReadAllBytes((Join-Path $root 'bin\SilverWolf.exe')))
+if ($exeText -notmatch '<requestedExecutionLevel\s+[^>]*level="requireAdministrator"') {
+    throw '桌面 EXE 缺少管理员清单，请使用 go-winres simply --admin --icon build\windows\icon.ico 更新资源'
+}
 $missing = @($needles | Where-Object { $exeText.IndexOf($_, [System.StringComparison]::Ordinal) -lt 0 })
 if ($missing.Count -gt 0) {
     throw "SilverWolf.exe 里找不到前端资源 $($missing -join ', ')——界面没有嵌进去，这个包里没有完整 UI"

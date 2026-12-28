@@ -6,6 +6,23 @@ import (
 	"strings"
 )
 
+// LatestReleaseDetail returns the latest published release including its
+// assets, without a fallback to tags that have no downloadable artifacts.
+func (c *Checker) LatestReleaseDetail(ctx context.Context) (Release, error) {
+	if c.Repo == "" {
+		return Release{}, fmt.Errorf("未配置上游仓库")
+	}
+	var rel Release
+	code, err := c.getJSON(ctx, fmt.Sprintf("%s/repos/%s/releases/latest", c.apiBase(), c.Repo), &rel)
+	if err != nil {
+		return Release{}, err
+	}
+	if code != 200 {
+		return Release{}, fmt.Errorf("读取发布信息失败，HTTP %d", code)
+	}
+	return rel, nil
+}
+
 // Asset 是 release 里的一个附件。
 type Asset struct {
 	Name string `json:"name"`

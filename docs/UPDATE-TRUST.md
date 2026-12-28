@@ -132,3 +132,19 @@ Get-Content dist\checksums.txt
 
 客户端视角的端到端验证（真实渠道下载 + 验签）在 0.9.9 发布时做过一次，
 结论记录在 Issue #3 的收尾评论里。
+
+---
+
+## 8. 服务端更新（March7thHoney）的信任边界
+
+「服务端」页的服务端更新与启动器自更新是两条信任链，不能混用：
+
+| 项 | 启动器自更新 | 服务端更新 |
+|---|---|---|
+| 完整性 | `checksums.txt` + 签名清单 | GitHub Release 资产大小 + `asset.digest`（`sha256:...`） |
+| 真实性 | 内置 Ed25519 公钥验签 | 无签名；信任边界是 GitHub 仓库与账号（HTTPS 元数据与资产同源） |
+| 授权 | 会话空闲 + 跨进程锁 + 既有签名记录 | 会话空闲 + 服务端/游戏未运行 + 用户点击 |
+
+`internal/update/prod.go` 只接受 `Mar7thDev/March7thHoney` 的 `prod-*` 发布里的 `win-x64.zip`，下载地址限定为本仓库的 GitHub release 路径；缺摘要、摘要/大小不符、包内路径穿越、符号链接、缺 `March7thHoney.exe` 一律拒绝。安装到 `Sandbox\March7thHoney-<版本>` 新目录，不覆盖已有版本；切换写入配置前经过与手动切换相同的运行状态闸门。
+
+更新下载不读取 `HTTP_PROXY`/`HTTPS_PROXY`，优先直连；直连传输层失败且用户启用了 Windows 系统代理时，GitHub 资产主机（`github.com` / `*.githubusercontent.com`）改用系统代理下载；`api.github.com` 元数据请求始终直连。该代理判定只影响更新链路，不改变 `internal/netenv.Direct` 的直连语义。

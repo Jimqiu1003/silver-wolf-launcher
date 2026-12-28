@@ -93,19 +93,31 @@ func (l *Launcher) resolveComponents(cfg config.Config) []ComponentRow {
 				row.Message = pkgErr.Error()
 			}
 		case "server":
-			// 与「运行中的服务端」一节保持一致：实际在跑的那个才是事实
+			// 与「运行中的服务端」一节保持一致：实际在跑的那个才是事实。
+			// LocalVersion 用声明支持的游戏版本（4.7.0），不是服务端软件版本
+			// （1.0.0+构建哈希）：前者才能和上游 prod 发布版本比较。
+			dir := cfg.ServerPath
 			if pid, exe, running := session.RunningServer(); running && exe != "" {
 				row.LocalPath = exe
-				row.LocalVersion = l.cached(exe, func() string {
-					return hsr.Server{Dir: filepath.Dir(exe)}.ProductVersion()
-				})
+				dir = filepath.Dir(exe)
+				if v := installedServerVersion(dir); v != "" {
+					row.LocalVersion = v
+				} else {
+					row.LocalVersion = l.cached(exe, func() string {
+						return hsr.Server{Dir: dir}.ProductVersion()
+					})
+				}
 				row.Status = "ok"
 				row.Message = fmt.Sprintf("正在运行（PID %d）", pid)
 			} else {
 				row.LocalPath = cfg.ServerPath
-				row.LocalVersion = l.cached(filepath.Join(cfg.ServerPath, "March7thHoney.exe"), func() string {
-					return hsr.Server{Dir: cfg.ServerPath}.ProductVersion()
-				})
+				if v := installedServerVersion(dir); v != "" {
+					row.LocalVersion = v
+				} else {
+					row.LocalVersion = l.cached(filepath.Join(cfg.ServerPath, "March7thHoney.exe"), func() string {
+						return hsr.Server{Dir: cfg.ServerPath}.ProductVersion()
+					})
+				}
 				row.Status, row.Message = fileStatus(filepath.Join(cfg.ServerPath, "March7thHoney.exe"), row.LocalVersion)
 			}
 		default:
@@ -116,7 +128,7 @@ func (l *Launcher) resolveComponents(cfg config.Config) []ComponentRow {
 	}
 
 	// 合并上一次「检查组件更新」的结果（只读缓存，不发请求）
-	repoByID, _ := componentRepos()
+	repoByID, _, _ := componentRepos()
 	applyComponentLatest(rows, repoByID, l.updateChecker().ReadComponentCache())
 	return rows
 }

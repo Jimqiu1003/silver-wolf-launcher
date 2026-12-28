@@ -1,6 +1,7 @@
 import type { ProxyRow, Settings, State } from './types'
 import type { ActivityView, ArtworkView, DownloadsView, GamesView, ModsView, PackagesView } from './view'
 import type { ProfilesView } from './profiles'
+import type { ModEdit, ModInspection } from './view'
 
 // Wails v3 在资源服务器根上提供 /wails/runtime.js。
 //
@@ -10,6 +11,15 @@ import type { ProfilesView } from './profiles'
 const RUNTIME_URL = ['', 'wails', 'runtime.js'].join('/')
 
 interface RuntimeModule {
+  Window: { Minimise(): Promise<void>; Close(): Promise<void> }
+  Dialogs: {
+    OpenFile(options: {
+      Title: string
+      CanChooseFiles: boolean
+      CanChooseDirectories: boolean
+      Filters?: { DisplayName: string; Pattern: string }[]
+    }): Promise<string>
+  }
   Call: { ByName(name: string, ...args: unknown[]): Promise<unknown> }
 }
 
@@ -32,7 +42,52 @@ async function call<T>(method: string, ...args: unknown[]): Promise<T> {
   return (await Call.ByName(`${BINDING_PREFIX}.${method}`, ...args)) as T
 }
 
+export interface LabStatus {
+  channel: string; serverVersion: string; canImport: boolean; canUpdate: boolean; launchIssue: string
+  editions: { id: string; label: string; client: string; version: string; installing: boolean }[]
+  server: string; version: string; line: string; dir: string; client: string; importer: string
+  phase: string; message: string; serverIssue: string; clientIssue: string; modIssue: string
+  gamePID: number; localConnection: boolean
+  ports: { role: string; protocol: string; port: number; verified: boolean; conflict: boolean; pid: number }[] | null
+}
+export interface LabPlayer {
+  name: string; uid: string; level: string; items: { id: string; count: string; name?: string; kind?: string }[] | null
+}
+export type ImporterInfo = {
+  display?: {
+    input: boolean|null; mute_warnings: boolean|null; manage_xxmi_dll_config: boolean|null
+    clear_unknown_settings: boolean|null; input_disable_mode: string; log_level: string
+  }
+  name: string; version: string; launch: string; timeout: number; client: string
+  gameFolder: string; root: string; mods: string; matched: boolean; suggested: boolean
+  pre: boolean; post: boolean; elevated: boolean; issue: string; canManage: boolean
+}
 export const api = {
+  importerInfo: (id: string) => call<ImporterInfo>('ImporterInfo', id),
+  editMods: (id: string, revision: string, edit: ModEdit) => call<string>('EditMods', id, { ...edit, revision }),
+  inspectMod: (id: string, revision: string, path: string) => call<ModInspection>('InspectMod', id, revision, path),
+  openModFolder: (id: string) => call<void>('OpenModFolder', id),
+  labLaunch: (id: string, channel: string, mods: boolean, seconds: number) => call<string>('LabLaunch', id, channel, mods, seconds),
+  async afterLaunch(action: 'minimise' | 'close') {
+    const { Window } = await rt()
+    if (action === 'minimise') await Window.Minimise()
+    else await Window.Close()
+  },
+  labStatus: (id: string) => call<LabStatus>('LabStatus', id),
+  labAction: (id: string, op: string, channel = '') => call<string>('LabAction', id, op, channel),
+  labPlayers: (id: string, channel = '') => call<LabPlayer[]>('LabPlayers', id, channel),
+  labMods: (id: string) => call<ModsView>('LabMods', id),
+  toggleLabMod: (id: string, path: string, enabled: boolean) => call<string>('ToggleLabMod', id, path, enabled),
+  async browse(title: string, type: 'folder' | 'image' | 'dll' | 'zip' = 'folder') {
+    const { Dialogs } = await rt()
+    const filter = type === 'image' ? { DisplayName: '图片', Pattern: '*.png;*.jpg;*.jpeg;*.webp;*.gif' }
+        : type === 'zip' ? { DisplayName: 'MOD 压缩包', Pattern: '*.zip' }
+        : type === 'dll' ? { DisplayName: 'DLL', Pattern: '*.dll' } : null
+    return Dialogs.OpenFile({
+      Title: title, CanChooseFiles: !!filter, CanChooseDirectories: !filter,
+      Filters: filter ? [filter] : undefined,
+    })
+  },
   // ── 界面视图（U6 / 0.9.5 契约）────────────────────────
   //
   // 这些方法返回带状态的值，不是裸数据：
@@ -51,9 +106,9 @@ export const api = {
   // loadArtwork / loadActivity：那里把"方法缺失"和"调用抛错"都降级成
   // unavailable Field，界面显示占位而不是崩溃或空白。
   artwork: (gameId: string) => call<ArtworkView>('Artwork', gameId),
-  setArtwork: (gameId: string, kind: string, srcPath: string) =>
+  setArtwork: (gameId: string, kind: 'hero' | 'card', srcPath: string) =>
     call<string>('SetArtwork', gameId, kind, srcPath),
-  resetArtwork: (gameId: string, kind: string) => call<string>('ResetArtwork', gameId, kind),
+  resetArtwork: (gameId: string, kind: 'hero' | 'card') => call<string>('ResetArtwork', gameId, kind),
   activity: () => call<ActivityView>('Activity'),
   downloads: () => call<DownloadsView>('Downloads'),
   pauseDownload: (id: string) => call<void>('PauseDownload', id),
@@ -66,6 +121,8 @@ export const api = {
   // Profile 与 MOD 的后端在 0.9.0 就已实现（internal/app/profiles.go、
   // mods_actions.go），P4 之前没有任何前端绑定，界面无从调用。
   // 这里补齐绑定；页面逻辑在 pages/Profiles.svelte、pages/Mods.svelte。
+  discoverSettings: (game: string, server: string) => call<Settings>('DiscoverSettings', game, server),
+  sessionReviews: () => call<{time: string; stage: string}[]>('SessionReviews'),
   profiles: () => call<ProfilesView>('Profiles'),
   createProfile: (name: string) => call<string>('CreateProfile', name),
   activateProfile: (profileId: string) => call<string>('ActivateProfile', profileId),
@@ -92,6 +149,8 @@ export const api = {
   downloadUpdate: () => call<import('./types').UpdateProgress>('DownloadUpdate'),
   applyUpdate: () => call<import('./types').UpdateProgress>('ApplyUpdate'),
   rollbackUpdate: () => call<import('./types').UpdateProgress>('RollbackUpdate'),
+  checkServerUpdate: () => call<import('./types').ServerUpdateStatus>('CheckServerUpdate'),
+  installServerUpdate: () => call<import('./types').UpdateProgress>('InstallServerUpdate'),
 }
 
 /**

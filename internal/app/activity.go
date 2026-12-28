@@ -31,6 +31,7 @@ const (
 	OpKindSessionStartPrivate  = "session.start.private"
 	OpKindServerStop           = "server.stop"
 	OpKindServerSwitch         = "server.switch"
+	OpKindServerUpdate         = "server.update"
 	OpKindComponentsCheck      = "components.check"
 	OpKindProfileCreate        = "profile.create"
 	OpKindProfileActivate      = "profile.activate"

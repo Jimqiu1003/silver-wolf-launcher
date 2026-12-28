@@ -1,10 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  export let gameId = ''
   import { api, errText } from '../lib/api'
   import { modCountDisabled, parseMods } from '../lib/mods'
   import type { ModView, ModsData, ModsView } from '../lib/view'
   import { fromFieldState } from '../components/state-block'
   import StateBlock from '../components/StateBlock.svelte'
+  import ModLibrary from '../components/ModLibrary.svelte'
+  import ModStats from '../components/ModStats.svelte'
 
   // MOD 管理（P4）。
   //
@@ -56,7 +59,7 @@
   async function load(showSpinner = false) {
     if (showSpinner) loading = true
     try {
-      view = parseMods(await api.mods())
+      view = parseMods(await (gameId ? api.labMods(gameId) : api.mods()))
     } catch (e) {
       // 绑定缺失/调用抛错也是"读不到"，绝不能落成"没有 MOD"
       view = { state: 'error', value: EMPTY, message: errText(e) }
@@ -79,7 +82,7 @@
     actionMsg = ''
 
     try {
-      const msg = await api.toggleMod(m.relPath, !m.enabled)
+      const msg = await (gameId ? api.toggleLabMod(gameId, m.relPath, !m.enabled) : api.toggleMod(m.relPath, !m.enabled))
       actionMsg = msg || ''
       // 改名会改 relPath、也可能改变冲突集合，乐观更新只能猜对一半，
       // 所以成功后一律重读后端（重读失败会落到 error 态，也不会假装成功）
@@ -93,24 +96,9 @@
   }
 </script>
 
-<header class="head">
-  <div class="titles">
-    <h1>MOD 管理</h1>
-    <p class="muted sub">
-      启停由目录名前缀决定：禁用时加 <span class="mono">DISABLED</span> 前缀，
-      <span class="mono">d3dx.ini</span> 的 <span class="mono">exclude_recursive = DISABLED*</span>
-      会让加载器跳过它。不移动、不删除任何文件。
-    </p>
-  </div>
-
-  {#if view.state === 'ok'}
-    <div class="stats" role="group" aria-label="MOD 统计">
-      <span class="stat">总数 <b class="mono">{data.items.length}</b></span>
-      <span class="stat">已启用 <b class="mono">{enabledCount}</b></span>
-      <span class="stat">已禁用 <b class="mono">{disabledCount}</b></span>
-    </div>
-  {/if}
-</header>
+{#if view.state === 'ok' && !data.library}
+  <ModStats total={data.items.length} enabled={enabledCount}/>
+{/if}
 
 {#if view.state === 'ok' && data.conflicts.length}
   <section class="conflicts" aria-label="MOD 冲突">
@@ -139,6 +127,10 @@
 
 {#if loading}
   <StateBlock state="loading" title="正在读取 MOD 列表" />
+{:else if view.state === 'ok' && data.library}
+  <ModLibrary id={gameId || 'hsr'} index={data.library} items={data.items} reload={load}>
+    <ModStats total={data.items.length} enabled={enabledCount}/>
+  </ModLibrary>
 {:else if block === 'ready'}
   <ul class="mods">
     {#each data.items as m (m.relPath)}
@@ -200,9 +192,9 @@
 {:else if block === 'unavailable'}
   <StateBlock
     state="unavailable"
-    title="未配置 SRMI MOD 目录"
+    title={gameId ? '未配置当前游戏的 MOD 目录' : '未配置 SRMI MOD 目录'}
     message={view.message ||
-      'MOD 目录由 XXMI 配置决定。请先在 XXMI 中配置 SRMI importer，再回到本页。'}
+      '请先在 XXMI 中为当前游戏指定 MOD 目录，再重新读取。'}
     actionLabel="重新读取"
     onAction={() => void load(true)}
   />
@@ -225,42 +217,6 @@
 {/if}
 
 <style>
-  /* 区块之间的间距由外壳的 .content 用 gap 承担，页面自己不再写 margin */
-  .head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--space-6);
-  }
-  .titles { min-width: 0; }
-  h1 {
-    font-size: var(--text-2xl);
-    font-weight: var(--weight-semibold);
-    letter-spacing: 0.01em;
-  }
-  .sub {
-    margin-top: var(--space-1);
-    max-width: 68ch;
-    font-size: var(--text-sm);
-    line-height: var(--leading-normal);
-  }
-
-  /* ── 汇总 ─────────────────────────────────────────────── */
-  .stats {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-4);
-    flex: none;
-    padding-top: var(--space-2);
-    font-size: var(--text-sm);
-    color: var(--color-text-muted);
-  }
-  .stat b {
-    margin-left: var(--space-1);
-    color: var(--color-text);
-    font-weight: var(--weight-medium);
-  }
-
   /* ── 冲突 ─────────────────────────────────────────────── */
   /* 警告条用语义色边框与底纹，不加阴影、不加发光：
      它要的是"被读到"，不是"抢走整页注意力"。 */
@@ -418,7 +374,6 @@
 
   /* 窄屏：名称与操作分两行，操作列靠左跟上名称 */
   @media (max-width: 760px) {
-    .head { flex-direction: column; gap: var(--space-3); }
     .mod-main { flex-wrap: wrap; }
   }
 </style>

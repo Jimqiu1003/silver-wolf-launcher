@@ -30,6 +30,7 @@ import (
 	"silver-wolf-launcher/internal/config"
 	"silver-wolf-launcher/internal/hsr"
 	"silver-wolf-launcher/internal/lifecycle"
+	"silver-wolf-launcher/internal/netenv"
 	"silver-wolf-launcher/internal/platform/win"
 	"silver-wolf-launcher/internal/proc"
 	"silver-wolf-launcher/internal/srmi"
@@ -86,6 +87,13 @@ func StartPrivate(o PrivateOptions) (err error) {
 	if err := config.ValidateHookDLL(cfg.HookDLL); err != nil {
 		return fmt.Errorf("注入 DLL 未就绪: %w", err)
 	}
+	// 系统代理 / VPN 提醒（不阻断）：实测 Windows 系统代理开启时，游戏的部分连接
+	// 会走系统代理而不是 CyreneHook 指定的本地代理，表现为等不到 GET query_dispatch、
+	// 登录后进入官服。启动器不修改用户系统代理，只在控制台、会话状态与日志里提醒。
+	proxyWarning := systemProxyWarning((netenv.Report{}).RefreshProxy())
+	if proxyWarning != "" {
+		fmt.Fprintln(out, "提醒："+proxyWarning)
+	}
 
 	// 模型注入是可选的，但一旦打开就必须先确认 SRMI 真的可用，
 	// 而不是等到注入那一步才失败。
@@ -113,9 +121,11 @@ func StartPrivate(o PrivateOptions) (err error) {
 	// 用 FindServer 而不是 RunningServer：本机有多个同名服务端时，
 	// RunningServer 会静默按「没找到」处理，于是继续去启动一个新的——
 	// 结果是三个进程抢同一端口，而错误信息只会说「等待就绪超时」。
+	serverRunning := false
 	if running, found, findErr := FindServer(); findErr != nil {
 		return findErr
 	} else if found {
+		serverRunning = true
 		pid, exe := running.Pid, running.Path
 		if exe == "" {
 			return fmt.Errorf("检测到服务端进程（PID %d），但读不到它的可执行文件路径，无法确认版本，拒绝启动", pid)
@@ -128,6 +138,22 @@ func StartPrivate(o PrivateOptions) (err error) {
 		}
 		// 以**正在运行的进程**所在的目录为准，而不是配置里的路径。
 		srv = hsr.Server{Dir: filepath.Dir(exe), Name: filepath.Base(filepath.Dir(exe))}
+	}
+
+	// 新解压的服务端目录没有 Config.json / Hotfix.json，或上游默认 BindAddress=0.0.0.0：
+	// 在版本闸门之前做一次首次初始化（启动一次生成配置 → 停 → 绑定地址归一），
+	// 否则 4.8.0 新包会一直卡在「先单独启动一次服务端」或 loopback 闸门。
+	if !serverRunning {
+		boot, bootErr := hsr.EnsureBootstrapped(cfg.ServerPath)
+		if bootErr != nil {
+			return fmt.Errorf("服务端首次初始化失败: %w", bootErr)
+		}
+		if boot.Generated {
+			fmt.Fprintln(out, "服务端首次启动已生成 Config.json 与 Hotfix.json")
+		}
+		if boot.Normalized {
+			fmt.Fprintf(out, "服务端 BindAddress 已由通配地址改为 127.0.0.1（备份 %s）\n", boot.Backup)
+		}
 	}
 
 	// 版本读取失败一律拒绝启动：拿目录名顶替会让版本不明的服务端静默通过。
@@ -189,11 +215,12 @@ func StartPrivate(o PrivateOptions) (err error) {
 	}
 	defer lock.Release()
 
+	var connection *Connection
 	self := os.Getpid()
 	report := func(phase, msg string, gamePID int) {
 		_ = WriteStatus(Status{
 			Mode: string(lifecycle.ModePrivate), Phase: phase,
-			PID: self, Message: msg, GamePID: gamePID,
+			PID: self, Message: msg, GamePID: gamePID, Connection: connection,
 		})
 	}
 	// 无论正常结束、失败还是 panic 收尾，都不能把状态文件留给下一个进程误读。
@@ -205,7 +232,11 @@ func StartPrivate(o PrivateOptions) (err error) {
 		_ = ClearStatus()
 	}()
 
-	report("starting", "已取得会话独占锁", 0)
+	startMsg := "已取得会话独占锁"
+	if proxyWarning != "" {
+		startMsg += "；提醒：系统代理已开启，可能导致私服连接失败"
+	}
+	report("starting", startMsg, 0)
 
 	r := &runner{out: out}
 	sessPath, err := r.openSessionLog(o.LogDir)
@@ -221,6 +252,9 @@ func StartPrivate(o PrivateOptions) (err error) {
 	}()
 	r.printf("Silver Wolf 私服会话")
 	r.printf("会话日志 %s", sessPath)
+	if proxyWarning != "" {
+		r.printf("提醒：%s", proxyWarning)
+	}
 
 	m := lifecycle.New()
 	if err := m.Begin(lifecycle.ModePrivate); err != nil {
@@ -234,13 +268,20 @@ func StartPrivate(o PrivateOptions) (err error) {
 	// ---------------- 服务端 ----------------
 	serverStarted := false
 	serverPID := 0
-	if sp, found, _ := FindServer(); found {
+	logPath := hsr.ServerLogPath(cfg.ServerPath)
+	boot := newServerTail(logPath)
+	if sp, found, findErr := FindServer(); findErr != nil {
+		return findErr
+	} else if found {
+		if sp.Path == "" || !srv.MatchesExe(sp.Path) {
+			return fmt.Errorf("服务端在启动检查期间已改变，请重新检查版本与目录")
+		}
+		serverPID = sp.Pid
 		// 到这里身份已经校验过（目录与配置一致），直接复用。
 		pid, exe := sp.Pid, sp.Path
 		r.printf("服务端已在运行（PID %d，%s），直接复用", pid, exe)
 		m.Record(fmt.Sprintf("复用服务端 PID %d", pid))
 	} else {
-		logPath := hsr.ServerLogPath(cfg.ServerPath)
 		cmd, err := srv.Start(hsr.StartOptions{LogPath: logPath})
 		if err != nil {
 			_ = m.To(lifecycle.StateFailed)
@@ -253,7 +294,17 @@ func StartPrivate(o PrivateOptions) (err error) {
 		go func() { _, _ = cmd.Process.Wait() }()
 	}
 
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	go watchServer(ctx, serverPID, cancel)
+	defer func() {
+		if err != nil {
+			if ctx.Err() == context.Canceled && !proc.Alive(serverPID) {
+				err = fmt.Errorf("服务端 PID %d 在启动期间退出，请检查服务端日志 %s", serverPID, logPath)
+			}
+			r.printf("启动失败：%v", err)
+		}
+	}()
 	r.printf("等待服务端就绪（TCP+UDP 共用 %s 截止）...", timeout)
 	if err := hsr.WaitPorts(ctx, cfg.HTTPPort, cfg.GamePort, timeout); err != nil {
 		_ = m.To(lifecycle.StateFailed)
@@ -264,32 +315,28 @@ func StartPrivate(o PrivateOptions) (err error) {
 	}
 	m.Record(fmt.Sprintf("TCP %d / UDP %d 就绪", cfg.HTTPPort, cfg.GamePort))
 
-	// 端口 listen ≠ 应用就绪。
-	//
-	// 服务端在监听端口之后还要加载数据库与资源缓存（实测 2.7s+），这段窗口内
-	// 它会对到达的 dispatch 请求回 404。客户端拿到 404 不会无限重试，而是回落
-	// 到内置的官方地址——官服走 UDP，不经过本代理，于是"私服起来了但游戏进了
-	// 官服"。实测见 internal/hsr/ready.go 顶部的时间线。
-	//
-	// 所以这里必须再等一次**真实应答**，拿到 200 才允许拉起游戏。
-	r.printf("等待服务端应用层就绪（dispatch 可应答）...")
-	if err := hsr.WaitDispatchReady(ctx, cfg.HTTPPort, 2*time.Minute); err != nil {
-		_ = m.To(lifecycle.StateFailed)
-		if serverStarted {
-			r.printf("提示：服务端端口已开但 dispatch 未应答，可用 `silverwolf-cli stop` 收尾")
-		}
-		return fmt.Errorf("服务端 dispatch 接口未就绪，已中止启动以免客户端回落到官服: %w", err)
+	// 不能让其他进程的 HTTP 200 冒充本地服务端。复用和新建都要检查。
+	if err := verifyPortOwnership(cfg.HTTPPort, cfg.GamePort, serverPID); err != nil {
+		return err
 	}
-	m.Record("dispatch 接口已应答（服务端应用层就绪）")
-
-	// 校验端口确实归我们启动的那个服务端：覆盖「启动前检查通过、之后端口被抢走」的竞态。
 	if serverStarted {
-		if err := verifyPortOwnership(cfg.HTTPPort, cfg.GamePort, serverPID); err != nil {
-			_ = m.To(lifecycle.StateFailed)
-			return err
+		report("starting", "端口已监听，等待服务端完成资源加载", 0)
+		if err := waitInitialized(ctx, boot); err != nil {
+			return fmt.Errorf("未确认服务端初始化完成，未启动游戏。请检查 %s：%w", logPath, err)
 		}
-		m.Record(fmt.Sprintf("端口归属确认：服务端 PID %d", serverPID))
+		r.printf("服务端已报告启动完成")
 	}
+	report("starting", "正在确认本地服务端接口", 0)
+	if err := hsr.WaitDispatchReady(ctx, cfg.HTTPPort, 2*time.Minute); err != nil {
+		return fmt.Errorf("本地接口未就绪，未启动游戏：%w", err)
+	}
+	if err := verifyPortOwnership(cfg.HTTPPort, cfg.GamePort, serverPID); err != nil {
+		return err
+	}
+	m.Record(fmt.Sprintf("本地服务端接口及端口归属确认 PID %d", serverPID))
+	r.printf("本地接口探测通过，尚未启动客户端")
+	// 截去启动器自己的探测及以往玩家记录，只观察之后新增的服务端事件。
+	playerLog := newServerTail(logPath)
 
 	// ---------------- 代理 ----------------
 	if err := patchproxy.SetCADir(cfg.CAPath); err != nil {
@@ -319,6 +366,18 @@ func StartPrivate(o PrivateOptions) (err error) {
 	//
 	// 缓存文件名就是 file_key：<AppData>/cache/security/<file_key>.json
 	// 这样代理只按 file_key 查表，不需要理解 blob 内容。
+	// Ec2b 交接文件：代理从 query_gateway 响应中抽出 2076 字节 ClientSecretKey，
+	// CyreneHook 的游戏内中继按 CYRENE_EC2B_FILE 读到它才能完成 gateway 加密握手；
+	// 缺少时钩子日志为“game relay: Ec2b key not captured; aborting bridge”，
+	// 中继不生效，客户端只能连到官服。4.7.0 时曾不设也能登录。
+	ec2bPath := filepath.Join(os.TempDir(), "silverwolf-ClientSecretKey.ec2b")
+	if base, err := config.Dir(); err == nil {
+		ec2bPath = filepath.Join(base, "cache", "ClientSecretKey.ec2b")
+	}
+	_ = os.MkdirAll(filepath.Dir(ec2bPath), 0o700)
+	_ = os.Remove(ec2bPath) // 丢弃上次运行的旧密钥
+	p.SetEc2bFile(ec2bPath)
+
 	if base, err := config.Dir(); err == nil {
 		dir := filepath.Join(base, "cache", "security")
 		// 即使当前没有缓存也设置目录：客户端升级后出现新 file_key 时，
@@ -345,7 +404,7 @@ func StartPrivate(o PrivateOptions) (err error) {
 		}
 	}
 
-	logFile, logPath, err := r.openLog(o.LogDir)
+	logFile, requestPath, err := r.openLog(o.LogDir)
 	if err != nil {
 		_ = m.To(lifecycle.StateFailed)
 		return err
@@ -362,11 +421,13 @@ func StartPrivate(o PrivateOptions) (err error) {
 	defer p.Stop()
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	r.printf("代理监听 %s → %s", addr, target)
-	r.printf("请求日志 %s", logPath)
+	r.printf("Ec2b 交接 %s", ec2bPath)
+	r.printf("请求日志 %s", requestPath)
 	m.Record("代理监听 " + addr)
 
 	// ---------------- 注入并启动 ----------------
-	env := BuildEnv(addr, target)
+	// ---------------- 注入并启动 ----------------
+	env := BuildEnv(addr, target, ec2bPath)
 
 	// 注入顺序：网络先于图形。CyreneHook 要赶在客户端发出第一波请求之前生效，
 	// 3DMigoto 只关心 D3D11 初始化，晚一点无所谓。
@@ -392,6 +453,7 @@ func StartPrivate(o PrivateOptions) (err error) {
 		r.printf("注入 %s", d)
 	}
 	game := filepath.Join(cfg.GamePath, "StarRail.exe")
+	proxyAtLaunch := netenv.Report{}.RefreshProxy()
 	gameProc, injections, err := win.Launch(game, dlls, env)
 	// 无论成败都先逐条报告：CyreneHook 与 SRMI 的失败含义完全不同，
 	// 混成一句「注入失败」就没法归因。
@@ -419,8 +481,19 @@ func StartPrivate(o PrivateOptions) (err error) {
 	r.printf("关闭游戏时请从游戏内正常退出，避免存档只写一半。")
 	r.printf("")
 
-	gameProc.Wait()
+	done := make(chan struct{})
+	go func() { gameProc.Wait(); close(done) }()
+	last := r.followPlayer(done, playerLog, serverPID, int(gameProc.Pid()), !serverStarted, proxyAtLaunch, func(c Connection) {
+		connection = &c
+		report("running", c.Message, int(gameProc.Pid()))
+	})
 	gameProc.Close()
+	if saveErr := saveConnection(last); saveErr != nil {
+		r.printf("保存本次连接摘要失败：%v", saveErr)
+	}
+	if !last.Confirmed {
+		r.printf("客户端退出，本次未确认私服连接。最后阶段 [%s]", last.Stage)
+	}
 
 	// ---------------- 清理 ----------------
 	if err := m.To(lifecycle.StateCleaning); err != nil {
@@ -455,13 +528,32 @@ func StartPrivate(o PrivateOptions) (err error) {
 // CYRENE_PROXY / CYRENE_WEB_TARGET 是 CyreneHook.dll 的约定；HTTP(S)_PROXY 覆盖
 // 基于 libcurl 的代码路径；NO_PROXY 必须包含 loopback —— 否则客户端请求
 // 127.0.0.1:21000 上的 gateway 会先发给自己再绕回来，变成 HEAD/405 类错误请求。
-func BuildEnv(proxyAddr, target string) map[string]string {
+// systemProxyWarning 在检测到 Windows 系统代理已开启时返回一句提醒；
+// 不阻断启动（用户可以继续，启动器不修改系统代理）。读取失败时不提醒。
+func systemProxyWarning(r netenv.Report) string {
+	if !r.ProxyOn || r.ProxyUnknown {
+		return ""
+	}
+	addr := strings.TrimSpace(r.ProxyAddr)
+	if addr == "" {
+		addr = "地址未知"
+	}
+	return fmt.Sprintf("检测到 Windows 系统代理已开启（%s）：部分游戏流量可能被系统代理 / VPN 接管，导致私服连接失败或进入官服；如遇失败请先关闭系统代理或 VPN（启动器不会修改你的设置）", addr)
+}
+
+func BuildEnv(proxyAddr, target, ec2bPath string) map[string]string {
 	return map[string]string{
 		"CYRENE_PROXY":      proxyAddr,
 		"CYRENE_WEB_TARGET": target,
-		"HTTP_PROXY":        "http://" + proxyAddr,
-		"HTTPS_PROXY":       "http://" + proxyAddr,
-		"NO_PROXY":          "127.0.0.1,localhost,::1",
+		// CyreneHook 的游戏内中继从该文件读取 2076 字节 Ec2b 密钥（ClientSecretKey）。
+		// 不设时中继以“Ec2b key not captured”中止，客户端会退回官服。
+		// 4.7.0 不设也能登录；4.8.0 起不设会让中继初始化失败，客户端退回官服。
+		"CYRENE_EC2B_FILE": ec2bPath,
+		"HTTP_PROXY":       "http://" + proxyAddr,
+		"HTTPS_PROXY":      "http://" + proxyAddr,
+		// 不将启动器父进程的通用代理设置传给游戏。只覆盖子进程，不改系统设置。
+		"ALL_PROXY": "",
+		"NO_PROXY":  "127.0.0.1,localhost,::1",
 	}
 }
 
@@ -477,9 +569,10 @@ type runner struct {
 	sess  *os.File // 会话级文本
 	sessN string
 
-	redirect    atomic.Int64
-	passthrough atomic.Int64
-	tunnel      atomic.Int64
+	clientDispatch atomic.Bool
+	redirect       atomic.Int64
+	passthrough    atomic.Int64
+	tunnel         atomic.Int64
 }
 
 func (r *runner) printf(format string, a ...any) {
@@ -540,6 +633,9 @@ func (r *runner) openLog(dir string) (*os.File, string, error) {
 func (r *runner) handleEvent(e patchproxy.Event) {
 	switch e.Route {
 	case patchproxy.RouteRedirect:
+		if e.Method == "GET" && e.Path == "/query_dispatch" && e.Status == 200 {
+			r.clientDispatch.Store(true)
+		}
 		r.redirect.Add(1)
 	case patchproxy.RouteTunnel:
 		r.tunnel.Add(1)

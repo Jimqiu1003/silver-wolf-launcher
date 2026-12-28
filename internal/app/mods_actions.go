@@ -24,6 +24,8 @@ import (
 // ErrAlreadyDisabled / ErrNotDisabled 都带明确语义，包装成新错误会破坏
 // errors.Is 判定，界面也就无法区分"路径非法"和"磁盘故障"。
 func (l *Launcher) ToggleMod(relPath string, enabled bool) (string, error) {
+	environmentMu.Lock()
+	defer environmentMu.Unlock()
 	dir, err := l.modsDir()
 	if err != nil {
 		// 这一层换成可行动的说明：原文是「未配置 SRMI 目录」这类

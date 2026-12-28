@@ -30,8 +30,9 @@ const (
 	// 这两组枚举值不同，容易搞混：
 	//   TCP_TABLE_OWNER_PID_LISTENER = 3
 	//   UDP_TABLE_OWNER_PID          = 1
-	tcpTableOwnerPIDListener = 3
-	udpTableOwnerPID         = 1
+	tcpTableOwnerPIDListener    = 3
+	tcpTableOwnerPIDConnections = 4
+	udpTableOwnerPID            = 1
 
 	// MIB_TCPROW_OWNER_PID：state, addr, port, raddr, rport, pid
 	// 端口偏移 8，持有者 PID 偏移 20。
@@ -146,4 +147,31 @@ func extendedTable(proc *windows.LazyProc, class uintptr) ([]byte, error) {
 		return nil, e
 	}
 	return buf[:size], nil
+}
+
+// ConnectedToLoopback 只匹配指定进程已建立的 127.0.0.1 连接。
+// 端点匹配不能说明请求的内容或最终去向。取表失败时不做推断。
+func ConnectedToLoopback(pid int, ports []uint16) bool {
+	if pid <= 0 || len(ports) == 0 {
+		return false
+	}
+	buf, err := extendedTable(procGetExtendedTcpTable, tcpTableOwnerPIDConnections)
+	if err != nil || len(buf) < 4 {
+		return false
+	}
+	n := binary.LittleEndian.Uint32(buf)
+	for row := buf[4:]; n > 0 && len(row) >= tcpRowSize; row = row[tcpRowSize:] {
+		n--
+		if binary.LittleEndian.Uint32(row) != 5 || // MIB_TCP_STATE_ESTAB
+			binary.LittleEndian.Uint32(row[tcpOwnerOff:]) != uint32(pid) ||
+			binary.BigEndian.Uint32(row[12:]) != 0x7f000001 {
+			continue
+		}
+		for _, port := range ports {
+			if port == binary.BigEndian.Uint16(row[16:]) {
+				return true
+			}
+		}
+	}
+	return false
 }

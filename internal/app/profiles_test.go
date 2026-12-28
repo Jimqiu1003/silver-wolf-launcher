@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"silver-wolf-launcher/internal/config"
 	"silver-wolf-launcher/internal/store"
 	"silver-wolf-launcher/internal/uiview"
 )
@@ -17,6 +18,10 @@ import (
 func useTempStore(t *testing.T) *store.Repository {
 	t.Helper()
 
+	t.Setenv("APPDATA", t.TempDir())
+	if err := (config.Config{HTTPPort: 21000, GamePort: 23301}).Save(); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(t.TempDir(), "launcher.db")
 
 	prevOpen := openLauncherStore

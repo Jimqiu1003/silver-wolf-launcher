@@ -69,9 +69,10 @@ export const GLOBAL_NAV: NavItem[] = [
 
 export const GAME_NAV: NavItem[] = [
   { id: 'dashboard', label: '总览', workspace: 'game' },
-  { id: 'profiles', label: '配置', workspace: 'game', capability: 'profile' },
   { id: 'mods', label: 'MOD', workspace: 'game', capability: 'mod-injection' },
   { id: 'server', label: '服务端', workspace: 'game', capability: 'external-server' },
+  // 各游戏共有的操作保持固定顺序，专属入口放在后面。
+  { id: 'profiles', label: '配置', workspace: 'game', capability: 'profile' },
 ]
 
 export function featureVisible(feature: AppFeature, readiness: Partial<Record<AppFeature, Readiness>>) {

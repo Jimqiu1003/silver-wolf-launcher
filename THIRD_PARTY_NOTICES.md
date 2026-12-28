@@ -15,12 +15,16 @@ Silver Wolf Launcher 自身以 MIT 许可发布（见 `LICENSE`）。
 | 组件 | 版本 | 许可 |
 |---|---|---|
 | [Wails](https://github.com/wailsapp/wails) | v3.0.0-alpha.74 | MIT |
-| [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys) | v0.40.0 | BSD-3-Clause |
-| [Svelte](https://svelte.dev) | 4.2.19 | MIT |
-| [Vite](https://vitejs.dev) | 5.4.10 | MIT |
-| [TypeScript](https://www.typescriptlang.org) | 5.6.3 | Apache-2.0 |
+| [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys) | v0.49.0 | BSD-3-Clause |
+| [golang.org/x/text](https://pkg.go.dev/golang.org/x/text) | v0.41.0 | BSD-3-Clause |
+| [MongoDB Go Driver](https://github.com/mongodb/mongo-go-driver) | v2.11.0 | Apache-2.0 |
+| [Svelte](https://svelte.dev) | 4.2.20 | MIT |
+| [Vite](https://vitejs.dev) | 5.4.21 | MIT |
+| [TypeScript](https://www.typescriptlang.org) | 5.9.3 | Apache-2.0 |
 
-Wails 的间接依赖（`go.mod` 中标记为 indirect 的 40 余个模块，含 `go-git`、
+GameLab 配套的 Java、MongoDB 服务进程、AstaPS、Cecilia、zizzy 和 XXMI 导入器均由用户独立安装。可选的本机物品名称表也不随包分发。
+
+Go 的间接依赖（`go.mod` 中标记为 indirect 的模块，含 `go-git`、
 `go-webview2`、`golang.org/x/crypto` 等）随二进制一同分发，其许可以各自仓库为准。
 完整清单见 `go.mod`；构建时可用 `go list -m all` 复核。
 

@@ -7,18 +7,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../lib/api', () => ({
   api: {
     startPrivate: vi.fn(),
+    afterLaunch: vi.fn(async()=>{}),
     startOfficial: vi.fn(),
     stopServer: vi.fn(),
     sessionLog: vi.fn(),
     openFolder: vi.fn(),
     checkUpdate: vi.fn(),
     artwork: vi.fn(),
+    setArtwork: vi.fn(),
     activity: vi.fn(),
   },
   errText: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }))
 
 import Dashboard from './Dashboard.svelte'
+import { defaults, savePreferences } from '../lib/preferences'
 import { api } from '../lib/api'
 import type { GameEntry } from '../lib/view'
 
@@ -28,12 +31,12 @@ const stopServer = api.stopServer as unknown as ReturnType<typeof vi.fn>
 const artworkFn = api.artwork as unknown as ReturnType<typeof vi.fn>
 const activityFn = api.activity as unknown as ReturnType<typeof vi.fn>
 
-afterEach(cleanup)
+afterEach(()=>{cleanup();localStorage.clear();vi.mocked(api.afterLaunch).mockClear()})
 
 const GAME: GameEntry = {
   id: 'hsr',
   name: '崩坏：星穹铁道',
-  capabilities: ['profile', 'mod-injection', 'external-server'],
+  capabilities: ['private-server', 'profile', 'mod-injection', 'external-server'],
   missingCapabilities: [],
   installs: {
     state: 'ok',
@@ -141,6 +144,37 @@ beforeEach(() => {
 })
 
 describe('启动中心', () => {
+  it('区分当前代理与上次握手时的开关，保留启动选择', async () => {
+    const state = baseState()
+    state.net.proxyOn = true
+    state.running.connection = { sampled: true, proxyOn: false, stage: 'confirmed', confirmed: true, checkedAt: '2026-12-12T23:14:25+08:00' }
+    renderDash({ state })
+    expect(screen.getByText(/上次握手成功时系统代理关闭/)).toBeTruthy()
+    expect(startPrivate).not.toHaveBeenCalled()
+    await fireEvent.click(screen.getByRole('button', { name: '启动私服' }))
+    expect(startPrivate).toHaveBeenCalledTimes(1)
+  })
+
+  it('运行中的客户端未握手时不能显示上次成功', () => {
+    const state = baseState()
+    Object.assign(state.running, {
+      game: true, session: true, sessionMode: 'private', sessionPhase: 'running',
+      sessionMsg: '等待本地分发', connection: { stage: 'delayed', confirmed: false, checkedAt: '' },
+    })
+    renderDash({ state })
+    expect(screen.getByText(/客户端运行中/)).toBeTruthy()
+    expect(screen.getByText('等待本地分发')).toBeTruthy()
+    expect(screen.queryByText(/已确认本地握手/)).toBeNull()
+  })
+
+  it('退出后单独说明上次私服的最后阶段', () => {
+    const state = baseState()
+    state.running.connection = { stage: 'gateway', message: '等待玩家握手', checkedAt: '2026-12-12T20:30:00+08:00', confirmed: false }
+    renderDash({ state })
+    expect(screen.getByText(/上次私服.*未确认连接/)).toBeTruthy()
+    expect(screen.getByText('等待玩家握手')).toBeTruthy()
+  })
+
   it('运行中的服务端与配置不一致时不显示版本一致', () => {
     const state = baseState()
     renderDash({
@@ -212,6 +246,22 @@ describe('启动中心', () => {
     const priv = screen.getByRole('button', { name: '状态未知' }) as HTMLButtonElement
     expect(priv.disabled).toBe(true)
     expect(screen.getByText(/会话状态未知/)).toBeTruthy()
+  })
+
+  it('仅在当前会话确认目标游戏后处理一次窗口', async () => {
+    savePreferences({...defaults(),after:'close'})
+    const view = renderDash()
+    await fireEvent.click(screen.getByRole('button', { name: '启动私服' }))
+    await screen.findByText('已启动')
+    const running = {...baseState().running, game:true, gamePid:42, session:true, sessionMode:'private', sessionPid:77,sessionPhase:'running'}
+    await view.rerender({state:baseState({running})})
+    expect(api.afterLaunch).not.toHaveBeenCalled()
+    await view.rerender({state:baseState({running:{...running,launchedClient:true,sessionMode:'official'}})})
+    expect(api.afterLaunch).not.toHaveBeenCalled()
+    await view.rerender({state:baseState({running:{...running,launchedClient:true}})})
+    await waitFor(()=>expect(api.afterLaunch).toHaveBeenCalledWith('close'))
+    await view.rerender({state:baseState({running:{...running,launchedClient:true}})})
+    expect(api.afterLaunch).toHaveBeenCalledTimes(1)
   })
 
   it('点启动私服会调用 api.startPrivate', async () => {
@@ -355,6 +405,7 @@ describe('环境概览', () => {
     renderDash({
       state: baseState({
         declared: '',
+        config: { httpPort: 0, gamePort: 0 },
         server: { path: '', version: '', ready: true, note: '' },
         ports: {
           httpPort: 0,
@@ -396,5 +447,34 @@ describe('环境概览', () => {
     expect(screen.getAllByText('PID 4242').length).toBeGreaterThan(0)
     expect(screen.getByText('PID 99')).toBeTruthy()
     expect(screen.getByText('注入完成')).toBeTruthy()
+  })
+})
+
+describe('启动边界与素材契约', () => {
+  it('没有适配器时不暴露 HSR 操作', () => {
+    renderDash({ game: null })
+    expect(screen.queryByText('官方客户端')).toBeNull()
+    expect(screen.queryByText('启动私服')).toBeNull()
+  })
+  it('官方启动器缺失时不影响私服检查', () => {
+    renderDash({ state: baseState({ officialIssue: '找不到官方启动器' }) })
+    expect((screen.getByText('官方客户端') as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByText('启动私服') as HTMLButtonElement).disabled).toBe(false)
+  })
+  it('会话未结束时不能停止服务端', () => {
+    const state = baseState()
+    state.running.session = state.running.server = true
+    renderDash({ state })
+    expect((screen.getByText('停止服务端') as HTMLButtonElement).disabled).toBe(true)
+  })
+  it.each([['总览封面', 'hero'], ['游戏库卡片', 'card']])('编辑%s使用正确的存储键', async (label, key) => {
+    const image = {state:'ok', value:{ uri:'data:image/png;base64,AA', isDefault:true }}
+    artworkFn.mockResolvedValue({ gameId:'hsr', hero:image, card:image })
+    renderDash()
+    await fireEvent.click(screen.getByText('更换封面'))
+    await fireEvent.click(screen.getByText(label))
+    await fireEvent.input(await screen.findByLabelText('图片路径'), {target:{value:'D:/a.png'}})
+    await fireEvent.click(screen.getByText('应用'))
+    expect(api.setArtwork).toHaveBeenCalledWith('hsr', key, 'D:/a.png')
   })
 })

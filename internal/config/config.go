@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -93,12 +94,34 @@ func loadFrom(path string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("读取配置失败: %w", err)
 	}
-	cfg := Default()
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	// 探测只补缺项。每次刷新都先调用 Default 会遍历所有盘符，
+	// 即使用户已经指定了每个路径。显式保存的空路径也不能被自动填回。
+	var saved struct {
+		Config
+		Game   *string `json:"gamePath"`
+		Server *string `json:"serverPath"`
+		CA     *string `json:"caPath"`
+		Hook   *string `json:"hookDLL"`
+		SRMI   *string `json:"srmiDir"`
+	}
+	if err := json.Unmarshal(data, &saved); err != nil {
 		return Config{}, fmt.Errorf("配置文件不是合法 JSON（%s）: %w", path, err)
 	}
+	cfg := saved.Config
+	cfg.GamePath = orDiscover(saved.Game, DiscoverGameDir)
+	cfg.ServerPath = orDiscover(saved.Server, DiscoverServerDir)
+	cfg.CAPath = orDiscover(saved.CA, DiscoverCAPath)
+	cfg.HookDLL = orDiscover(saved.Hook, DiscoverHookDLL)
+	cfg.SRMIDir = orDiscover(saved.SRMI, DiscoverSRMIDir)
 	cfg.normalize()
 	return cfg, nil
+}
+
+func orDiscover(value *string, discover func() string) string {
+	if value == nil {
+		return discover()
+	}
+	return *value
 }
 
 // Save 原子写入配置文件。
@@ -225,6 +248,17 @@ func DiscoverHookDLL() string {
 	return ""
 }
 
+// DiscoverLabRoot 只检查约定布局，不扫描游戏或项目内容。
+func DiscoverLabRoot() string {
+	for _, drive := range driveRoots() {
+		root := filepath.Join(drive, "06_Game-Lab")
+		if isDir(filepath.Join(root, "PrivateServers")) {
+			return root
+		}
+	}
+	return ""
+}
+
 // DiscoverSRMIDir 在固定磁盘上查找 SRMI / 3DMigoto 根目录。
 func DiscoverSRMIDir() string {
 	rel := filepath.Join("06_Game-Lab", "XXMI-Launcher", "SRMI")
@@ -241,11 +275,18 @@ func DiscoverSRMIDir() string {
 // DiscoverGameDir 在固定磁盘上查找 miHoYo Launcher 的星铁客户端。
 // 不硬编码盘符：逐个盘符尝试已知相对路径。
 func DiscoverGameDir() string {
-	rel := filepath.Join("02_Game", "miHoYo Launcher", "games", "Star Rail Game")
-	for _, root := range driveRoots() {
-		candidate := filepath.Join(root, rel)
-		if isFile(filepath.Join(candidate, "StarRail.exe")) {
-			return candidate
+	return gameUnder(driveRoots())
+}
+
+func gameUnder(roots []string) string {
+	for _, prefix := range []string{"02_Game", "", "Games", "Program Files", "Program Files (x86)"} {
+		for _, root := range roots {
+			for _, launcher := range []string{"miHoYo Launcher", "HoYoPlay"} {
+				candidate := filepath.Join(root, prefix, launcher, "games", "Star Rail Game")
+				if ValidateGame(candidate) == nil {
+					return candidate
+				}
+			}
 		}
 	}
 	return ""
@@ -275,8 +316,17 @@ func DiscoverServerDir() string {
 		if len(names) == 0 {
 			continue
 		}
-		sort.Strings(names)
-		// 目录名形如 March7thHoney-4.7.0 / -4.6，字典序最大的即最高版本
+		sort.SliceStable(names, func(i, j int) bool {
+			a, b := strings.Split(strings.TrimPrefix(names[i], "March7thHoney-"), "."), strings.Split(strings.TrimPrefix(names[j], "March7thHoney-"), ".")
+			for k := 0; k < min(len(a), len(b)); k++ {
+				x, _ := strconv.Atoi(a[k])
+				y, _ := strconv.Atoi(b[k])
+				if x != y {
+					return x < y
+				}
+			}
+			return len(a) < len(b)
+		})
 		return filepath.Join(sandbox, names[len(names)-1])
 	}
 	return ""

@@ -1,13 +1,11 @@
 // 银狼 · Silver Wolf Launcher 桌面入口。
 //
-// 同一个可执行文件有两种运行方式：
+// 桌面程序的 Windows 清单要求管理员权限。常用入口包括：
 //
 //	silverwolf.exe              打开界面
-//	silverwolf.exe --private    无界面跑一次私服会话（由界面拉起，也会被提权再拉起一次）
+//	silverwolf.exe --private    无界面跑一次私服会话，继承桌面端的权限
 //
-// 之所以让 GUI 通过自身子进程跑会话，而不是在 Wails 进程里直接跑：会话需要管理员
-// 权限，提权只能来自新进程；把同一份逻辑放在 --private 分支里，就不必再依赖一个
-// 额外的命令行二进制。
+// 独立子进程持有会话锁，关掉桌面窗口不影响正在运行的会话。
 package main
 
 import (
@@ -28,6 +26,7 @@ import (
 
 	"silver-wolf-launcher/internal/app"
 	"silver-wolf-launcher/internal/config"
+	"silver-wolf-launcher/internal/gamelab"
 	"silver-wolf-launcher/internal/platform/win"
 	"silver-wolf-launcher/internal/session"
 )
@@ -39,6 +38,13 @@ import (
 var assets embed.FS
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--lab-host" {
+		if err := gamelab.Host(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "--apply-update":
@@ -145,7 +151,7 @@ func runGUI() error {
 	svc := &app.Launcher{}
 	app := application.New(application.Options{
 		Name:        "silver-wolf-launcher",
-		Description: "银狼 · 星穹铁道私服启动器",
+		Description: "银狼 · 本地游戏启动器",
 		Icon:        icon,
 		Services:    []application.Service{application.NewService(svc)},
 		Assets:      application.AssetOptions{Handler: assetHandler(ui)},

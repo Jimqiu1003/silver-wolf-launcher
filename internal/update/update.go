@@ -80,19 +80,19 @@ func (c *Checker) apiClient() *http.Client {
 	}
 	// 必须显式给 Transport：http.Client{} 的零值会退到 http.DefaultTransport，
 	// 而 DefaultTransport 的 Proxy 是 ProxyFromEnvironment——即读取 HTTP_PROXY。
-	// 见 ADR-006 / ADR-011：更新检查必须直连，不跟随环境代理。
+	// 更新链路不读环境代理；仅 GitHub 资产下载允许在用户启用 Windows 系统代理时走它，
+	// 见 transport.go 的说明。
 	return &http.Client{
 		Timeout:   10 * time.Second,
-		Transport: directTransport(),
+		Transport: updateTransport(),
 	}
 }
 
-// directTransport 返回一个**不使用任何代理**的 Transport。
+// directTransport 返回一个**不使用任何代理**的 Transport（更新 client 的基础实现）。
 //
-// 为什么不能直接用 &http.Transport{}：零值的 Proxy 字段是 nil，
-// 但 http.Transport 在 Proxy 为 nil 时行为等同于「不用代理」——
-// 这一点容易与 DefaultTransport 混淆，所以这里显式写出 Proxy: nil 并加注释，
-// 让"我们刻意不用代理"成为可读的意图而不是依赖零值语义。
+// 零值 http.Transport 的 Proxy 为 nil 也等同于「不用代理」，这里显式写出并加注释，
+// 让刻意不用代理成为可读意图，而不是依赖零值语义。API 元数据请求走的是
+// updateTransport 里 Proxy 判定返回 nil 的那条路径，因此始终直连。
 func directTransport() *http.Transport {
 	return &http.Transport{
 		Proxy:                 nil,
@@ -105,6 +105,17 @@ func directTransport() *http.Transport {
 	}
 }
 
+// updateTransport 是更新 client 使用的 Transport：默认直连，
+// 只有 GitHub 资产主机（github.com / *.githubusercontent.com）在用户启用了
+// Windows 系统代理时走系统代理；api.github.com 与其它主机保持直连。
+// 不读 HTTP_PROXY/HTTPS_PROXY 环境变量（避免启动器自己的代理环），
+// 同时解决部分网络下 github.com 直连不可达、API 直连正常的问题。
+func updateTransport() *http.Transport {
+	t := directTransport()
+	t.Proxy = githubProxyForRequest
+	return t
+}
+
 // downloadClient 用于更新包下载。
 //
 // **不能设总超时**：一个 10 秒的总超时会覆盖调用方给的 5 分钟下载上下文，
@@ -114,7 +125,7 @@ func (c *Checker) downloadClient() *http.Client {
 	if c.Client != nil {
 		return c.Client
 	}
-	return &http.Client{Transport: directTransport()}
+	return &http.Client{Transport: updateTransport()}
 }
 
 func (c *Checker) apiBase() string {
