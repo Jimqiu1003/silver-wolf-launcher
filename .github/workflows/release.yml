@@ -98,9 +98,6 @@ jobs:
         shell: pwsh
         run: .\scripts\package.ps1
 
-      - name: Go 测试（含本次发布包）
-        run: go test ./...
-
       - name: 校验发布契约
         shell: pwsh
         run: .\scripts\verify-release.ps1 -SkipRebuild
@@ -108,6 +105,10 @@ jobs:
       - name: 安装包验收
         shell: pwsh
         run: .\scripts\installer\test-installer.ps1
+
+      # 安装验收需要干净的用户配置目录。与 CI 保持相同顺序。
+      - name: Go 测试（含本次发布包）
+        run: go test ./...
 
       # ---- 可选的 Authenticode 签名 -------------------------------------
       - name: 写入签名证书
