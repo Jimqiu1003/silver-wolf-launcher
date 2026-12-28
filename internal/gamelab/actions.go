@@ -17,20 +17,26 @@ import (
 )
 
 type Status struct {
-	Server          string `json:"server"`
-	Line            string `json:"line"`
-	Version         string `json:"version"`
-	Client          string `json:"client"`
-	Dir             string `json:"dir"`
-	Phase           string `json:"phase"`
-	Message         string `json:"message"`
-	ServerIssue     string `json:"serverIssue"`
-	ClientIssue     string `json:"clientIssue"`
-	ModIssue        string `json:"modIssue"`
-	Importer        string `json:"importer"`
-	Ports           []Port `json:"ports"`
-	GamePID         int    `json:"gamePID"`
-	LocalConnection bool   `json:"localConnection"`
+	Channel         string    `json:"channel"`
+	Editions        []Edition `json:"editions"`
+	ServerVersion   string    `json:"serverVersion"`
+	CanImport       bool      `json:"canImport"`
+	CanUpdate       bool      `json:"canUpdate"`
+	LaunchIssue     string    `json:"launchIssue"`
+	Server          string    `json:"server"`
+	Line            string    `json:"line"`
+	Version         string    `json:"version"`
+	Client          string    `json:"client"`
+	Dir             string    `json:"dir"`
+	Phase           string    `json:"phase"`
+	Message         string    `json:"message"`
+	ServerIssue     string    `json:"serverIssue"`
+	ClientIssue     string    `json:"clientIssue"`
+	ModIssue        string    `json:"modIssue"`
+	Importer        string    `json:"importer"`
+	Ports           []Port    `json:"ports"`
+	GamePID         int       `json:"gamePID"`
+	LocalConnection bool      `json:"localConnection"`
 }
 
 func (l Layout) gamePID() (int, error) {
@@ -83,6 +89,27 @@ func (l Layout) privateGameMayRun() bool {
 func (l Layout) ImporterConfig() (xxmi.Resolved, error) {
 	return xxmi.Resolve(filepath.Join(l.XXMI, "XXMI Launcher Config.json"), l.Importer)
 }
+
+// A game can have two clients but only one active XXMI preset. Keep the
+// mod list and rename operations bound to the same client as the launch.
+func (l Layout) ModDirectory() (string, error) {
+	if e := l.current(); e != nil {
+		return "", e
+	}
+	cfg, e := l.ImporterConfig()
+	if e != nil {
+		return "", fmt.Errorf("请先在 XXMI 安装并配置 %s", l.Importer)
+	}
+	if l.Key == Genshin || l.Key == ZZZ {
+		if !sameFile(cfg.GameFolder, l.Client) {
+			return "", fmt.Errorf("%s 当前绑定了其他客户端。请在总览选择与 XXMI 一致的版本", l.Importer)
+		}
+		if (l.Key == Genshin && cfg.Profile.Game != "GENSHIN_IMPACT") || (l.Key == ZZZ && cfg.Profile.Game != "ZENLESS_ZONE_ZERO") {
+			return "", errors.New("XXMI 预设与所选游戏不一致")
+		}
+	}
+	return cfg.ModsDir, nil
+}
 func (l Layout) modCommand() (*exec.Cmd, error) {
 	cfg, e := l.ImporterConfig()
 	if e != nil {
@@ -97,15 +124,8 @@ func (l Layout) modCommand() (*exec.Cmd, error) {
 	if !sameFile(cfg.GameFolder, l.Client) {
 		return nil, fmt.Errorf("%s 绑定了其他游戏目录，请核对独立客户端路径", l.Importer)
 	}
-	raw, _, e := xxmi.ReadConfig(cfg.ConfigPath)
-	if e != nil {
+	if e = l.checkProfile(cfg); e != nil {
 		return nil, e
-	}
-	imp := raw.Importers[l.Importer].Importer
-	entry := filepath.Join(l.Client, l.Entry)
-	custom := strings.TrimSpace(imp.Custom)
-	if imp.Launch != "CUSTOM" || (!strings.EqualFold(custom, entry) && !strings.EqualFold(custom, `"`+entry+`"`)) {
-		return nil, errors.New("须在 XXMI 将自定义启动指向当前私服入口，避免误启官服")
 	}
 	exe := filepath.Join(l.XXMI, "Resources", "Bin", "XXMI Launcher.exe")
 	if !isFile(exe) {
@@ -115,12 +135,64 @@ func (l Layout) modCommand() (*exec.Cmd, error) {
 	cmd.Dir = filepath.Dir(exe)
 	return cmd, nil
 }
+
+// Check both before a cold start and again at handoff. The user can edit
+// XXMI, unplug a drive or start another copy while the server is loading.
+func (l Layout) clientCommand(withMods bool) (*exec.Cmd, error) {
+	if err := l.current(); err != nil {
+		return nil, err
+	}
+	if err := l.CheckClient(l.Version()); err != nil {
+		return nil, err
+	}
+	if pid, err := l.gamePID(); err != nil || pid > 0 {
+		return nil, errors.New("已检测到其他游戏进程，请先退出")
+	}
+	if withMods {
+		return l.modCommand()
+	}
+	return l.plainCommand()
+}
+
+func (l Layout) prepareLaunch(ctx context.Context, withMods bool) (*exec.Cmd, error) {
+	if _, err := l.clientCommand(withMods); err != nil {
+		return nil, err
+	}
+	if err := l.Start(ctx); err != nil {
+		return nil, err
+	}
+	cmd, err := l.clientCommand(withMods)
+	if err != nil {
+		return nil, err
+	}
+	r, err := l.readRun()
+	if err != nil || r.Phase != "ready" || l.requested(r) {
+		return nil, errors.New("服务端状态已变化")
+	}
+	if _, ok, err := l.ports(r); err != nil || !ok {
+		return nil, errors.New("端口身份核对失败")
+	}
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	cmd.Env = localEnv(os.Environ())
+	if withMods && l.Key != WuWa {
+		cmd.Env = append(cmd.Env, "SILVER_WOLF_READY="+l.Key+"-"+l.Channel)
+	}
+	return cmd, nil
+}
 func (l Layout) Status() (Status, error) {
 	r, e := l.readRun()
 	if e != nil {
 		return Status{}, e
 	}
 	s := Status{Server: l.Server, Line: l.Line, Version: l.Version(), Client: l.Client, Dir: l.ServerPath, Importer: l.Importer, Phase: r.Phase, Message: r.Message}
+	s.Channel, s.Editions, s.ServerVersion = l.Channel, l.channels(), l.serverVersion()
+	s.CanUpdate = l.Channel == "live"
+	s.CanImport = l.Key == Genshin && s.ServerVersion != "" && !isDir(l.mongoData()) && isFile(filepath.Join(l.Work, "mongodb-data", "WiredTiger"))
+	if _, e := l.plainCommand(); e != nil {
+		s.LaunchIssue = e.Error()
+	}
 	ports, ok, e := l.ports(r)
 	s.Ports = ports
 	if e != nil {
@@ -142,7 +214,7 @@ func (l Layout) Status() (Status, error) {
 	if ok && s.GamePID > 0 {
 		var tcp []uint16
 		for _, p := range ports {
-			if p.Protocol == "TCP" {
+			if p.Protocol == "TCP" && p.Port != mongoPort {
 				tcp = append(tcp, uint16(p.Port))
 			}
 		}
@@ -151,7 +223,14 @@ func (l Layout) Status() (Status, error) {
 	return s, nil
 }
 func (l Layout) Action(ctx context.Context, op string) (string, error) {
+	if e := l.current(); e != nil {
+		return "", e
+	}
 	switch op {
+	case "select-local", "select-live":
+		return l.selectChannel(strings.TrimPrefix(op, "select-"))
+	case "import":
+		return "已导入独立存档副本，原存档未修改", l.ImportSave()
 	case "check", "update":
 		return l.update(ctx, op == "update")
 	case "start":
@@ -171,35 +250,15 @@ func (l Layout) Action(ctx context.Context, op string) (string, error) {
 			return "", e
 		}
 		defer release()
-		if e = l.CheckClient(l.Version()); e != nil {
+		cmd, e := l.prepareLaunch(ctx, op == "mods")
+		if e != nil {
 			return "", e
 		}
-		if pid, err := l.gamePID(); err != nil || pid > 0 {
-			return "", errors.New("已有游戏进程，请先退出")
-		}
-		exe := filepath.Join(l.Client, l.Entry)
-		cmd := exec.Command(exe, "-krqlv=uhd")
-		cmd.Dir = filepath.Dir(exe)
-		if op == "mods" {
-			cmd, e = l.modCommand()
-			if e != nil {
-				return "", e
-			}
-		}
-		if e = l.Start(ctx); e != nil {
-			return "", e
-		}
-		r, e := l.readRun()
-		if e != nil || r.Phase != "ready" || l.requested(r) {
-			return "", errors.New("服务端状态已变化")
-		}
-		if _, ready, e := l.ports(r); e != nil || !ready {
-			return "", errors.New("端口身份核对失败")
-		}
-		cmd.Env = localEnv(os.Environ())
-		if e = cmd.Start(); errors.Is(e, windows.ERROR_ELEVATION_REQUIRED) && op == "launch" {
+		if e = cmd.Start(); errors.Is(e, windows.ERROR_ELEVATION_REQUIRED) && op == "launch" && l.Key == WuWa {
 			ptr := func(s string) *uint16 { p, _ := windows.UTF16PtrFromString(s); return p }
-			e = windows.ShellExecute(0, ptr("runas"), ptr(exe), ptr("-krqlv=uhd"), ptr(cmd.Dir), windows.SW_SHOWNORMAL)
+			e = windows.ShellExecute(0, ptr("runas"), ptr(cmd.Path), ptr("-krqlv=uhd"), ptr(cmd.Dir), windows.SW_SHOWNORMAL)
+		} else if errors.Is(e, windows.ERROR_ELEVATION_REQUIRED) {
+			return "", errors.New("此入口要求管理员权限，请在本机确认受信任的启动预设")
 		} else if e == nil {
 			go cmd.Wait()
 		}

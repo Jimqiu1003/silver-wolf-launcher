@@ -16,6 +16,8 @@ type Player struct {
 type Item struct {
 	ID    string `json:"id"`
 	Count string `json:"count"`
+	Name  string `json:"name,omitempty"`
+	Kind  string `json:"kind,omitempty"`
 }
 
 var playerID = regexp.MustCompile(`\.player_id\s*=\s*([0-9]+)\b`)
@@ -45,7 +47,7 @@ func inventory(b []byte) []Item {
 		if m[4] >= 0 {
 			count = string(b[m[4]:m[5]])
 		}
-		result = append(result, Item{string(b[m[2]:m[3]]), count})
+		result = append(result, Item{ID: string(b[m[2]:m[3]]), Count: count})
 		b = b[m[1]:]
 	}
 	return result
@@ -53,6 +55,15 @@ func inventory(b []byte) []Item {
 
 // Only read account links and numeric player directories. No credential files.
 func (l Layout) Players() ([]Player, error) {
+	if err := l.current(); err != nil {
+		return nil, err
+	}
+	switch l.Key {
+	case Genshin:
+		return l.genshinPlayers()
+	case ZZZ:
+		return l.ceciliaPlayers()
+	}
 	if l.Key != WuWa || !isDir(l.ServerPath) {
 		return nil, errors.New("无法定位存档")
 	}

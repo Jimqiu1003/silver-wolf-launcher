@@ -14,7 +14,7 @@ type adapter struct{ gamelab.Spec }
 
 func Adapters() []core.GameAdapter {
 	var all []core.GameAdapter
-	for _, id := range []string{gamelab.WuWa} {
+	for _, id := range []string{gamelab.WuWa, gamelab.Genshin, gamelab.ZZZ} {
 		s, err := gamelab.Lookup(id)
 		if err != nil {
 			panic(err)
@@ -39,7 +39,15 @@ func (a adapter) DetectInstallations(ctx context.Context) ([]core.Installation, 
 	if err != nil {
 		return nil, err
 	}
-	return l.Installation(ctx)
+	var all []core.Installation
+	for _, candidate := range l.Editions() {
+		entries, err := candidate.Installation(ctx)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, entries...)
+	}
+	return all, nil
 }
 func (a adapter) ValidateInstallation(ctx context.Context, in core.Installation) error {
 	_, err := a.LoadConfig(ctx, in)
@@ -53,9 +61,19 @@ func (a adapter) LoadConfig(ctx context.Context, in core.Installation) (core.Gam
 	if err != nil {
 		return nil, err
 	}
-	want, e := os.Stat(l.Client)
 	got, g := os.Stat(in.Root)
-	if e != nil || g != nil || !os.SameFile(want, got) || (in.GameID != "" && in.GameID != a.Key) {
+	if g != nil || (in.GameID != "" && in.GameID != a.Key) {
+		return nil, core.ErrNotConfigured
+	}
+	found := false
+	for _, candidate := range l.Editions() {
+		if want, e := os.Stat(candidate.Client); e == nil && os.SameFile(want, got) {
+			l = candidate
+			found = true
+			break
+		}
+	}
+	if !found {
 		return nil, core.ErrNotConfigured
 	}
 	v := l.Version()

@@ -1,10 +1,39 @@
 # GameLab 原生服务端
 
-在游戏库选择「鸣潮」，总览管理独立客户端，服务端页可以单独启停、查看日志、检查源码更新。服务端不需要 Docker。关闭界面后，管理进程会继续运行，重新打开银狼即可停服。退出游戏后再停服，等待游戏、登录、配置三个进程依次退出。
+在游戏库选择「原神」「绝区零」或「鸣潮」。总览管理客户端和 MOD，服务端页可以单独启停、查看日志、读取存档和检查更新。均不需要 Docker。关闭界面后服务端继续运行，重新打开银狼即可接管。先退出游戏，再正常停服。
+
+银狼用本地文件检查版本，不把联网查新当成启动条件。首次使用时优先选取客户端和服务端都匹配的版本。切换前须先停服，选择保存在用户配置目录的 `games/<游戏 ID>/edition.json`。服务端可以独立运行，未完整校验的客户端不能启动。每个版本使用独立存档和日志。启动器不下载游戏包。XXMI 与游戏自身可能发起更新或资源请求。
 
 ## 本机布局
 
-以包含 `PrivateServers` 的 GameLab 为根。优先读取用户配置目录的 `game-lab.json` 中的 `root`，否则从现有服务端或 XXMI 位置推断，最后检查固定盘的 `06_Game-Lab`。鸣潮路径均相对 `PrivateServers/Wuthering Waves`。
+以包含 `PrivateServers` 的 GameLab 为根。优先读取用户配置目录的 `game-lab.json` 中的 `root`，否则从现有服务端或 XXMI 位置推断，最后检查固定盘的 `06_Game-Lab`。下表的客户端和服务端路径相对相应游戏目录。
+
+| 游戏 | 版本 | 客户端 | 服务端 | 本机端口 |
+| --- | --- | --- | --- | --- |
+| `Genshin Impact` | 本地 7.2 | `Genshin Impact Game` | `Servers/AstaPS-7.2` | TCP 8088、27028 和 UDP 22101 |
+| `Genshin Impact` | 正式 7.3 | `Clients/CN-7.3` | `Servers/AstaPS-7.3` | 同上 |
+| `ZZZ` | 测试 3.5.1 | `Client/CNBetaWin` | `Source/Cecilia` | TCP 12401、20501 |
+| `ZZZ` | 正式 3.4 | `Clients/CN-3.4` | `Source/Cecilia-CN-3.4` | 同上 |
+
+### 原神
+
+使用已安装的 Java 21 和 GameLab 根目录的 `Tools/MongoDB/7.0.50/bin/mongod.exe`。AstaPS 目录包含 `resources`、`data`、`config.json`、`grasscutter-<版本>.jar` 和 `silverwolf-release.json`。发布记录含 `version` 与 64 位十六进制 `sha256`，只接受当前客户端系列。启动时校验 JAR 与 MongoDB 程序，先验证数据库本机端口归属和响应，再启动 Java。HTTP、游戏和数据库均绑定 `127.0.0.1`。两处数据库配置均指向 `mongodb://127.0.0.1:27028`，数据库名为 `grasscutter`，服务模式为 `HYBRID`，关闭 Web 控制台。
+
+原数据库停服后，在总览选择「导入存档副本」。银狼读取 `mongodb-data`，先检查锁和文件状态，再逐文件校验副本，最终发布至所选服务端的 `mongo-native`。原目录始终保留，不会合并或覆盖已有副本。两个版本各自独立演进。启动服务端后按需读取账号名、角色 UID、等级和按物品 ID 汇总的数量，查询排除密码、令牌等字段。
+
+可选的本地名称表放在 `Ops/ItemNames/zh-cn` 下，支持 `Item.txt`、`Weapon.txt` 和 `Artifact.txt`，每行按 `数字ID:名称` 编写，UTF-8 编码。可使用已有的 [Grasscutter Tools 索引](https://github.com/jie65535/GrasscutterCommandGenerator/tree/main/Source/GrasscutterTools/Resources/zh-cn)。未收录或存在冲突时只显示 ID。启动器不联网获取或分发名称表。
+
+### 绝区零
+
+Cecilia 的 `zig-out/bin/cecilia.exe` 与 `defaults/cecilia.zon` 要求来自同一版本，分别识别 `CNBetaWin3.5.1` 和 `CNPRODWin3.4.0`。网关和 HTTP 都使用 TCP。只用服务端自带的 `print-player` 读取 `cecilia-storage/players` 下的数字 ID 存档，按角色、音擎和驱动盘汇总，不读取 SDK 账号凭据，不显示无法验证的在线状态。
+
+### 客户端和 MOD
+
+银狼复用本机已安装的 [XXMI 预设](https://github.com/SpectrumQT/XXMI-Launcher/wiki/More-Start-Options)，通过 `--nogui --xxmi` 启动 GIMI 或 ZZMI，不写入 XXMI 配置。游戏文件夹与所选客户端必须指向同一实际目录。旧版本使用已经存在的配套私服入口。预设缺失或错配时保留服务端操作，不回退到官方入口。若 XXMI 中有旧版服务端预启动命令，可在 XXMI 停用该命令，避免重复拉起服务。银狼只会在服务端身份和监听已经核验后调用预设。
+
+### 鸣潮
+
+下表路径相对 `PrivateServers/Wuthering Waves`。
 
 | 位置 | 用途 |
 | --- | --- |
@@ -17,6 +46,10 @@
 
 ## 更新与恢复
 
+原神 7.2 和绝区零 3.5.1 测试版固定保留。原神正式版仅接受 [AstaPS](https://github.com/MeChen618/AstaPS) 同系列的 `grasscutter.jar`，校验发布地址、大小和 SHA-256。可复用已经存在的版本文件。停服后备份配置、旧 JAR、数据和独立数据库，最后原子切换版本记录。绝区零正式版只在配套的 `prod-3.4.0-cn` 分支对照更新，核对 Zig 0.17.1、服务端标签和存档路径，在临时工作树构建并备份后快进。更新不会升级客户端。备份在各游戏的 `Ops/Backups`，其中含个人存档，勿上传。
+
+### 鸣潮更新
+
 「检查更新」对照固定上游 master。「备份并更新」会从上游获取并构建代码，请先确认信任该来源。需要 Git、Tools 下的 Zig 0.16.0、干净的 master 和可快进历史。仅更新同一 LIVE 系列的服务端源码和二进制，客户端与 BinData 需另行核对。先在临时工作树构建，复查状态后再切换。
 
 若切换中断，银狼会阻止启动。查看 `%APPDATA%/SilverWolfLauncher/games/wuwa/pending-update.json` 中的旧提交、目标提交与备份路径。停服并保留现状，在独立目录核对旧提交、恢复对应程序和数据，确认一致后再移走标记。不要将旧版本存档直接合并进新服。
@@ -24,6 +57,8 @@
 ## 适配接口与验收
 
 1. 在 `internal/gamelab` 定义 Spec，声明受控相对路径、进程顺序和每个端口的协议及所属服务。由 `internal/adapters/lab` 静态注册，按实际能力声明。当前通用部分包括路径解析、托管进程、并发锁、日志过滤和端口归属。
-2. 版本识别、启动参数、更新源、存档格式和 importer 规则是游戏特有逻辑。新增游戏需分别实现并测试，未支持的接口应拒绝请求。前端只传游戏 ID 和已知操作，不传命令。
+2. 版本识别、启动参数、更新源、存档格式和 importer 规则是游戏特有逻辑。新增游戏需分别实现并测试，未支持的接口应拒绝请求。前端只传游戏 ID、已显示的版本通道和已知操作，不传命令。
 3. `LabStatus` 提供只读快照，`LabAction` 处理操作，`LabPlayers` 单独读取存档，`LabMods` 和 `ToggleLabMod` 操作当前游戏的目录。切换工作区销毁旧轮询。
 4. 验收时分别记录服务进程、监听、客户端、连接及游戏内登录。只认 127.0.0.1 上独占且 PID、创建时间吻合的端口。子进程保留代理并追加本机 NO_PROXY，不能据此推断游戏遵从该变量。TCP 连接也不能证明 UDP 游戏会话成功。测试应覆盖重复启动、错误归属、敏感日志、并发更新和停服后端口释放。
+
+命令行使用 `silverwolf-cli.exe lab <genshin|zzz|wuwa> <操作>`。`status` 查看本地环境，`select-local` 和 `select-live` 切换双版本，`import` 仅为原神复制存档，`start`、`stop`、`logs` 管理服务端，`players` 只输出汇总数量。`mods` 使用所选版本的已有 XXMI 预设。开发时可设置 `SILVERWOLF_LAB_SMOKE=1` 后运行 `go test -v ./internal/gamelab -run TestConfiguredOfflinePairs`，只读核对实际安装，默认测试只使用临时目录。

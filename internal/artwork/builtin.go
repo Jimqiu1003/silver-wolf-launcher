@@ -44,6 +44,9 @@ var gradientVectors = [][4]string{
 // 入参 gameID 已经过 checkGameID 校验（只含字母数字与 -_.），glyph 再筛一遍，
 // 因此这里不需要 XML 转义：写进文档的字符集被限制在 [A-Z0-9?]。
 func renderSVG(gameID string, kind Kind, w, h int) string {
+	if gameID == "genshin" || gameID == "zzz" || gameID == "wuwa" {
+		return labCover(gameID, kind, w, h)
+	}
 	accent := accents[pick("hue:"+gameID, len(accents))]
 	if gameID == "hsr" {
 		accent = accents[0]

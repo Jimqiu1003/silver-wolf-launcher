@@ -48,7 +48,7 @@ func main() {
 	switch os.Args[1] {
 	case "lab":
 		if len(os.Args) != 4 {
-			err = errors.New("lab <game-id> status|start|stop|logs|launch|mods|close|check|update")
+			err = errors.New("lab <game-id> status|select-local|select-live|import|start|stop|logs|players|launch|mods|close|check|update")
 			break
 		}
 		var game gamelab.Layout
@@ -56,7 +56,17 @@ func main() {
 		if err != nil {
 			break
 		}
-		if os.Args[3] == "status" {
+		if os.Args[3] == "players" {
+			var players []gamelab.Player
+			players, err = game.Players()
+			if err == nil {
+				items := 0
+				for _, p := range players {
+					items += len(p.Items)
+				}
+				fmt.Printf("存档 %d · 物品条目 %d\n", len(players), items)
+			}
+		} else if os.Args[3] == "status" {
 			st, e := game.Status()
 			err = e
 			if err == nil {

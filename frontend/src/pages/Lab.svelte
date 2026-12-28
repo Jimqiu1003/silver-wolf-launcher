@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { api, errText, type LabStatus, type LabPlayer } from '../lib/api'
   import GameHero from '../components/GameHero.svelte'
   import NavIcon from '../shell/NavIcon.svelte'
   import StateBlock from '../components/StateBlock.svelte'
+  import LabInventory from '../components/LabInventory.svelte'
 
   export let gameId: string
   export let title: string
@@ -15,8 +16,20 @@
   let busy = '', notice = '', failure = '', logs = '', logError = ''
   let reading = false, mods = false, failed = false, disposed = false
   let players: LabPlayer[] | undefined
+  let saves: HTMLDivElement | undefined
   let showLogs = server
   let queued = false
+  let stopping = false
+  let session = 0
+  let modChoice = ''
+  const pending: Record<string,string> = {
+    start:'正在启动本机服务…', stop:'正在保存并关闭…', players:'正在读取本地存档…',
+    import:'正在复制并核验存档…', check:'正在检查服务端版本…', update:'正在备份并更新服务端…',
+    mods:'正在启动游戏和 MOD…', launch:'正在启动游戏…',
+  }
+  function perform(op: string, channel: string) {
+    return gameId === 'wuwa' ? api.labAction(gameId, op) : api.labAction(gameId, op, channel)
+  }
   const labels: Record<string,string> = {
     idle: '已停止', starting: '启动中', ready: '运行中', stopping: '关闭中',
     attention: '需要处理', failed: '已异常退出',
@@ -28,15 +41,29 @@
     try {
       const next = await api.labStatus(gameId)
       if (disposed) return
+      if (s?.channel !== next.channel || s?.dir !== next.dir) {
+        session++
+        players = undefined
+        logs = logError = ''
+        if (!busy.startsWith('select-')) notice = ''
+        if (modChoice !== next.channel) {
+          mods = gameId === 'genshin' || (gameId === 'zzz' && !next.modIssue)
+          modChoice = next.channel
+        }
+      }
+      if (gameId === 'genshin' && (next.phase !== 'ready' || next.serverIssue)) players = undefined
       s = next
       onStatus({ game: !!s.gamePID, server: s.phase === 'ready' && !s.serverIssue })
       failure = ''
       if (showLogs) {
-        try { logs = await api.labAction(gameId, 'logs'); logError = '' }
-        catch (e) { logError = errText(e) }
+        try { logs = await perform('logs', next.channel); logError = '' }
+        catch (e) { logs = ''; logError = errText(e) }
       }
     } catch (e) {
       failure = errText(e)
+      session++
+      players = undefined
+      logs = ''
       s = undefined
       if (!disposed) onStatus(null)
     } finally {
@@ -46,19 +73,34 @@
   }
 
   async function act(op: string) {
-    if (busy) return
+    if (busy || !s) return
+    const channel = s.channel, current = session
     busy = op
     failed = false
     notice = ''
     try {
       if (op === 'players') {
-        players = await api.labPlayers(gameId)
+        const result = await api.labPlayers(gameId, channel)
+        if (current === session && !disposed) {
+          players = result
+          await tick()
+          if (!disposed && !document.hidden) saves?.scrollIntoView?.({block:'nearest'})
+        }
       } else {
-        notice = await api.labAction(gameId, op)
-        if (op === 'update') players = undefined
+        const result = await perform(op, channel)
+        if (current === session || op.startsWith('select-')) notice = result
+        if (op === 'update' || op.startsWith('select-') || op === 'import') players = undefined
       }
-    } catch (e) { failed = true; notice = errText(e) }
+    } catch (e) { if (current === session) { failed = true; notice = errText(e) } }
     finally { await refresh(); busy = '' }
+  }
+
+  async function cancelStart() {
+    if (stopping || s?.phase !== 'starting') return
+    stopping = true
+    try { notice = await perform('stop',s.channel); failed = false }
+    catch(e) { failed = true; notice = errText(e) }
+    finally { stopping = false; await refresh() }
   }
 
   onMount(() => {
@@ -68,8 +110,9 @@
   })
   $: stopped = s?.phase === 'idle' || s?.phase === 'failed'
   $: ready = s?.phase === 'ready' && !s.serverIssue
-  $: blocked = !!s?.clientIssue || !!s?.serverIssue || (mods && !!s?.modIssue) || (!stopped && !ready)
-  $: transitioning = s?.phase === 'starting' || s?.phase === 'stopping'
+  $: blocked = !!s?.clientIssue || !!s?.serverIssue || !!(mods ? s?.modIssue : s?.launchIssue) || (!stopped && !ready)
+  $: currentEdition = s?.editions?.find(e => e.id === s?.channel)
+  $: locked = !!busy || stopping || !stopped || !!s?.gamePID
 </script>
 
 {#if failure}
@@ -77,9 +120,23 @@
 {:else if !s}
   <StateBlock state="loading" title="正在检查本机环境"/>
 {:else}
+  {#if s.editions?.length > 1}
+    <div class="edition-bar">
+      <div class="actions choices" role="group" aria-label="游戏版本">
+        {#each s.editions as ed}
+          <button aria-pressed={ed.id === s.channel} disabled={locked} title={ed.client}
+            on:click={() => ed.id !== s?.channel && act('select-' + ed.id)}>
+            {ed.label}
+            {#if ed.installing}<span>未完整安装</span>{:else if !ed.version}<span>未识别</span>{/if}
+          </button>
+        {/each}
+      </div>
+      <span class="muted">{!stopped || s.gamePID ? '退出游戏并停服后可切换' : '每个版本独立保存存档和日志'}</span>
+    </div>
+  {/if}
   {#if !server}
-    <GameHero {gameId} gameName={title} versionLabel={s.version ? '版本 ' + s.version : '版本未知'}
-      detail="独立客户端" hint={s.client}>
+    <GameHero {gameId} gameName={title} versionLabel={s.version ? '版本 ' + s.version : currentEdition?.installing ? '未完整安装' : '版本未知'}
+      detail={s.server + ' · 本机私服'} hint={s.client}>
       <div class="launch actions">
         {#if s.gamePID}
           <button disabled={!!busy} on:click={() => act('close')}>退出游戏</button>
@@ -87,11 +144,15 @@
           <button class="primary" disabled={!!busy || blocked} on:click={() => act(mods ? 'mods' : 'launch')}>
             {busy === 'launch' || busy === 'mods' ? '正在启动…' : '启动游戏'}
           </button>
-          <label><input type="checkbox" bind:checked={mods} disabled={!!busy}/> 使用 {s.importer} MOD</label>
+          {#if gameId === 'genshin'}
+            <span class="mod-mode" title={s.launchIssue}>通过 {s.importer} 启动</span>
+          {:else}
+            <label><input type="checkbox" bind:checked={mods} disabled={!!busy}/> 使用 {s.importer} MOD</label>
+          {/if}
         {/if}
       </div>
       <p class="reason">{s.localConnection ? '已检测到本机 TCP 连接' : s.gamePID ? '游戏运行中 · PID ' + s.gamePID :
-        blocked ? '请检查下方的启动条件' : ready ? '本机服务已就绪' : '启动游戏时会自动启动本机服务'}</p>
+        s.phase === 'starting' ? s.message : blocked ? '请检查下方的启动条件' : ready ? '本机服务已就绪' : '启动游戏时会自动启动本机服务'}</p>
     </GameHero>
 
     <section class="panel conditions" aria-label="启动条件">
@@ -99,6 +160,7 @@
         <b>客户端</b>
         <div>
           {#if s.clientIssue}<p class="warn">{s.clientIssue}</p>{/if}
+          {#if !s.clientIssue && !mods && s.launchIssue}<p class="warn">{s.launchIssue}</p>{/if}
           <p class="path mono" title={s.client}>{s.client}</p>
         </div>
         <button class="quiet" disabled={!!busy} on:click={() => act('client-folder')}>打开游戏目录</button>
@@ -115,21 +177,28 @@
     <header class="panel-title">
       <div class="actions">
         <h2>{s.server}</h2>
+        {#if s.serverVersion}<span class="version mono">{s.serverVersion}</span>{/if}
         <span class="mono">127.0.0.1</span>
         <span class="tag" data-tone={s.serverIssue || s.phase === 'failed' || s.phase === 'attention' ? 'warn' : ready ? 'ok' : undefined}>
-          {s.serverIssue ? '检查异常' : labels[s.phase] || '未知'}
+          {s.canImport ? '待导入' : s.serverIssue ? '检查异常' : labels[s.phase] || '未知'}
         </span>
       </div>
       <div class="actions">
         <button class="quiet" disabled={reading} on:click={refresh}><NavIcon name="updates" size={15}/>刷新环境</button>
-        <button class:primary={stopped} disabled={!!busy || transitioning || (stopped ? !!s.serverIssue : !!s.gamePID)}
-          on:click={() => act(stopped ? 'start' : 'stop')}>
-          {transitioning ? labels[s.phase] : stopped ? '启动服务端' : '停止服务端'}
-        </button>
+        {#if s.canImport && stopped}
+          <button class="primary" disabled={locked} on:click={() => act('import')}>导入存档副本</button>
+        {:else if s.phase === 'starting'}
+          <button disabled={stopping || !!s.gamePID} on:click={cancelStart}>取消启动</button>
+        {:else}
+          <button class:primary={stopped && (server || blocked)} disabled={!!busy || stopping || s.phase === 'stopping' || (stopped ? !!s.serverIssue : !!s.gamePID)}
+            on:click={() => act(stopped ? 'start' : 'stop')}>
+            {s.phase === 'stopping' ? '关闭中' : stopped ? '启动服务端' : '停止服务端'}
+          </button>
+        {/if}
       </div>
     </header>
     {#if s.serverIssue || (s.message && !ready && s.phase !== 'idle')}
-      <p class="feedback warn">{s.serverIssue || s.message}</p>
+      <p class="feedback" class:warn={!!s.serverIssue || failed || s.phase === 'failed' || s.phase === 'attention'}>{s.serverIssue || s.message}</p>
     {/if}
     {#if s.ports?.length}
       <div class="ports">
@@ -147,23 +216,26 @@
         <NavIcon name="logs" size={15}/>{showLogs ? '收起日志' : '服务器日志'}
       </button>
       {#if players}
-        <button class="quiet" on:click={() => players = undefined}>隐藏账号</button>
+        <button class="quiet" on:click={() => players = undefined}>{gameId === 'zzz' ? '隐藏角色' : '隐藏账号'}</button>
       {:else}
-        <button class="quiet" disabled={!!busy} on:click={() => act('players')}>读取账号与背包</button>
+        <button class="quiet" disabled={!!busy || (gameId === 'genshin' && !ready)}
+          title={gameId === 'genshin' && !ready ? '启动原神服务端后可读取本地账号和背包' : '仅从本地读取'}
+          on:click={() => act('players')}>{gameId === 'zzz' ? '读取角色与装备' : '读取账号与背包'}</button>
       {/if}
       <button class="quiet" disabled={!!busy} title={s.dir} on:click={() => act('folder')}>打开服务端目录</button>
-      <button class="quiet check" disabled={!!busy} on:click={() => act('check')}>检查更新</button>
-      <button disabled={!!busy || !stopped} title={stopped ? '备份存档并编译上游源码' : '停服后可更新'} on:click={() => act('update')}>备份并更新</button>
+      {#if s.canUpdate}
+        <button class="quiet check" disabled={!!busy} on:click={() => act('check')}>检查更新</button>
+        <button disabled={locked} title={stopped ? '仅更新当前服务端，保留存档备份' : '停服后可更新'} on:click={() => act('update')}>备份并更新</button>
+      {:else if s.channel === 'local'}
+        <span class="check muted">保留本地版本</span>
+      {/if}
     </div>
-    {#if busy || notice}<p class="feedback" class:warn={failed} role="status">{busy ? '正在处理…' : notice}</p>{/if}
+    {#if busy || notice || stopping}<p class="feedback" class:warn={failed} role="status">{stopping ? '正在取消启动…' : busy ? pending[busy] || '正在处理…' : notice}</p>{/if}
     {#if players}
-      <div class="saves">
+      <div class="saves" bind:this={saves}>
         {#each players as player}
-          <details><summary>{player.name}　UID {player.uid}　等级 {player.level || '未知'}</summary>
-            {#each player.items || [] as item}<p>物品 {item.id} × {item.count}</p>
-            {:else}<p>暂无可读取的普通物品</p>{/each}
-          </details>
-        {:else}<p>此服务端暂无本地账号</p>{/each}
+          <LabInventory {player}/>
+        {:else}<p>{gameId === 'zzz' ? '此版本暂无本地角色存档' : '此服务端暂无本地账号'}</p>{/each}
       </div>
     {/if}
     {#if showLogs}<pre class="log">{logError || logs || '暂无日志'}</pre>{/if}
@@ -173,6 +245,13 @@
 <style>
   .actions, button, label { display:flex; align-items:center; gap:8px; }
   .actions { flex-wrap:wrap; }
+  .edition-bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+  .edition-bar, .check, .version, .mod-mode { font-size:12px; font-variant-numeric:tabular-nums; }
+  .choices { gap:4px; }
+  .choices button { min-height:34px; background:transparent; color:var(--muted); border-color:transparent; }
+  .choices button[aria-pressed=true] { border-color:var(--line); background:var(--accent-soft); color:var(--text); opacity:1; }
+  .choices button span { color:var(--muted); font-size:11px; }
+  .choices button:hover:not(:disabled) { border-color:var(--line); color:var(--text); }
   button { font-size:12px; padding:6px 11px; white-space:nowrap; gap:6px; }
   .launch { margin:24px 0 10px; gap:20px; }
   .launch button { padding:11px 26px; font-size:15px; }
@@ -189,13 +268,18 @@
   .ports { display:grid; grid-template-columns:repeat(auto-fit,minmax(206px,1fr)); padding:16px 0; }
   article { padding:0 18px; }
   article + article { border-left:1px solid var(--line); }
-  .endpoint { display:flex; justify-content:space-between; margin-top:6px; }
+  .endpoint { display:flex; justify-content:space-between; margin-top:6px; font-variant-numeric:tabular-nums; }
   .tools { padding:10px 18px; }
   .check { margin-left:auto; }
   .feedback { padding:10px 18px; }
   .saves { padding:14px 18px; }
-  summary { cursor:pointer; }
   .log { max-height:340px; user-select:text; }
+  @media (max-height:800px) {
+    .launch { margin:14px 0 8px; }
+    .launch button { padding:9px 22px; }
+    .row { padding:8px 0; }
+    .ports { padding:12px 0; }
+  }
   @media (max-width:900px) {
     .ports { grid-template-columns:1fr; gap:10px; }
     article { display:flex; justify-content:space-between; }

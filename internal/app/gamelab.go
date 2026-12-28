@@ -28,8 +28,15 @@ func (l *Launcher) LabStatus(id string) (gamelab.Status, error) {
 	}
 	return g.Status()
 }
-func (l *Launcher) LabAction(id, op string) (string, error) {
+func checkedEdition(id, channel string) (gamelab.Layout, error) {
 	g, err := labGame(id)
+	if err == nil && g.Channel != channel && !(id == gamelab.WuWa && channel == "") {
+		return gamelab.Layout{}, errors.New("其他窗口已切换游戏版本，请刷新后重试")
+	}
+	return g, err
+}
+func (l *Launcher) LabAction(id, op, channel string) (string, error) {
+	g, err := checkedEdition(id, channel)
 	if err != nil {
 		return "", err
 	}
@@ -47,8 +54,8 @@ func (l *Launcher) LabAction(id, op string) (string, error) {
 	}
 	return msg, nil
 }
-func (l *Launcher) LabPlayers(id string) ([]gamelab.Player, error) {
-	g, err := labGame(id)
+func (l *Launcher) LabPlayers(id, channel string) ([]gamelab.Player, error) {
+	g, err := checkedEdition(id, channel)
 	if err != nil {
 		return nil, err
 	}
@@ -57,11 +64,11 @@ func (l *Launcher) LabPlayers(id string) ([]gamelab.Player, error) {
 func (l *Launcher) LabMods(id string) uiview.ModsView {
 	g, err := labGame(id)
 	if err == nil {
-		cfg, e := g.ImporterConfig()
+		dir, e := g.ModDirectory()
 		if e == nil {
-			return uiview.BuildMods(cfg.ModsDir)
+			return uiview.BuildMods(dir)
 		}
-		err = errors.New("请先在 XXMI 安装并配置 " + g.Importer)
+		err = e
 	}
 	return uiview.ModsView{Field: uiview.NewUnavailable[uiview.ModsData](err.Error())}
 }
@@ -72,14 +79,14 @@ func (l *Launcher) ToggleLabMod(id, path string, enabled bool) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	cfg, e := g.ImporterConfig()
+	dir, e := g.ModDirectory()
 	if e != nil {
 		return "", e
 	}
 	if !filepath.IsLocal(path) || path != filepath.Base(path) || path == "." {
 		return "", mods.ErrUnsafePath
 	}
-	scanner := mods.New(cfg.ModsDir)
+	scanner := mods.New(dir)
 	if enabled {
 		_, e = scanner.Enable(path)
 	} else {

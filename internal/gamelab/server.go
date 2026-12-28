@@ -24,6 +24,12 @@ func (l Layout) plan() ([]command, error) {
 	if !isDir(l.ServerPath) {
 		return nil, errors.New("未找到 " + l.Server + " 服务端目录")
 	}
+	switch l.Key {
+	case Genshin:
+		return l.genshinPlan()
+	case ZZZ:
+		return l.ceciliaPlan()
+	}
 	if l.Key == WuWa && (!isDir(filepath.Join(l.ServerPath, "assets", "BinData")) || !isDir(filepath.Join(l.ServerPath, "state", "cfg"))) {
 		return nil, errors.New("zizzy 缺少 BinData 或 state/cfg，无法启动")
 	}
@@ -39,8 +45,15 @@ func (l Layout) plan() ([]command, error) {
 	return cmds, nil
 }
 
-func (l Layout) endpoints() []Endpoint  { return l.Endpoints }
-func (l Layout) timeout() time.Duration { return 90 * time.Second }
+func (l Layout) endpoints() []Endpoint { return l.Endpoints }
+func (l Layout) timeout() time.Duration {
+	if l.Key == Genshin {
+		// Loading tens of thousands of small resource files is slow on a
+		// cold disk. The desktop can cancel this wait via the host's stop file.
+		return 8 * time.Minute
+	}
+	return 90 * time.Second
+}
 
 // Leave proxy settings intact for internet traffic. Only add local exclusions
 // in this child environment. Windows system proxy, TUN and DNS stay untouched.

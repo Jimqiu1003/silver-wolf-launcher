@@ -2,6 +2,7 @@ package gamelab
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,9 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
 // Only filtered lines reach disk. A single service can produce long JSON
@@ -46,7 +50,12 @@ type logbook struct {
 	size int
 }
 
-func (l Layout) logPath() string { return filepath.Join(l.Data, "server.log") }
+func (l Layout) logPath() string {
+	if l.Key == Genshin || l.Key == ZZZ {
+		return filepath.Join(l.Data, "server-"+l.Channel+".log")
+	}
+	return filepath.Join(l.Data, "server.log")
+}
 func (l Layout) openLog() (*logbook, error) {
 	if err := os.MkdirAll(l.Data, 0700); err != nil {
 		return nil, err
@@ -102,6 +111,28 @@ type lineWriter struct {
 	truncated bool
 }
 
+func serviceLine(name string, line []byte) string {
+	if name == "MongoDB" {
+		// Avoid echoing raw documents, connection strings or client metadata.
+		var event struct {
+			Severity string `json:"s"`
+			Message  string `json:"msg"`
+		}
+		if json.Unmarshal(line, &event) == nil {
+			if event.Severity == "I" && event.Message != "Waiting for connections" && event.Message != "Shutdown complete" {
+				return ""
+			}
+			return event.Severity + " " + event.Message
+		}
+	}
+	if name == "AstaPS" && !utf8.Valid(line) {
+		if b, err := simplifiedchinese.GBK.NewDecoder().Bytes(line); err == nil {
+			return string(b)
+		}
+	}
+	return string(line)
+}
+
 func (w *lineWriter) Write(p []byte) (int, error) {
 	n := len(p)
 	for len(p) > 0 {
@@ -119,7 +150,7 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 			break
 		}
 		if !w.truncated {
-			w.book.line(w.name, string(w.line))
+			w.book.line(w.name, serviceLine(w.name, w.line))
 		} else {
 			w.book.line(w.name, "〔已省略过长的日志〕")
 		}

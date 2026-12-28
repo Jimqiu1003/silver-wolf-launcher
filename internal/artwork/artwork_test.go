@@ -3,6 +3,7 @@ package artwork
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/xml"
 	"errors"
 	"image"
 	"image/png"
@@ -132,6 +133,30 @@ func TestBuiltinSameHueAcrossKinds(t *testing.T) {
 }
 
 // 不同游戏的配色/缩写不同 —— 同一套占位图不该长成一个样。
+func TestLabArtworkIsSelfContained(t *testing.T) {
+	for _, id := range []string{"genshin", "zzz", "wuwa"} {
+		for _, kind := range []Kind{KindHero, KindCard} {
+			a, e := Builtin(id, kind)
+			if e != nil {
+				t.Fatal(e)
+			}
+			svg := decodeSVG(t, a.DataURI)
+			var doc struct {
+				XMLName xml.Name `xml:"svg"`
+				Title   string   `xml:"title"`
+			}
+			if e = xml.Unmarshal([]byte(svg), &doc); e != nil || doc.Title != glyph(id) {
+				t.Fatal(id, kind, e)
+			}
+			for _, bad := range []string{"href=", "<image", "<script", "%!", "<text"} {
+				if strings.Contains(svg, bad) {
+					t.Fatalf("%s %s contains %s", id, kind, bad)
+				}
+			}
+		}
+	}
+}
+
 func TestBuiltinDiffersByGame(t *testing.T) {
 	a, err := Builtin("hsr", KindHero)
 	if err != nil {

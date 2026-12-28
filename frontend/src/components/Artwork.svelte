@@ -118,6 +118,7 @@
 <div class="art" data-kind={kind}>
   {#if showImage}
     <img
+      class:builtin={isDefault}
       src={img.URI}
       alt=""
       width={img.Width || undefined}
@@ -218,6 +219,7 @@
             /* 光标不会被读屏读两次：外层已有 aria-label */
     user-select: none;
   }
+  .art[data-kind='card'] img.builtin { object-position: center; }
   .art[data-kind='hero'] .initial { font-size: var(--text-hero); }
 
   .note {

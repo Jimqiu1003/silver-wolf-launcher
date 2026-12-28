@@ -146,7 +146,7 @@ func spawnHost(l Layout, nonce string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	cmd := exec.Command(exe, "--lab-host", l.Key, nonce)
+	cmd := exec.Command(exe, "--lab-host", l.Key, nonce, l.Channel)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS, HideWindow: true}
 	if err = cmd.Start(); err != nil {
 		return 0, err

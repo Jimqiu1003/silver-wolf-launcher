@@ -203,7 +203,7 @@
     state="unavailable"
     title={gameId ? '未配置当前游戏的 MOD 目录' : '未配置 SRMI MOD 目录'}
     message={view.message ||
-      'MOD 目录由 XXMI 配置决定。请先在 XXMI 中配置 SRMI importer，再回到本页。'}
+      '请先在 XXMI 中为当前游戏指定 MOD 目录，再重新读取。'}
     actionLabel="重新读取"
     onAction={() => void load(true)}
   />

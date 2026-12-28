@@ -20,7 +20,9 @@ import (
 )
 
 const (
-	WuWa = "wuwa"
+	WuWa    = "wuwa"
+	Genshin = "genshin"
+	ZZZ     = "zzz"
 )
 
 type Endpoint struct {
@@ -36,12 +38,32 @@ type Spec struct {
 	ClientDir, ClientExe, Entry, ServerDir, Line string
 	Services                                     []string
 	Endpoints                                    []Endpoint
+	Channel, Label                               string
 }
 
 var catalog = []Spec{
 	{WuWa, "鸣潮", "Wuthering Waves", "zizzy", "WWMI",
 		"Clients/CN-4.0", "Client/Binaries/Win64/Client-Win64-Shipping.exe", "Client/Binaries/Win64/helios_launcher.exe", "Server/zizzy-current", "4.0",
-		[]string{"zizzy-cfgsv.exe", "zizzy-loginsv.exe", "zizzy-gamesv.exe"}, []Endpoint{{"配置", "TCP", 5500, 0}, {"登录", "TCP", 10001, 1}, {"游戏", "UDP", 13100, 2}}},
+		[]string{"zizzy-cfgsv.exe", "zizzy-loginsv.exe", "zizzy-gamesv.exe"}, []Endpoint{{"配置", "TCP", 5500, 0}, {"登录", "TCP", 10001, 1}, {"游戏", "UDP", 13100, 2}}, "live", "正式版 4.0"},
+	genshinSpec("live", "正式版 7.3", "7.3", "Clients/CN-7.3"),
+	genshinSpec("local", "原有版本 7.2", "7.2", "Genshin Impact Game"),
+	zzzSpec("live", "正式版 3.4", "3.4", "Clients/CN-3.4", "ZenlessZoneZero.exe", "Source/Cecilia-CN-3.4"),
+	zzzSpec("local", "原有测试版 3.5.1", "3.5.1", "Client/CNBetaWin", "ZenlessZoneZeroBeta.exe", "Source/Cecilia"),
+}
+
+const mongoPort = 27028
+
+func genshinSpec(channel, label, line, client string) Spec {
+	return Spec{Key: Genshin, Title: "原神", Folder: "Genshin Impact", Server: "AstaPS", Importer: "GIMI",
+		ClientDir: client, ClientExe: "YuanShen.exe", ServerDir: "Servers/AstaPS-" + line, Line: line, Channel: channel, Label: label,
+		Services:  []string{"mongod.exe", "java.exe"},
+		Endpoints: []Endpoint{{"登录", "TCP", 8088, 1}, {"游戏", "UDP", 22101, 1}, {"数据库", "TCP", mongoPort, 0}}}
+}
+
+func zzzSpec(channel, label, line, client, exe, server string) Spec {
+	return Spec{Key: ZZZ, Title: "绝区零", Folder: "ZZZ", Server: "Cecilia", Importer: "ZZMI", Entry: "cecilia-bootstrap.exe",
+		ClientDir: client, ClientExe: exe, ServerDir: server, Line: line, Channel: channel, Label: label,
+		Services: []string{"cecilia.exe"}, Endpoints: []Endpoint{{"登录", "TCP", 12401, 0}, {"游戏", "TCP", 20501, 0}}}
 }
 
 func Lookup(id string) (Spec, error) {
@@ -78,7 +100,7 @@ func Resolve(id string) (Layout, error) {
 	if err != nil {
 		return Layout{}, err
 	}
-	return layout(s, root, xxmi, data), nil
+	return layout(s, root, xxmi, data).selected()
 }
 
 // Roots can also discover GameLab when the Star Rail game path is not set.
@@ -206,6 +228,9 @@ func sameFile(a, b string) bool {
 var wuVersion = regexp.MustCompile("^ManifestResource_([0-9]+\\.[0-9]+\\.[0-9]+)\\.txt$")
 
 func (l Layout) Version() string {
+	if l.Key == Genshin || l.Key == ZZZ {
+		return l.hoyoVersion()
+	}
 	switch l.Key {
 	case WuWa:
 		// A beta also has a 4.0.x resource manifest. Only an installed LIVE
@@ -257,11 +282,20 @@ func versionCompare(a, b string) int {
 }
 
 func (l Layout) CheckClient(version string) error {
+	if l.installing() {
+		return errors.New("客户端文件未完整校验，可切换至已安装的本地版本")
+	}
 	if !isFile(filepath.Join(l.Client, l.ClientExe)) {
 		return fmt.Errorf("缺少私服客户端 %s，请检查挂载盘和游戏目录", filepath.Base(l.ClientExe))
 	}
 	if version != l.Line && (!strings.HasPrefix(version, l.Line+".")) {
 		return fmt.Errorf("客户端版本未匹配 %s，已阻止启动", l.Line)
+	}
+	if l.Key != WuWa {
+		if !l.validEdition(version) {
+			return errors.New("客户端与所选服务端版本不一致")
+		}
+		return nil
 	}
 	required := []string{l.Entry}
 	switch l.Key {
@@ -291,5 +325,12 @@ func (l Layout) Installation(ctx context.Context) ([]core.Installation, error) {
 	if !info.Mode().IsRegular() || info.Size() == 0 {
 		return nil, errors.New("客户端程序无效")
 	}
-	return []core.Installation{{ID: l.Key + "-private", GameID: l.Key, Root: l.Client, Executable: path, Version: l.Version()}}, ctx.Err()
+	if l.installing() {
+		return nil, nil
+	}
+	id := l.Key + "-private"
+	if l.Channel == "local" {
+		id += "-local"
+	}
+	return []core.Installation{{ID: id, GameID: l.Key, Root: l.Client, Executable: path, Version: l.Version()}}, ctx.Err()
 }

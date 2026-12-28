@@ -14,6 +14,7 @@ import (
 )
 
 const upstream = "https://git.xeondev.com/CoLynch/zizzy.git"
+const ceciliaUpstream = "https://git.xeondev.com/CovenantOfDayat/zinni.git"
 
 var revision = regexp.MustCompile("^[a-f0-9]{40}$")
 
@@ -36,25 +37,36 @@ func (l Layout) update(ctx context.Context, apply bool) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	if l.Key != WuWa {
+	if l.Channel != "live" {
+		return "", errors.New("已保留本机版本，不执行跨版本更新")
+	}
+	if l.Key == Genshin {
+		return l.updateAsta(ctx, apply)
+	}
+	source, branch, compiler := upstream, "master", "0.16.0"
+	backupDirs := []string{"state", "account", "player", "assets/BinData", "zig-out/bin"}
+	if l.Key == ZZZ {
+		source, branch, compiler = ceciliaUpstream, "prod-3.4.0-cn", "0.17.1"
+		backupDirs = []string{"cecilia-storage", "zig-out/bin", "defaults"}
+	} else if l.Key != WuWa {
 		return "", errors.New("当前游戏不支持更新")
 	}
 	git := func(args ...string) (string, error) { return tool(ctx, l.ServerPath, "git", args...) }
 	origin, e := git("remote", "get-url", "origin")
-	if e != nil || origin != upstream {
-		return "", errors.New("请确认 Git 可用且服务端来源为 zizzy 上游")
+	if e != nil || origin != source {
+		return "", errors.New("请确认 Git 可用且服务端来源为 " + l.Server + " 对应上游")
 	}
 	head, e := git("rev-parse", "HEAD")
 	if e != nil || !revision.MatchString(head) {
 		return "", errors.New("无法确定本地版本")
 	}
-	out, e := git("ls-remote", "--exit-code", upstream, "refs/heads/master")
+	out, e := git("ls-remote", "--exit-code", source, "refs/heads/"+branch)
 	next, _, _ := strings.Cut(out, "\t")
 	if e != nil || !revision.MatchString(next) {
-		return "", errors.New("无法检查 zizzy 更新，请检查网络与 Git")
+		return "", errors.New("无法检查 " + l.Server + " 更新，请检查网络与 Git")
 	}
 	if head == next {
-		return "已与上游 master 同步 · " + head[:8], nil
+		return "已与上游 " + branch + " 同步 · " + head[:8], nil
 	}
 	if !apply {
 		return "可用版本 " + head[:8] + " → " + next[:8] + "，更新将编译上游源码", nil
@@ -64,6 +76,9 @@ func (l Layout) update(ctx context.Context, apply bool) (string, error) {
 		return "", e
 	}
 	defer unlock()
+	if e = l.current(); e != nil {
+		return "", e
+	}
 	if e = l.idle(); e != nil {
 		return "", e
 	}
@@ -71,42 +86,54 @@ func (l Layout) update(ctx context.Context, apply bool) (string, error) {
 		return "", errors.New("请先退出游戏")
 	}
 	clean := func() bool {
-		branch, a := git("branch", "--show-current")
+		currentBranch, a := git("branch", "--show-current")
 		status, b := git("status", "--porcelain", "--untracked-files=all")
 		current, c := git("rev-parse", "HEAD")
-		return a == nil && b == nil && c == nil && current == head && branch == "master" && status == ""
+		return a == nil && b == nil && c == nil && current == head && currentBranch == branch && status == ""
 	}
 	if !clean() {
-		return "", errors.New("仅可更新干净的 master 工作树")
+		return "", errors.New("仅可更新干净的 " + branch + " 工作树")
 	}
-	zig := filepath.Join(l.Work, "Tools", "zig-x86_64-windows-0.16.0", "zig.exe")
-	if v, err := tool(ctx, l.Work, zig, "version"); err != nil || v != "0.16.0" {
-		return "", errors.New("需要 Zig 0.16.0")
+	zig := filepath.Join(l.Work, "Tools", "zig-x86_64-windows-"+compiler, "zig.exe")
+	if v, err := tool(ctx, l.Work, zig, "version"); err != nil || v != compiler {
+		return "", errors.New("需要 Zig " + compiler)
 	}
-	if _, e = git("fetch", "--no-tags", upstream, "refs/heads/master"); e != nil {
+	if _, e = git("fetch", "--no-tags", source, "refs/heads/"+branch); e != nil {
 		return "", errors.New("拉取失败，保留当前版本")
+	}
+	if fetched, err := git("rev-parse", "FETCH_HEAD"); err != nil || fetched != next {
+		return "", errors.New("上游版本已变更，请重新检查")
 	}
 	if _, e = git("merge-base", "--is-ancestor", head, next); e != nil {
 		return "", errors.New("上游无法快进，请检查版本")
 	}
-	readme, e := git("show", next+":README.md")
-	if e != nil || !strings.Contains(readme, "targeting "+l.Line+" LIVE") || !strings.Contains(readme, "Zig 0.16.0") {
-		return "", errors.New("上游版本或构建工具已变化，停止更新")
+	if l.Key == ZZZ {
+		cfg, a := git("show", next+":defaults/cecilia.zon")
+		tools, b := git("show", next+":build.zig.zon")
+		tag := ceciliaTag.FindStringSubmatch(cfg)
+		if a != nil || b != nil || len(tag) != 2 || tag[1] != "CNPRODWin"+l.Line+".0" || !strings.Contains(tools, `.minimum_zig_version = "`+compiler+`"`) {
+			return "", errors.New("Cecilia 上游版本或构建工具已变化，停止更新")
+		}
+	} else {
+		readme, e := git("show", next+":README.md")
+		if e != nil || !strings.Contains(readme, "targeting "+l.Line+" LIVE") || !strings.Contains(readme, "Zig "+compiler) {
+			return "", errors.New("上游版本或构建工具已变化，停止更新")
+		}
 	}
-	if changes, err := git("diff", "--name-only", head, next, "--", "state/player", "state/account", "player", "account", "assets/BinData", "zig-out"); err != nil || changes != "" {
+	if changes, err := git("diff", "--name-only", head, next, "--", "state/player", "state/account", "player", "account", "assets/BinData", "zig-out", "cecilia-storage"); err != nil || changes != "" {
 		return "", errors.New("上游涉及存档或数据目录，停止更新")
 	}
 	dest := filepath.Join(l.Work, "Ops", "Backups")
 	if e = os.MkdirAll(dest, 0700); e != nil {
 		return "", e
 	}
-	backup, e := os.MkdirTemp(dest, "zizzy-"+head[:8]+"-")
+	backup, e := os.MkdirTemp(dest, l.Server+"-"+head[:8]+"-")
 	if e != nil {
 		return "", e
 	}
-	for _, rel := range []string{"state", "account", "player", "assets/BinData", "zig-out/bin"} {
+	for _, rel := range backupDirs {
 		p := filepath.Join(l.ServerPath, rel)
-		if _, err := os.Stat(p); os.IsNotExist(err) && (rel == "account" || rel == "player") {
+		if _, err := os.Stat(p); os.IsNotExist(err) && (rel == "account" || rel == "player" || rel == "cecilia-storage") {
 			continue
 		}
 		if e = os.CopyFS(filepath.Join(backup, rel), os.DirFS(p)); e != nil {

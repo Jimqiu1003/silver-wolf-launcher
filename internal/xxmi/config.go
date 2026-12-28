@@ -37,6 +37,21 @@ var ErrPathInvalid = errors.New("XXMI importer 目录不可用")
 //
 // 只声明用到的字段：XXMI 有 9 个包、每个 importer 几十项设置，
 // 全部建模既无必要也会随上游更新而失效。
+type ImporterProfile struct {
+	ImporterFolder string `json:"importer_folder"`
+	GameFolder     string `json:"game_folder"`
+	Game           string `json:"game"`
+	Launch         string `json:"game_launch"`
+	Custom         string `json:"custom_launch"`
+	PreEnabled     bool   `json:"run_pre_launch_enabled"`
+	PreLaunch      string `json:"run_pre_launch"`
+	PostEnabled    bool   `json:"run_post_load_enabled"`
+	ExtraEnabled   bool   `json:"extra_libraries_enabled"`
+	Extra          string `json:"extra_libraries"`
+	UseOptions     bool   `json:"use_launch_options"`
+	Options        string `json:"launch_options"`
+}
+
 type rawConfig struct {
 	Packages struct {
 		Packages map[string]struct {
@@ -50,13 +65,7 @@ type rawConfig struct {
 		} `json:"packages"`
 	} `json:"Packages"`
 	Importers map[string]struct {
-		Importer struct {
-			ImporterFolder string `json:"importer_folder"`
-			GameFolder     string `json:"game_folder"`
-			Game           string `json:"game"`
-			Launch         string `json:"game_launch"`
-			Custom         string `json:"custom_launch"`
-		} `json:"Importer"`
+		Importer ImporterProfile `json:"Importer"`
 	} `json:"Importers"`
 }
 
@@ -65,6 +74,8 @@ type rawConfig struct {
 // 这是**运行时唯一权威**：每次启动都从配置文件重新解析，
 // 缓存只用于展示上一次的值与排障，不参与决策（ADR-012 §决策 4、7）。
 type Resolved struct {
+	// Available only for local validation, never return launch commands to the UI.
+	Profile ImporterProfile `json:"-"`
 	// ConfigPath 配置文件完整路径。
 	ConfigPath string
 	// LauncherRoot 配置文件所在目录，即 importer_folder 的相对基准。
@@ -132,13 +143,7 @@ func Resolve(configPath, importerKey string) (Resolved, error) {
 
 	// importer 名大小写不敏感：配置里是 SRMI，调用方可能传 srmi
 	var entry struct {
-		Importer struct {
-			ImporterFolder string `json:"importer_folder"`
-			GameFolder     string `json:"game_folder"`
-			Game           string `json:"game"`
-			Launch         string `json:"game_launch"`
-			Custom         string `json:"custom_launch"`
-		} `json:"Importer"`
+		Importer ImporterProfile `json:"Importer"`
 	}
 	found := false
 	for k, v := range rc.Importers {
@@ -169,6 +174,7 @@ func Resolve(configPath, importerKey string) (Resolved, error) {
 	}
 
 	res := Resolved{
+		Profile:      entry.Importer,
 		ConfigPath:   absConfig,
 		LauncherRoot: filepath.Dir(absConfig),
 		ImporterRoot: root,

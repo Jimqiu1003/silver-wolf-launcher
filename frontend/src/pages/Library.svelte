@@ -250,13 +250,14 @@
   /* ── 卡片网格 ─────────────────────────────────────────── */
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 212px), 1fr));
     gap: var(--layout-card-gap);
   }
 
   /* 整张卡是一个按钮：键盘可直达，不需要在卡里再塞焦点目标 */
   .card {
     display: flex;
+    min-width: 0;
     flex-direction: column;
     gap: 0;
     padding: 0;
@@ -282,9 +283,11 @@
 
   .card-body {
     display: flex;
+    width: 100%;
+    box-sizing: border-box;
     flex-direction: column;
     gap: var(--space-2);
-    padding: var(--space-4);
+    padding: var(--space-3);
   }
 
   .card-top {

@@ -41,18 +41,20 @@ async function call<T>(method: string, ...args: unknown[]): Promise<T> {
 }
 
 export interface LabStatus {
+  channel: string; serverVersion: string; canImport: boolean; canUpdate: boolean; launchIssue: string
+  editions: { id: string; label: string; client: string; version: string; installing: boolean }[]
   server: string; version: string; line: string; dir: string; client: string; importer: string
   phase: string; message: string; serverIssue: string; clientIssue: string; modIssue: string
   gamePID: number; localConnection: boolean
   ports: { role: string; protocol: string; port: number; verified: boolean; conflict: boolean; pid: number }[] | null
 }
 export interface LabPlayer {
-  name: string; uid: string; level: string; items: { id: string; count: string }[] | null
+  name: string; uid: string; level: string; items: { id: string; count: string; name?: string; kind?: string }[] | null
 }
 export const api = {
   labStatus: (id: string) => call<LabStatus>('LabStatus', id),
-  labAction: (id: string, op: string) => call<string>('LabAction', id, op),
-  labPlayers: (id: string) => call<LabPlayer[]>('LabPlayers', id),
+  labAction: (id: string, op: string, channel = '') => call<string>('LabAction', id, op, channel),
+  labPlayers: (id: string, channel = '') => call<LabPlayer[]>('LabPlayers', id, channel),
   labMods: (id: string) => call<ModsView>('LabMods', id),
   toggleLabMod: (id: string, path: string, enabled: boolean) => call<string>('ToggleLabMod', id, path, enabled),
   async browse(title: string, type: 'folder' | 'image' | 'dll' = 'folder') {

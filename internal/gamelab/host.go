@@ -16,6 +16,7 @@ import (
 )
 
 type run struct {
+	Channel  string     `json:"channel"`
 	Host     identity   `json:"host"`
 	Children []identity `json:"children"`
 	Phase    string     `json:"phase"`
@@ -32,6 +33,15 @@ func (l Layout) readRun() (run, error) {
 	var r run
 	if err != nil || json.Unmarshal(b, &r) != nil || len(r.Nonce) != 32 {
 		return r, errors.New("无法核对服务端会话文件")
+	}
+	if _, err := hex.DecodeString(r.Nonce); err != nil {
+		return r, errors.New("服务端会话标识无效")
+	}
+	if r.Channel != l.Channel && !(l.Key == WuWa && r.Channel == "") {
+		if r.active() && r.Host.alive() {
+			return run{}, errors.New("其他版本的服务端正在运行，请刷新")
+		}
+		return run{Phase: "idle"}, nil
 	}
 	if r.active() && !r.Host.alive() {
 		return run{Phase: "failed", Message: "管理进程已退出，请检查端口和最后的日志"}, nil
@@ -101,7 +111,11 @@ func (l Layout) idle() error {
 		return err
 	}
 	{
-		processes, err := proc.FindByName(l.Services...)
+		names := l.Services
+		if l.Key == Genshin {
+			names = names[:1]
+		} // Other Java processes may belong to unrelated applications.
+		processes, err := proc.FindByName(names...)
 		if err != nil {
 			return err
 		}
@@ -115,7 +129,7 @@ func (l Layout) idle() error {
 // Host owns a single game's children independently of Wails. It is the only
 // process allowed to signal them. The stop request contains no PID or command.
 func Host(args []string) error {
-	if len(args) != 2 {
+	if len(args) != 3 {
 		return errors.New("无效启动参数")
 	}
 	nonce, err := hex.DecodeString(args[1])
@@ -131,11 +145,20 @@ func Host(args []string) error {
 		return err
 	}
 	defer release()
+	if err = l.current(); err != nil {
+		return err
+	}
+	if args[2] != l.Channel {
+		return errors.New("启动前版本选择已变更")
+	}
+	if err = l.pinEdition(); err != nil {
+		return err
+	}
 	id, err := identify(os.Getpid())
 	if err != nil {
 		return err
 	}
-	r := run{Host: id, Nonce: args[1], Started: time.Now()}
+	r := run{Host: id, Channel: l.Channel, Nonce: args[1], Started: time.Now()}
 	defer os.Remove(l.stopPath(r.Nonce))
 	book, err := l.openLog()
 	if err != nil {
@@ -152,6 +175,9 @@ func Host(args []string) error {
 	}
 	plans, problem := l.plan()
 	if problem == nil {
+		problem = l.verifyPlan(plans)
+	}
+	if problem == nil {
 		problem = l.idle()
 	}
 	var children []*child
@@ -165,15 +191,23 @@ func Host(args []string) error {
 		if err != nil {
 			return err
 		}
+		if l.Key == Genshin && i == 1 {
+			return publish("starting", "正在加载 AstaPS 本地资源，首次启动可能需要几分钟")
+		}
 		return publish("starting", fmt.Sprintf("%s 已启动，等待本机接口", plans[i].name))
 	}
 	if problem == nil {
-		for i := range l.Services {
+		for i := range plans {
 			if l.requested(r) {
 				break
 			}
 			if problem = start(i); problem != nil {
 				break
+			}
+			if i == 0 && l.Key == Genshin {
+				if problem = l.waitMongo(r, children[0]); problem != nil {
+					break
+				}
 			}
 		}
 	}
@@ -230,6 +264,9 @@ func Host(args []string) error {
 }
 
 func (l Layout) Start(ctx context.Context) error {
+	if e := l.current(); e != nil {
+		return e
+	}
 	if _, err := l.plan(); err != nil {
 		return err
 	}
@@ -291,12 +328,24 @@ func (l Layout) Start(ctx context.Context) error {
 }
 
 func (l Layout) Stop(ctx context.Context) error {
+	if e := l.current(); e != nil {
+		return e
+	}
 	r, err := l.readRun()
 	if err != nil {
 		return err
 	}
 	if !r.active() {
 		return errors.New("当前没有由银狼管理的服务端")
+	}
+	if r.Phase == "ready" {
+		// A cold start may be cancelled, but once ready do not stop the
+		// server between the final ownership check and the client appearing.
+		release, e := exclusive(filepath.Join(l.Data, "launch.lock"))
+		if e != nil {
+			return errors.New("正在启动客户端，请稍后再停止服务端")
+		}
+		defer release()
 	}
 	if l.privateGameMayRun() {
 		return errors.New("请先正常退出游戏，避免损坏存档")
