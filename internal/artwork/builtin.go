@@ -51,8 +51,8 @@ func renderSVG(gameID string, kind Kind, w, h int) string {
 	if gameID == "hsr" {
 		accent = accents[0]
 	}
-	if kind == KindHero {
-		return orbitCover(glyph(gameID), accent, w, h)
+	if kind == KindHero || gameID == "hsr" {
+		return orbitCover(glyph(gameID), accent, kind, w, h)
 	}
 	vec := gradientVectors[pick("vec:"+gameID, len(gradientVectors))]
 	base := tokenBaseBG
@@ -133,9 +133,14 @@ func pick(key string, n int) int {
 }
 
 // orbitCover 的焦点在横向 74%、纵向 40% 处，适配桌面窗口的宽屏裁切。
-func orbitCover(label, accent string, w, h int) string {
+func orbitCover(label, accent string, kind Kind, w, h int) string {
+	view := "0 0 1280 720"
+	if kind == KindCard {
+		// 游戏库对竖版素材做居中宽屏裁切，保持星球和轨道在卡片中心。
+		view = "600 -178 690 920"
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 1280 720">
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="%s" role="img">
 <title>%s</title><defs>
 <radialGradient id="sky" cx=".72" cy=".38" r=".56">
 <stop stop-color="%s"/><stop offset="1" stop-color="%s"/></radialGradient>
@@ -144,8 +149,12 @@ func orbitCover(label, accent string, w, h int) string {
 <stop offset=".91" stop-color="%s"/><stop offset=".99" stop-color="%s"/></radialGradient>
 <linearGradient id="ring"><stop stop-color="%s" stop-opacity=".08"/>
 <stop offset=".48" stop-color="%s"/><stop offset="1" stop-color="%s" stop-opacity=".3"/></linearGradient>
-</defs>`, w, h, label, accent, tokenBaseBG, tokenBaseBG, tokenSurface, accent, tokenText, accent, tokenText, accent)
-	b.WriteString(`<path fill="url(#sky)" d="M0 0h1280v720H0z"/>`)
+</defs>`, w, h, view, label, accent, tokenBaseBG, tokenBaseBG, tokenSurface, accent, tokenText, accent, tokenText, accent)
+	if kind == KindCard {
+		b.WriteString(`<rect x="600" y="-178" width="690" height="920" fill="url(#sky)"/>`)
+	} else {
+		b.WriteString(`<path fill="url(#sky)" d="M0 0h1280v720H0z"/>`)
+	}
 	fmt.Fprintf(&b, `<g fill="%s">`, tokenText)
 	// 固定序列让启动与切换时的星空位置一致。
 	for i := 1; i <= 170; i++ {

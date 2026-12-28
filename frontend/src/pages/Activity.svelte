@@ -11,7 +11,6 @@
   onMount(load)
 </script>
 
-<h1>活动</h1>
 {#if !history}
   <StateBlock state="loading" title="正在读取活动记录" />
 {:else if history.state === 'error' || history.state === 'unknown'}
@@ -20,7 +19,7 @@
   <StateBlock state="empty" title="暂无活动记录" message={history.message} actionLabel="刷新" onAction={load} />
 {:else}
   <section class="panel" aria-label="操作记录">
-    <div class="panel-title">操作记录 <button class="quiet" on:click={load}>刷新</button></div>
+    <div class="panel-title"><h2>操作记录</h2><button class="quiet" on:click={load}>刷新</button></div>
     <ol>
       {#each history.value as entry (entry.id)}
         <li>
@@ -34,6 +33,13 @@
 {/if}
 
 <style>
-  li { display: flex; flex-wrap: wrap; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--color-border); }
-  time { margin-left: auto; }
+  ol { list-style: none; padding: 0; margin: 0; }
+  li { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center;
+    gap: var(--space-4); padding: 14px var(--layout-panel-pad); overflow-wrap: anywhere; }
+  li + li { border-top: 1px solid var(--color-border); }
+  time, .muted { font-size: var(--text-control); }
+  @container workspace (max-width: 600px) {
+    li { grid-template-columns: minmax(0,1fr) auto; row-gap: 4px; }
+    time { grid-column: 1 / -1; }
+  }
 </style>

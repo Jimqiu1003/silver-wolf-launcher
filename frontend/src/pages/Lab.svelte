@@ -5,6 +5,7 @@
   import NavIcon from '../shell/NavIcon.svelte'
   import StateBlock from '../components/StateBlock.svelte'
   import LabInventory from '../components/LabInventory.svelte'
+  import { preferMods, gamePreference, clientStarted } from '../lib/preferences'
 
   export let gameId: string
   export let title: string
@@ -28,7 +29,11 @@
     mods:'正在启动游戏和 MOD…', launch:'正在启动游戏…',
   }
   function perform(op: string, channel: string) {
-    return gameId === 'wuwa' ? api.labAction(gameId, op) : api.labAction(gameId, op, channel)
+    if (op === 'mods' || op === 'launch') {
+      const { seconds } = gamePreference(gameId)
+      if (seconds !== 60) return api.labLaunch(gameId,channel,op === 'mods',seconds)
+    }
+    return channel ? api.labAction(gameId, op, channel) : api.labAction(gameId, op)
   }
   const labels: Record<string,string> = {
     idle: '已停止', starting: '启动中', ready: '运行中', stopping: '关闭中',
@@ -47,7 +52,7 @@
         logs = logError = ''
         if (!busy.startsWith('select-')) notice = ''
         if (modChoice !== next.channel) {
-          mods = gameId === 'genshin' || (gameId === 'zzz' && !next.modIssue)
+          mods = preferMods(gameId, !next.modIssue)
           modChoice = next.channel
         }
       }
@@ -88,6 +93,13 @@
         }
       } else {
         const result = await perform(op, channel)
+        if ((op === 'launch' || op === 'mods') && current === session && !disposed) {
+          try { await clientStarted() } catch (e) {
+            failed = true
+            notice = '已检测到游戏，窗口操作失败，' + errText(e)
+            return
+          }
+        }
         if (current === session || op.startsWith('select-')) notice = result
         if (op === 'update' || op.startsWith('select-') || op === 'import') players = undefined
       }
@@ -121,8 +133,8 @@
   <StateBlock state="loading" title="正在检查本机环境"/>
 {:else}
   {#if s.editions?.length > 1}
-    <div class="edition-bar">
-      <div class="actions choices" role="group" aria-label="游戏版本">
+    <div class="edition-bar page-tools">
+      <div class="segments choices" role="group" aria-label="游戏版本">
         {#each s.editions as ed}
           <button aria-pressed={ed.id === s.channel} disabled={locked} title={ed.client}
             on:click={() => ed.id !== s?.channel && act('select-' + ed.id)}>
@@ -131,13 +143,13 @@
           </button>
         {/each}
       </div>
-      <span class="muted">{!stopped || s.gamePID ? '退出游戏并停服后可切换' : '每个版本独立保存存档和日志'}</span>
+      <span class="muted">{!stopped || s.gamePID ? '退出游戏并停服后可切换' : gameId==='wuwa' ? '两个客户端共用本地服务端和存档' : '每个版本独立保存存档和日志'}</span>
     </div>
   {/if}
   {#if !server}
     <GameHero {gameId} gameName={title} versionLabel={s.version ? '版本 ' + s.version : currentEdition?.installing ? '未完整安装' : '版本未知'}
       detail={s.server + ' · 本机私服'} hint={s.client}>
-      <div class="launch actions">
+      <div class="hero-actions">
         {#if s.gamePID}
           <button disabled={!!busy} on:click={() => act('close')}>退出游戏</button>
         {:else}
@@ -247,43 +259,39 @@
   .actions { flex-wrap:wrap; }
   .edition-bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
   .edition-bar, .check, .version, .mod-mode { font-size:12px; font-variant-numeric:tabular-nums; }
-  .choices { gap:4px; }
-  .choices button { min-height:34px; background:transparent; color:var(--muted); border-color:transparent; }
-  .choices button[aria-pressed=true] { border-color:var(--line); background:var(--accent-soft); color:var(--text); opacity:1; }
   .choices button span { color:var(--muted); font-size:11px; }
-  .choices button:hover:not(:disabled) { border-color:var(--line); color:var(--text); }
-  button { font-size:12px; padding:6px 11px; white-space:nowrap; gap:6px; }
-  .launch { margin:24px 0 10px; gap:20px; }
-  .launch button { padding:11px 26px; font-size:15px; }
+  button { font-size:var(--text-control); padding:6px 11px; white-space:nowrap; gap:6px; }
   label { cursor:pointer; font-size:13px; }
   input { accent-color:var(--accent); margin:0; width:16px; height:16px; }
-  .reason, .path, .endpoint { font-size:12px; color:var(--muted); }
+  .path, .endpoint { font-size:12px; color:var(--muted); }
   .conditions, .feedback, .saves { font-size:13px; overflow-wrap:anywhere; }
-  .row { display:grid; align-items:center; grid-template-columns:72px minmax(0,1fr) auto; gap:12px; margin:0 18px; padding:12px 0; }
+  .row { display:grid; align-items:center; grid-template-columns:72px minmax(0,1fr) auto; gap:12px; margin:0 var(--layout-panel-pad); padding:12px 0; }
   .row + .row, .tools, .saves, .log { border-top:1px solid var(--line); }
   .path { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; user-select:text; }
   .warn { color:var(--warn); }
-  .panel-title { padding:10px 18px; flex-wrap:wrap; text-transform:none; letter-spacing:normal; }
+  .panel-title { row-gap: var(--space-2); }
   h2 { font-size:15px; color:var(--text); }
   .ports { display:grid; grid-template-columns:repeat(auto-fit,minmax(206px,1fr)); padding:16px 0; }
-  article { padding:0 18px; }
+  article { padding:0 var(--layout-panel-pad); }
   article + article { border-left:1px solid var(--line); }
   .endpoint { display:flex; justify-content:space-between; margin-top:6px; font-variant-numeric:tabular-nums; }
-  .tools { padding:10px 18px; }
+  .tools { padding:10px var(--layout-panel-pad); }
   .check { margin-left:auto; }
-  .feedback { padding:10px 18px; }
-  .saves { padding:14px 18px; }
-  .log { max-height:340px; user-select:text; }
+  .feedback { padding:10px var(--layout-panel-pad); }
+  .saves { padding:14px var(--layout-panel-pad); }
+  .log { max-height:340px; user-select:text; background: var(--color-input-bg); border-radius: 0 0 var(--radius-card) var(--radius-card); }
+  .row > div { min-width: 0; }
+  .edition-bar .muted { font-size: var(--text-sm); }
   @media (max-height:800px) {
-    .launch { margin:14px 0 8px; }
-    .launch button { padding:9px 22px; }
     .row { padding:8px 0; }
     .ports { padding:12px 0; }
   }
-  @media (max-width:900px) {
+  @container workspace (max-width:710px) {
     .ports { grid-template-columns:1fr; gap:10px; }
     article { display:flex; justify-content:space-between; }
+    article + article { border-left: 0; }
     .endpoint { gap:20px; margin-top:0; }
     .check { margin-left:0; }
+    .row { grid-template-columns: 56px minmax(0,1fr) auto; gap: 8px; }
   }
 </style>

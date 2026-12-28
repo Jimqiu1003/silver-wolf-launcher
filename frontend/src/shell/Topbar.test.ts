@@ -7,8 +7,18 @@ afterEach(cleanup)
 describe('Topbar', () => {
   it('渲染页面标题', () => {
     const { container } = render(Topbar, { props: { title: '总览' } })
-    // 顶栏标题是位置指示，不是 h1：页面自己拥有 h1（见组件内注释）
+    // 总览的一级标题由游戏封面提供。
     expect(container.querySelector('.title')?.textContent).toBe('总览')
+  })
+
+  it('次级页面共用一个一级标题，任务中心可用键盘定位', async () => {
+    const page = render(Topbar, { props: { activeRoute: 'mods', title: 'MOD 管理', subtitle:'绝区零' } })
+    expect(screen.getByRole('heading', { level:1, name:'MOD 管理' })).toBeTruthy()
+    expect(screen.getByText('绝区零')).toBeTruthy()
+    await page.rerender({activeRoute:'tasks',title:'任务中心'})
+    expect(screen.getByRole('heading',{level:1}).id).toBe('task-center-heading')
+    await page.rerender({activeRoute:'dashboard',title:'总览'})
+    expect(screen.queryByRole('heading',{level:1})).toBeNull()
   })
 
   it('有副标题时一起渲染', () => {

@@ -42,6 +42,7 @@ type ImporterProfile struct {
 	GameFolder     string `json:"game_folder"`
 	Game           string `json:"game"`
 	Launch         string `json:"game_launch"`
+	ProcessTimeout int    `json:"process_timeout"`
 	Custom         string `json:"custom_launch"`
 	PreEnabled     bool   `json:"run_pre_launch_enabled"`
 	PreLaunch      string `json:"run_pre_launch"`
@@ -50,6 +51,40 @@ type ImporterProfile struct {
 	Extra          string `json:"extra_libraries"`
 	UseOptions     bool   `json:"use_launch_options"`
 	Options        string `json:"launch_options"`
+}
+
+type importerEntry struct {
+	Importer ImporterProfile `json:"Importer"`
+	Migoto   json.RawMessage `json:"Migoto"`
+}
+
+// Display-only options may differ across XXMI versions. Ignore an unrecognised
+// value rather than making the entire preset unusable or exposing raw text.
+type DisplayOptions struct {
+	Input        *bool  `json:"input"`
+	Mute         *bool  `json:"mute_warnings"`
+	ClearUnknown *bool  `json:"clear_unknown_settings"`
+	Managed      *bool  `json:"manage_xxmi_dll_config"`
+	InputMode    string `json:"input_disable_mode"`
+	LogLevel     string `json:"log_level"`
+}
+
+func displayOptions(data json.RawMessage) *DisplayOptions {
+	var v *DisplayOptions
+	if len(data) == 0 || json.Unmarshal(data, &v) != nil || v == nil {
+		return nil
+	}
+	switch v.InputMode {
+	case "MODS", "ALL":
+	default:
+		v.InputMode = ""
+	}
+	switch v.LogLevel {
+	case "DISABLED", "ERROR", "WARNING", "INFO", "DEBUG":
+	default:
+		v.LogLevel = ""
+	}
+	return v
 }
 
 type rawConfig struct {
@@ -64,9 +99,7 @@ type rawConfig struct {
 			SkippedVersion string `json:"skipped_version"`
 		} `json:"packages"`
 	} `json:"Packages"`
-	Importers map[string]struct {
-		Importer ImporterProfile `json:"Importer"`
-	} `json:"Importers"`
+	Importers map[string]importerEntry `json:"Importers"`
 }
 
 // Resolved 是解析结果。
@@ -76,6 +109,7 @@ type rawConfig struct {
 type Resolved struct {
 	// Available only for local validation, never return launch commands to the UI.
 	Profile ImporterProfile `json:"-"`
+	Display *DisplayOptions `json:"-"`
 	// ConfigPath 配置文件完整路径。
 	ConfigPath string
 	// LauncherRoot 配置文件所在目录，即 importer_folder 的相对基准。
@@ -142,9 +176,7 @@ func Resolve(configPath, importerKey string) (Resolved, error) {
 	}
 
 	// importer 名大小写不敏感：配置里是 SRMI，调用方可能传 srmi
-	var entry struct {
-		Importer ImporterProfile `json:"Importer"`
-	}
+	var entry importerEntry
 	found := false
 	for k, v := range rc.Importers {
 		if strings.EqualFold(k, importerKey) {
@@ -175,6 +207,7 @@ func Resolve(configPath, importerKey string) (Resolved, error) {
 
 	res := Resolved{
 		Profile:      entry.Importer,
+		Display:      displayOptions(entry.Migoto),
 		ConfigPath:   absConfig,
 		LauncherRoot: filepath.Dir(absConfig),
 		ImporterRoot: root,

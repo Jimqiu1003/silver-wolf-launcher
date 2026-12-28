@@ -207,25 +207,31 @@
 </section>
 
 <style>
-  .review { margin: 16px 0; }
   .record { display:grid; grid-template-columns: 160px 135px 1fr; gap:10px; padding:6px 0; line-height:1.55; }
   .record strong[data-tone="ok"] { color:var(--ok); }
-  @media (max-width: 860px) { .record { grid-template-columns:1fr 1fr; } .record span { grid-column:1 / -1; } }
   label { display: grid; gap: 6px; min-width: 0; }
   input { width: 100%; min-width: 0; user-select: text; }
-  .head { margin-bottom: 24px; }
-  h3 { font-size: 26px; font-weight: 600; }
+  .head { margin: 0; }
+  h3 { font-size: var(--text-md); font-weight: var(--weight-semibold); }
   .sub { margin-top: 5px; font-size: 13px; }
 
   .grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
-    margin-bottom: 20px;
+    gap: var(--layout-card-gap);
   }
-  .body { padding: 16px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+  .body { padding: var(--layout-panel-pad); display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
   .rows { gap: 9px; }
-  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+  @container diagnostics (max-width: 720px) {
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid > :first-child { grid-column: 1 / -1; }
+    .record { grid-template-columns: minmax(0,1fr) auto; }
+    .record span { grid-column: 1 / -1; }
+  }
+  @container diagnostics (max-width: 480px) {
+    .grid { grid-template-columns: minmax(0,1fr); }
+  }
   .note { color: var(--muted); font-size: 12.5px; line-height: 1.6; }
   .warn { margin-top: 4px; color: var(--warn); font-size: 12px; }
 

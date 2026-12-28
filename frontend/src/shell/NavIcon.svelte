@@ -10,6 +10,7 @@
   export const ICON_PATHS: Record<string, string[]> = {
     // 游戏库：四宫格
     library: ['M4 4.5h6v6H4z', 'M14 4.5h6v6h-6z', 'M4 13.5h6v6H4z', 'M14 13.5h6v6h-6z'],
+    search: ['M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0z','M15.5 15.5 21 21'],
     // 下载：下箭头 + 承托
     downloads: ['M12 3.5v10', 'M8 9.5l4 4 4-4', 'M4 17.5h16', 'M4 17.5v3h16v-3'],
     // 更新：循环箭头

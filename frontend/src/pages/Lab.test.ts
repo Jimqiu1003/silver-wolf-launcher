@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte'
 import { afterEach, expect, it, vi } from 'vitest'
 import Lab from './Lab.svelte'
+import { defaults, savePreferences } from '../lib/preferences'
 import { api } from '../lib/api'
 import type { LabStatus } from '../lib/api'
 
@@ -9,11 +10,13 @@ vi.mock('../lib/api', () => ({
     artwork: vi.fn(),
     labStatus: vi.fn(async () => ({ version:'4.0.0', server:'zizzy', phase:'idle', clientIssue:'缺少入口', ports:null })),
     labAction: vi.fn(async () => '操作完成'),
+    labLaunch: vi.fn(async () => '已检测到客户端'),
+    afterLaunch: vi.fn(async () => {}),
     labPlayers: vi.fn(async () => [])
   },
   errText: String
 }))
-afterEach(() => { cleanup(); vi.clearAllMocks() })
+afterEach(() => { cleanup(); vi.clearAllMocks(); localStorage.clear() })
 it('keeps server controls available without a private client and reads saves on demand',async () => {
   render(Lab,{gameId:'wuwa',title:'鸣潮'})
   await screen.findByText('缺少入口')
@@ -103,6 +106,23 @@ it('limits rendered inventory rows and searches all entries across pages',async(
   expect(screen.getAllByRole('listitem')).toHaveLength(1)
   expect(screen.getByText('背包条目10445')).toBeTruthy()
   expect((screen.getByRole('button',{name:/正式版 3.4/}) as HTMLButtonElement).disabled).toBe(true)
+})
+
+it('uses the selected edition and game preference, and waits for successful launch before minimising',async()=>{
+  savePreferences({...defaults(),after:'minimise',games:{zzz:{seconds:90,mods:'off'},wuwa:{seconds:30,mods:'on'}}})
+  vi.mocked(api.labStatus).mockResolvedValue(localState())
+  vi.mocked(api.labLaunch).mockRejectedValueOnce(new Error('等待超时'))
+  render(Lab,{gameId:'zzz',title:'绝区零'})
+  const button = await screen.findByText('启动游戏')
+  expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false)
+  await fireEvent.click(button)
+  await screen.findByText(/等待超时/)
+  expect(api.labLaunch).toHaveBeenCalledWith('zzz','local',false,90)
+  expect(api.afterLaunch).not.toHaveBeenCalled()
+  await waitFor(()=>expect((button as HTMLButtonElement).disabled).toBe(false))
+  await fireEvent.click(button)
+  await waitFor(()=>expect(api.afterLaunch).toHaveBeenCalledWith('minimise'))
+  expect(api.afterLaunch).toHaveBeenCalledTimes(1)
 })
 
 it('lets the user cancel a cold start without enabling a channel switch or a second launch',async()=>{

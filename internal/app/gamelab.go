@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"silver-wolf-launcher/internal/adapters"
 	"silver-wolf-launcher/internal/core"
 	"silver-wolf-launcher/internal/gamelab"
@@ -30,7 +29,7 @@ func (l *Launcher) LabStatus(id string) (gamelab.Status, error) {
 }
 func checkedEdition(id, channel string) (gamelab.Layout, error) {
 	g, err := labGame(id)
-	if err == nil && g.Channel != channel && !(id == gamelab.WuWa && channel == "") {
+	if err == nil && g.Channel != channel {
 		return gamelab.Layout{}, errors.New("其他窗口已切换游戏版本，请刷新后重试")
 	}
 	return g, err
@@ -61,45 +60,28 @@ func (l *Launcher) LabPlayers(id, channel string) ([]gamelab.Player, error) {
 	}
 	return g.Players()
 }
-func (l *Launcher) LabMods(id string) uiview.ModsView {
-	g, err := labGame(id)
-	if err == nil {
-		dir, e := g.ModDirectory()
-		if e == nil {
-			return uiview.BuildMods(dir)
-		}
-		err = e
+func (l *Launcher) LabLaunch(id, channel string, withMods bool, seconds int) (string, error) {
+	g, err := checkedEdition(id, channel)
+	if err != nil {
+		return "", err
 	}
-	return uiview.ModsView{Field: uiview.NewUnavailable[uiview.ModsData](err.Error())}
+	msg, err := g.Launch(context.Background(), withMods, seconds)
+	if err == nil {
+		l.recordOperation(OpKindSessionStartPrivate, id, msg)
+	}
+	return msg, err
+}
+func (l *Launcher) LabMods(id string) uiview.ModsView {
+	return l.libraryView(id)
 }
 func (l *Launcher) ToggleLabMod(id, path string, enabled bool) (string, error) {
-	environmentMu.Lock()
-	defer environmentMu.Unlock()
-	g, e := labGame(id)
-	if e != nil {
-		return "", e
+	view := l.LabMods(id)
+	if !view.IsUsable() || view.Value.Library == nil {
+		return "", errors.New(view.Message)
 	}
-	dir, e := g.ModDirectory()
-	if e != nil {
-		return "", e
-	}
-	if !filepath.IsLocal(path) || path != filepath.Base(path) || path == "." {
-		return "", mods.ErrUnsafePath
-	}
-	scanner := mods.New(dir)
+	action := "disable"
 	if enabled {
-		_, e = scanner.Enable(path)
-	} else {
-		_, e = scanner.Disable(path)
+		action = "enable"
 	}
-	if e != nil {
-		return "", e
-	}
-	kind, msg := OpKindModDisable, "已停用 "
-	if enabled {
-		kind, msg = OpKindModEnable, "已启用 "
-	}
-	msg += mods.DisplayName(path)
-	l.recordOperation(kind, id, msg)
-	return msg, nil
+	return l.EditMods(id, mods.Edit{Revision: view.Value.Library.Revision, Action: action, Paths: []string{path}})
 }

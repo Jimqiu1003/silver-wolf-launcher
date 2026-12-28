@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../lib/api', () => ({
   api: {
     startPrivate: vi.fn(),
+    afterLaunch: vi.fn(async()=>{}),
     startOfficial: vi.fn(),
     stopServer: vi.fn(),
     sessionLog: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock('../lib/api', () => ({
 }))
 
 import Dashboard from './Dashboard.svelte'
+import { defaults, savePreferences } from '../lib/preferences'
 import { api } from '../lib/api'
 import type { GameEntry } from '../lib/view'
 
@@ -29,7 +31,7 @@ const stopServer = api.stopServer as unknown as ReturnType<typeof vi.fn>
 const artworkFn = api.artwork as unknown as ReturnType<typeof vi.fn>
 const activityFn = api.activity as unknown as ReturnType<typeof vi.fn>
 
-afterEach(cleanup)
+afterEach(()=>{cleanup();localStorage.clear();vi.mocked(api.afterLaunch).mockClear()})
 
 const GAME: GameEntry = {
   id: 'hsr',
@@ -244,6 +246,22 @@ describe('启动中心', () => {
     const priv = screen.getByRole('button', { name: '状态未知' }) as HTMLButtonElement
     expect(priv.disabled).toBe(true)
     expect(screen.getByText(/会话状态未知/)).toBeTruthy()
+  })
+
+  it('仅在当前会话确认目标游戏后处理一次窗口', async () => {
+    savePreferences({...defaults(),after:'close'})
+    const view = renderDash()
+    await fireEvent.click(screen.getByRole('button', { name: '启动私服' }))
+    await screen.findByText('已启动')
+    const running = {...baseState().running, game:true, gamePid:42, session:true, sessionMode:'private', sessionPid:77,sessionPhase:'running'}
+    await view.rerender({state:baseState({running})})
+    expect(api.afterLaunch).not.toHaveBeenCalled()
+    await view.rerender({state:baseState({running:{...running,launchedClient:true,sessionMode:'official'}})})
+    expect(api.afterLaunch).not.toHaveBeenCalled()
+    await view.rerender({state:baseState({running:{...running,launchedClient:true}})})
+    await waitFor(()=>expect(api.afterLaunch).toHaveBeenCalledWith('close'))
+    await view.rerender({state:baseState({running:{...running,launchedClient:true}})})
+    expect(api.afterLaunch).toHaveBeenCalledTimes(1)
   })
 
   it('点启动私服会调用 api.startPrivate', async () => {

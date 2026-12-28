@@ -189,7 +189,7 @@ beforeEach(() => {
   } as never)
 })
 
-// 顶栏标题是位置指示（非 h1），页面自己拥有 h1
+// 总览用封面游戏名作一级标题，其他工作区由统一顶栏提供。
 function topTitle(): string {
   return document.querySelector('.topbar .title')?.textContent ?? ''
 }
@@ -207,8 +207,19 @@ describe('外壳接管导航', () => {
     expect(topTitle()).toBe('总览')
     const nav = screen.getByRole('navigation', { name: '主导航' })
     expect(within(nav).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual([
-      '游戏库', '活动', '资源中心', '设置', '总览', '配置', 'MOD', '服务端',
+      '游戏库', '活动', '资源中心', '设置', '总览', 'MOD', '服务端', '配置',
     ])
+  })
+
+  it('从总览切换工作区始终只显示一个一级标题，MOD 显示对应的组件', async () => {
+    await mountApp()
+    const nav = screen.getByRole('navigation', { name: '主导航' })
+    for (const [label, title] of [['总览', '崩坏：星穹铁道'], ['MOD', 'MOD 管理'], ['设置', '设置'], ['活动', '活动']]) {
+      await fireEvent.click(within(nav).getByRole('button', { name: label }))
+      await screen.findByRole('heading', { name: title, level: 1 })
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+      if (label === 'MOD') expect(document.querySelector('.topbar .subtitle')?.textContent).toBe('崩坏：星穹铁道 · SRMI')
+    }
   })
 
   it('缺省就绪度（features 返回空表）不隐藏任何入口', async () => {
@@ -461,6 +472,25 @@ describe('快捷搜索和设置', () => {
     await fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.queryByRole('combobox')).toBeNull()
     expect(document.activeElement).toBe(trigger)
+  })
+
+  it('在设置分组和游戏之间切换时保留草稿，继续编辑会回到原游戏', async () => {
+    await mountApp()
+    await fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    await fireEvent.click(screen.getByRole('button', { name: '路径与端口' }))
+    const gamePath = screen.getByRole('textbox', { name: '客户端目录' })
+    await fireEvent.input(gamePath, { target: { value: 'D:/MyClient' } })
+    await fireEvent.click(screen.getByRole('button', { name: '启动器' }))
+    expect(screen.queryByRole('textbox', { name: '客户端目录' })).toBeNull()
+    await fireEvent.click(screen.getByRole('button', { name: '崩坏：星穹铁道' }))
+    await fireEvent.click(screen.getByRole('button', { name: /原神/ }))
+    await fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    expect(screen.queryByRole('button', { name: '路径与端口' })).toBeNull()
+    await fireEvent.click(screen.getByRole('button', { name: /继续编辑/ }))
+    expect(screen.getByRole('button', { name: '路径与端口' }).getAttribute('aria-pressed')).toBe('true')
+    expect((screen.getByRole('textbox', { name: '客户端目录' }) as HTMLInputElement).value).toBe('D:/MyClient')
+    expect(api.saveSettings).not.toHaveBeenCalled()
+    expect(api.startPrivate).not.toHaveBeenCalled()
   })
 
   it('从失败项直达目录，浏览后切页保留草稿，配置变化时拒绝覆盖', async () => {

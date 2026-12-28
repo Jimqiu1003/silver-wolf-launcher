@@ -1,6 +1,7 @@
 import type { ProxyRow, Settings, State } from './types'
 import type { ActivityView, ArtworkView, DownloadsView, GamesView, ModsView, PackagesView } from './view'
 import type { ProfilesView } from './profiles'
+import type { ModEdit, ModInspection } from './view'
 
 // Wails v3 在资源服务器根上提供 /wails/runtime.js。
 //
@@ -10,6 +11,7 @@ import type { ProfilesView } from './profiles'
 const RUNTIME_URL = ['', 'wails', 'runtime.js'].join('/')
 
 interface RuntimeModule {
+  Window: { Minimise(): Promise<void>; Close(): Promise<void> }
   Dialogs: {
     OpenFile(options: {
       Title: string
@@ -51,16 +53,36 @@ export interface LabStatus {
 export interface LabPlayer {
   name: string; uid: string; level: string; items: { id: string; count: string; name?: string; kind?: string }[] | null
 }
+export type ImporterInfo = {
+  display?: {
+    input: boolean|null; mute_warnings: boolean|null; manage_xxmi_dll_config: boolean|null
+    clear_unknown_settings: boolean|null; input_disable_mode: string; log_level: string
+  }
+  name: string; version: string; launch: string; timeout: number; client: string
+  gameFolder: string; root: string; mods: string; matched: boolean; suggested: boolean
+  pre: boolean; post: boolean; elevated: boolean; issue: string; canManage: boolean
+}
 export const api = {
+  importerInfo: (id: string) => call<ImporterInfo>('ImporterInfo', id),
+  editMods: (id: string, revision: string, edit: ModEdit) => call<string>('EditMods', id, { ...edit, revision }),
+  inspectMod: (id: string, revision: string, path: string) => call<ModInspection>('InspectMod', id, revision, path),
+  openModFolder: (id: string) => call<void>('OpenModFolder', id),
+  labLaunch: (id: string, channel: string, mods: boolean, seconds: number) => call<string>('LabLaunch', id, channel, mods, seconds),
+  async afterLaunch(action: 'minimise' | 'close') {
+    const { Window } = await rt()
+    if (action === 'minimise') await Window.Minimise()
+    else await Window.Close()
+  },
   labStatus: (id: string) => call<LabStatus>('LabStatus', id),
   labAction: (id: string, op: string, channel = '') => call<string>('LabAction', id, op, channel),
   labPlayers: (id: string, channel = '') => call<LabPlayer[]>('LabPlayers', id, channel),
   labMods: (id: string) => call<ModsView>('LabMods', id),
   toggleLabMod: (id: string, path: string, enabled: boolean) => call<string>('ToggleLabMod', id, path, enabled),
-  async browse(title: string, type: 'folder' | 'image' | 'dll' = 'folder') {
+  async browse(title: string, type: 'folder' | 'image' | 'dll' | 'zip' = 'folder') {
     const { Dialogs } = await rt()
     const filter = type === 'image' ? { DisplayName: '图片', Pattern: '*.png;*.jpg;*.jpeg;*.webp;*.gif' }
-      : type === 'dll' ? { DisplayName: 'DLL', Pattern: '*.dll' } : null
+        : type === 'zip' ? { DisplayName: 'MOD 压缩包', Pattern: '*.zip' }
+        : type === 'dll' ? { DisplayName: 'DLL', Pattern: '*.dll' } : null
     return Dialogs.OpenFile({
       Title: title, CanChooseFiles: !!filter, CanChooseDirectories: !filter,
       Filters: filter ? [filter] : undefined,

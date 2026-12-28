@@ -134,7 +134,7 @@ func TestBuiltinSameHueAcrossKinds(t *testing.T) {
 
 // 不同游戏的配色/缩写不同 —— 同一套占位图不该长成一个样。
 func TestLabArtworkIsSelfContained(t *testing.T) {
-	for _, id := range []string{"genshin", "zzz", "wuwa"} {
+	for _, id := range []string{"hsr", "genshin", "zzz", "wuwa"} {
 		for _, kind := range []Kind{KindHero, KindCard} {
 			a, e := Builtin(id, kind)
 			if e != nil {

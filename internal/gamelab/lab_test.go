@@ -1,12 +1,104 @@
 package gamelab
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"silver-wolf-launcher/internal/platform/win"
 	"strings"
 	"testing"
 )
+
+func TestWuWaEditionMatchesWWMIWithoutPretendingClientIsPresent(t *testing.T) {
+	s, err := Lookup(WuWa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	cn := layout(s, root, root, root)
+	all := cn.Editions()
+	if len(all) != 2 || all[1].Channel != "global" || cn.ServerPath != all[1].ServerPath || cn.Data != all[1].Data {
+		t.Fatalf("unexpected 4.0 editions: %+v", all)
+	}
+	global := all[1]
+	mods := filepath.Join(root, "WWMI", "Mods")
+	if err := os.MkdirAll(mods, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"d3d11.dll", "d3dx.ini"} {
+		if err := os.WriteFile(filepath.Join(root, "WWMI", file), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	config := map[string]any{"Importers": map[string]any{
+		"WWMI": map[string]any{"Importer": map[string]string{"importer_folder": "WWMI", "game_folder": global.Client}},
+	}}
+	if err := saveJSON(filepath.Join(root, "XXMI Launcher Config.json"), config); err != nil {
+		t.Fatal(err)
+	}
+	selected, err := cn.selected()
+	if err != nil || selected.Client != global.Client {
+		t.Fatalf("WWMI did not select Global: %v %v", selected, err)
+	}
+	if p, err := selected.ModDirectory(); err != nil || p != mods {
+		t.Fatalf("offline mods: %s %v", p, err)
+	}
+	if selected.CheckClient(selected.Version()) == nil {
+		t.Fatal("unavailable client marked ready")
+	}
+	if _, err := selected.modCommand(); err == nil {
+		t.Fatal("offline path accepted for launch")
+	}
+	if err := cn.pinEdition(); err != nil {
+		t.Fatal(err)
+	}
+	if selected, err = cn.selected(); err != nil || selected.Client != cn.Client {
+		t.Fatal("explicit selection lost", err)
+	}
+	if _, err = selected.ModDirectory(); err == nil {
+		t.Fatal("accepted WWMI for a different client")
+	}
+	if _, err = global.ModDirectory(); err == nil {
+		t.Fatal("stale selection used after a switch")
+	}
+}
+
+func TestWuWaActiveHostTakesPrecedenceBeforeEditionIsPinned(t *testing.T) {
+	s, err := Lookup(WuWa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	cn := layout(s, root, root, root)
+	self, err := identify(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, channel := range []string{"global", "live", ""} {
+		r := run{Host: self, Channel: channel, Phase: "ready", Nonce: strings.Repeat("c", 32)}
+		if err := saveJSON(filepath.Join(cn.Data, "run.json"), r); err != nil {
+			t.Fatal(err)
+		}
+		expected := channel
+		if expected == "" {
+			expected = "live"
+		}
+		for _, from := range cn.Editions() {
+			got, err := from.selected()
+			if err != nil || got.Channel != expected {
+				t.Fatalf("active %q selected %q: %v", channel, got.Channel, err)
+			}
+		}
+	}
+}
+
+func TestRejectInvalidLaunchWaitBeforeSideEffects(t *testing.T) {
+	for _, seconds := range []int{-1, 0, 9, 181, 86400} {
+		if _, err := (Layout{}).Launch(context.Background(), true, seconds); err == nil || !strings.Contains(err.Error(), "等待") {
+			t.Fatalf("wait %d: %v", seconds, err)
+		}
+	}
+}
 
 func TestOnlyLocalOwner(t *testing.T) {
 	ep := []Endpoint{{"game", "UDP", 13100, 0}}

@@ -49,9 +49,6 @@ func (l Layout) channels() []Edition {
 }
 
 func (l Layout) selected() (Layout, error) {
-	if l.Key == WuWa {
-		return l, nil
-	}
 	path := filepath.Join(l.Data, "edition.json")
 	b, err := readSmall(path, 256)
 	channel := "live"
@@ -61,6 +58,22 @@ func (l Layout) selected() (Layout, error) {
 		}
 	} else if !os.IsNotExist(err) {
 		return Layout{}, err
+	} else if l.Key == WuWa {
+		// Both approved 4.0 client directories share one server. Match WWMI on
+		// first use only. An existing host or explicit choice takes precedence.
+		for _, alt := range l.Editions() {
+			active, err := alt.readRun()
+			if err == nil && active.active() && (active.Channel == alt.Channel || active.Channel == "" && alt.Channel == "live") {
+				return alt, nil
+			}
+		}
+		if cfg, err := l.ImporterConfig(); err == nil {
+			for _, alt := range l.Editions() {
+				if matchesLibraryPath(cfg.GameFolder, alt.Client) {
+					return alt, nil
+				}
+			}
+		}
 	} else {
 		// Select a matching local pair on first use, without a network check.
 		for _, s := range catalog {
@@ -93,9 +106,6 @@ func (l Layout) current() error {
 }
 
 func (l Layout) pinEdition() error {
-	if l.Key == WuWa {
-		return nil
-	}
 	if path := filepath.Join(l.Data, "edition.json"); !isFile(path) {
 		return saveJSON(path, l.Channel)
 	}

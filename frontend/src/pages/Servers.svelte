@@ -119,11 +119,8 @@
   $: rows = (state.servers ?? []).slice().sort((a, b) => b.name.localeCompare(a.name, 'zh-CN', { numeric: true }))
 </script>
 
-<header class="head">
-  <div>
-    <h1>服务端</h1>
-    <p class="muted sub">同一份客户端只能对应一个版本。切换会在启动前与客户端版本做闸门。</p>
-  </div>
+<header class="page-tools">
+  <p class="page-description">切换服务端前，请先退出游戏并核对客户端版本。</p>
   <button class="quiet" on:click={open}>打开目录</button>
 </header>
 
@@ -268,18 +265,9 @@
 </section>
 
 <style>
-  .head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 24px;
-    margin-bottom: 24px;
-  }
-  h1 { font-size: 26px; font-weight: 600; }
-  .sub { margin-top: 5px; font-size: 13px; }
 
   .banner {
-    margin-bottom: 18px;
+
     padding: 11px 15px;
     border: 1px solid var(--line);
     background: var(--panel);
@@ -310,7 +298,7 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
-    margin-top: 20px;
+
   }
   .body { padding: 16px; display: flex; flex-direction: column; gap: 9px; font-size: 13px; }
   .row { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
@@ -321,7 +309,7 @@
   .update-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .installed { margin-left: 8px; font-size: 11px; }
   .hint { color: var(--dim); font-size: 12px; line-height: 1.6; }
-  .update-body .banner { margin-bottom: 0; }
+
   .banner[data-tone='bad'] { border-color: var(--color-danger-border); color: var(--color-danger); }
   .banner[data-tone='ok'] { border-color: var(--color-success-border); }
   .progress { display: flex; flex-direction: column; gap: 8px; }
@@ -332,6 +320,11 @@
   @keyframes sway { 0% { transform: translateX(-60%); } 100% { transform: translateX(320%); } }
   @media (prefers-reduced-motion: reduce) {
     .bar > i { animation: none; transition: none; }
+  }
+  @container workspace (max-width: 760px) {
+    .grid { grid-template-columns: minmax(0,1fr); }
+    .row { flex-wrap: wrap; }
+    .ellipsis { max-width: 100%; }
   }
 </style>
 

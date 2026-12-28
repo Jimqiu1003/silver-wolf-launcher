@@ -71,6 +71,9 @@ $needles = [regex]::Matches((Get-Content $indexHtml -Raw), 'assets/[A-Za-z0-9._-
     ForEach-Object { $_.Value } | Select-Object -Unique
 $exeText = [System.Text.Encoding]::GetEncoding(28591).GetString(
     [System.IO.File]::ReadAllBytes((Join-Path $root 'bin\SilverWolf.exe')))
+if ($exeText -notmatch '<requestedExecutionLevel\s+[^>]*level="requireAdministrator"') {
+    Fail '桌面 EXE 缺少管理员清单，请重新构建'
+}
 $missing = @($needles | Where-Object { $exeText.IndexOf($_, [System.StringComparison]::Ordinal) -lt 0 })
 if ($missing.Count -gt 0) {
     Fail "bin\SilverWolf.exe 里找不到前端资源 $($missing -join ', ')：这个 exe 没有完整界面，拒绝打包"

@@ -108,28 +108,18 @@
   $: installedCount = rows.filter((r) => r.installed).length
 </script>
 
-<header class="head">
-  <div>
-    <h1>游戏库</h1>
-    <p class="muted sub">切换游戏不会中断正在运行的任务，每个游戏各自记住上次停留的页面。</p>
-  </div>
-  <button class="quiet" on:click={onRefresh} disabled={loading}>重新检测</button>
-</header>
-
-<div class="toolbar">
+<div class="page-tools toolbar">
   <input
     type="text"
-    class="search mono"
+    class="search"
     placeholder="按名称搜索"
     aria-label="搜索游戏"
     bind:value={query}
   />
 
-  <div class="filters" role="group" aria-label="安装状态筛选">
+  <div class="segments" role="group" aria-label="安装状态筛选">
     {#each FILTERS as f (f.id)}
       <button
-        class="chip"
-        class:active={filter === f.id}
         aria-pressed={filter === f.id}
         on:click={() => (filter = f.id)}
       >
@@ -141,6 +131,7 @@
   {#if games && games.length}
     <p class="count dim">{shown.length} / {rows.length} 个游戏 · 已安装 {installedCount}</p>
   {/if}
+  <button class="quiet" on:click={onRefresh} disabled={loading}>重新检测</button>
 </div>
 
 {#if loading}
@@ -206,54 +197,25 @@
 {/if}
 
 <style>
-  .head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--space-6);
+  .toolbar .search {
+    flex: 1 1 170px;
+    min-width: 140px;
+    height: var(--toolbar-height);
   }
-  h1 {
-    font-size: var(--text-2xl);
-    font-weight: var(--weight-semibold);
-    letter-spacing: 0.01em;
+  .count { margin-left: auto; font-size: var(--text-control); }
+  @container workspace (max-width: 760px) {
+    .count { flex-basis: 100%; order: 3; }
   }
-  .sub { margin-top: var(--space-1); font-size: var(--text-base); }
-  .head button { flex: none; }
-
-  /* ── 工具栏 ───────────────────────────────────────────── */
-  .toolbar {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-  }
-  .search { flex: 0 1 280px; }
-
-  .filters { display: flex; gap: var(--space-1); }
-
-  /* 筛选片：选中态靠底色与文字色，不靠 glow */
-  .chip {
-    padding: 5px 12px;
-    border-radius: var(--radius-pill);
-    background: transparent;
-    font-size: var(--text-sm);
-    color: var(--color-text-secondary);
-  }
-  .chip.active {
-    background: var(--color-brand-soft);
-    border-color: var(--color-border-brand);
-    color: var(--color-text);
-  }
-
-  .count { margin-left: auto; font-size: var(--text-xs); }
 
   /* ── 卡片网格 ─────────────────────────────────────────── */
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 212px), 1fr));
+    grid-template-columns: repeat(4, minmax(0,1fr));
     gap: var(--layout-card-gap);
   }
 
+  @container workspace (max-width: 866px) { .grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+  @container workspace (max-width: 490px) { .grid { grid-template-columns: minmax(0,1fr); } }
   /* 整张卡是一个按钮：键盘可直达，不需要在卡里再塞焦点目标 */
   .card {
     display: flex;
@@ -320,6 +282,6 @@
   .cap { height: 20px; font-size: var(--text-xs); }
 
   @media (prefers-reduced-motion: reduce) {
-    .card, .chip { transition: none; }
+    .card { transition: none; }
   }
 </style>

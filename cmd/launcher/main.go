@@ -48,7 +48,7 @@ func main() {
 	switch os.Args[1] {
 	case "lab":
 		if len(os.Args) != 4 {
-			err = errors.New("lab <game-id> status|select-local|select-live|import|start|stop|logs|players|launch|mods|close|check|update")
+			err = errors.New("lab <game-id> status|select-local|select-live|select-global|import|start|stop|logs|players|launch|mods|close|check|update")
 			break
 		}
 		var game gamelab.Layout

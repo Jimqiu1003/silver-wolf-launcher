@@ -91,14 +91,11 @@
     min-height: 0;
     /* 子元素（切换器下拉、长路径）偶尔比栏宽，溢出会顶到窗口左缘露出被裁的字。 */
     min-width: 0;
-    padding: var(--space-6) var(--space-3) var(--space-4);
+    padding: 0 var(--space-3) var(--space-4);
     background: var(--color-base-bg);
     border-right: 1px solid var(--color-border);
   }
 
-  .brand {
-    padding: 0 var(--space-2) var(--space-5);
-  }
   /* 品牌区：方形标 + 矢量字标。
      位图锁定版在 224px 栏里头像过重、字标过细，比例不匀；改成图形当标、
      文字走矢量后，字重和字距都能按栏宽精确控制，也不会随缩放发糊。 */
@@ -106,7 +103,9 @@
     display: flex;
     align-items: center;
     gap: 11px;
-    padding: 0 var(--space-2) var(--space-4);
+    padding: 0 var(--space-2);
+    height: var(--layout-topbar-h);
+    flex: none;
   }
   .brand-mark {
     display: block;
@@ -136,7 +135,7 @@
   /* 游戏切换器由 AppShell 传入，这里只负责位置 */
   .switcher {
     position: relative;
-    padding: 0 0 var(--space-5);
+    padding: var(--space-2) 0 var(--space-5);
   }
 
   .groups {
@@ -233,12 +232,15 @@
   /* 矮屏（≤700 高）：压缩上下留白，保证 5+8 个入口仍能一屏看完 */
   @media (max-height: 760px) {
     .sidebar {
-      padding-top: var(--space-4);
       padding-bottom: var(--space-3);
     }
-    .brand { padding-bottom: var(--space-3); }
-    .switcher { padding-bottom: var(--space-4); }
+    .switcher { padding-block: var(--space-1) var(--space-4); }
     .groups { gap: var(--space-4); }
-    .nav-item { padding: var(--space-1) var(--space-2); }
+    .nav-item { padding: 6px var(--space-2); }
+  }
+  @media (max-height: 670px) {
+    .nav-item { padding-block: var(--space-1); }
+    .groups { gap: var(--space-3); }
+    .foot { padding-top: var(--space-2); }
   }
 </style>

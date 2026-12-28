@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	hsradapter "silver-wolf-launcher/internal/adapters/hsr"
@@ -38,8 +39,9 @@ import (
 // cache 用于按「文件路径 + 修改时间」缓存版本号之类的只读派生值。
 // 界面每两秒刷新一次，这些值本身几乎不变，没必要每轮都重新解析。
 type Launcher struct {
-	mu    sync.Mutex
-	cache map[string]cachedValue
+	spawnedSession atomic.Int64
+	mu             sync.Mutex
+	cache          map[string]cachedValue
 
 	// 网络环境单独按时间缓存：netenv.Detect 要枚举全部网卡（实测 27 ms，
 	// 是整次快照的主要开销），而网卡状态的变化远慢于 2 秒一次的刷新。
@@ -187,10 +189,11 @@ type Running struct {
 	SrvPID     int                 `json:"srvPid"`
 
 	// 会话状态来自会话进程写的共享文件，而不是进程名猜测。
-	SessionMode  string `json:"sessionMode"`
-	SessionPhase string `json:"sessionPhase"`
-	SessionPID   int    `json:"sessionPid"`
-	SessionMsg   string `json:"sessionMsg"`
+	SessionMode    string `json:"sessionMode"`
+	SessionPhase   string `json:"sessionPhase"`
+	SessionPID     int    `json:"sessionPid"`
+	LaunchedClient bool   `json:"launchedClient"`
+	SessionMsg     string `json:"sessionMsg"`
 }
 
 // State 是首页/各页共用的完整快照。
@@ -458,6 +461,19 @@ func (l *Launcher) Snapshot() (State, error) {
 		st.Running.SessionMode = s.Mode
 		st.Running.SessionPhase = s.Phase
 		st.Running.SessionPID = s.PID
+		if s.Phase == "running" && s.PID > 0 && int64(s.PID) == l.spawnedSession.Load() && st.Running.GamePID > 0 {
+			// A name-only process match must never close the launcher. Private
+			// sessions report the actual child. Official sessions delegate to
+			// the vendor launcher, so verify the selected installation.
+			switch s.Mode {
+			case "private":
+				st.Running.LaunchedClient = s.GamePID == st.Running.GamePID
+			case "official":
+				if image, err := proc.ImagePath(st.Running.GamePID); err == nil {
+					st.Running.LaunchedClient = strings.EqualFold(filepath.Base(image), "StarRail.exe") && sameDirectory(filepath.Dir(image), cfg.GamePath)
+				}
+			}
+		}
 		st.Running.SessionMsg = s.Message
 	} else {
 		st.Running.Connection = session.LastConnection()
@@ -494,8 +510,7 @@ func buildChain(cfg config.Config) Chain {
 
 // StartPrivate 启动一次私服会话。
 //
-// 不在本进程里跑：会话需要管理员权限，而提权意味着换一个进程。
-// 这里只负责拉起自身带 --private 的子进程，子进程会按需自己再提权一次。
+// 桌面端已有管理员权限，--private 子进程独立维护会话和清理工作。
 // 互斥由子进程里的跨进程锁保证；界面这一层的检查只是为了早点给出人话提示。
 func (l *Launcher) StartPrivate() (string, error) {
 	environmentMu.Lock()
@@ -516,11 +531,11 @@ func (l *Launcher) StartPrivate() (string, error) {
 	if s, ok := l.activeSession(); ok {
 		return "", fmt.Errorf("已有%s会话在运行（%s），不能再启动", modeLabel(s.Mode), s.Phase)
 	}
-	msg, err := l.spawnSession("private", "已请求启动私服会话，确认 UAC 后游戏会自动拉起。")
+	msg, err := l.spawnSession("private", "已请求启动私服会话，服务就绪后将自动启动游戏。")
 	if err != nil {
 		return "", err
 	}
-	// 只在拉起成功后记录：UAC 被拒、互斥未过都会走上面的错误返回，不写历史。
+	// 这里只记录成功提交的启动请求，连接状态由会话单独报告。
 	l.recordOperation(OpKindSessionStartPrivate, hsradapter.GameID,
 		"已提交启动请求，玩家连接另行确认")
 	return msg, nil
@@ -569,8 +584,7 @@ func (l *Launcher) StartOfficial() (string, error) {
 
 // spawnSession 拉起自身的一个会话子进程，并先写一份占位状态。
 //
-// 占位状态的作用：子进程接管前（还要过 UAC）界面也能看到「正在启动」，
-// 而不是有两三秒的空窗。若子进程立刻退出（比如 UAC 被取消），
+// 占位状态让界面在子进程接管前也能看到「正在启动」。若子进程立刻退出，
 // 它的 PID 会失效，activeSession 会把这个占位状态判为陈旧并清掉。
 func (l *Launcher) spawnSession(mode, okMsg string) (string, error) {
 	self, err := os.Executable()
@@ -582,6 +596,7 @@ func (l *Launcher) spawnSession(mode, okMsg string) (string, error) {
 	if err := cmd.Start(); err != nil {
 		return "", fmt.Errorf("拉起%s会话失败: %w", mode, err)
 	}
+	l.spawnedSession.Store(int64(cmd.Process.Pid))
 	// 只在「还没有状态文件」时写占位。
 	//
 	// 子进程可能在本行之前就已经写下更准确的 running 状态；无条件写占位
@@ -596,6 +611,7 @@ func (l *Launcher) spawnSession(mode, okMsg string) (string, error) {
 	// 只看「进程没了」会把「一启动就崩」当成「正常结束」。
 	go func() {
 		st, werr := cmd.Process.Wait()
+		l.spawnedSession.CompareAndSwap(int64(cmd.Process.Pid), 0)
 		if werr != nil || st == nil {
 			return
 		}

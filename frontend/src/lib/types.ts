@@ -59,6 +59,7 @@ export interface Running {
   sessionMode: string
   sessionPhase: string
   sessionPid: number
+  launchedClient?: boolean
   sessionMsg: string
 }
 

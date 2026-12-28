@@ -37,7 +37,7 @@ func (l Layout) update(ctx context.Context, apply bool) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	if l.Channel != "live" {
+	if l.Channel != "live" && l.Key != WuWa {
 		return "", errors.New("已保留本机版本，不执行跨版本更新")
 	}
 	if l.Key == Genshin {

@@ -72,13 +72,10 @@
   }
 </script>
 
-<header class="head">
-  <div>
-    <h1>组件</h1>
-    <p class="muted sub">
-      启动器由哪些东西组成、各自本地是什么版本。外部程序只做登记；March7thHoney 正式服可在「服务端」页下载更新。
-    </p>
-  </div>
+<h2 class="visually-hidden">组件</h2>
+<header class="page-tools">
+  <slot/>
+  <p class="page-description">从本机读取组件。点击检查后才会联网查询新版。</p>
   <div class="actions">
     <button class="quiet" on:click={checkComponents} disabled={checkingComps} aria-busy={checkingComps}>
       {checkingComps ? '检查中…' : '检查组件更新'}
@@ -178,25 +175,14 @@
   <p class="foot" data-role="components-check-msg">{compMsg}</p>
 {/if}
 
-<p class="foot">
-  上游最新版本的比对是「检查组件更新」这个动作的结果；进页面时只读本地状态，不联网。
-</p>
 
 <style>
-  .actions { display: flex; gap: 8px; flex: none; }
-  .head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 24px;
-    margin-bottom: 24px;
-  }
-  h1 { font-size: 26px; font-weight: 600; }
-  .sub { margin-top: 5px; font-size: 13px; }
+  .actions { display: flex; gap: var(--space-2); flex: none; }
+  .actions button { min-height: var(--toolbar-height); font-size: var(--text-control); }
 
   .count {
     margin-left: 8px;
-    font-size: 11.5px;
+    font-size: var(--text-sm);
     font-weight: 400;
     color: var(--color-text-muted);
   }
@@ -209,23 +195,23 @@
   }
   .row {
     display: grid;
-    grid-template-columns: minmax(180px, 1.2fr) auto auto auto minmax(160px, 1fr);
-    gap: 16px;
-    align-items: start;
-    padding: 12px 16px;
+    grid-template-columns: minmax(0,1.7fr) repeat(2,minmax(0,1fr)) minmax(0,0.85fr) minmax(0,2fr);
+    gap: var(--space-3);
+    align-items: center;
+    padding: 12px var(--layout-panel-pad);
     border-bottom: 1px solid var(--color-border);
   }
   .row:last-child { border-bottom: none; }
 
-  .cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 13px; }
+  .cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: var(--text-control); overflow-wrap: anywhere; }
   .label {
-    font-size: 11px;
+    font-size: var(--text-sm);
     color: var(--color-text-muted);
     text-transform: none;
   }
   .name { gap: 4px; }
   .comp { color: var(--color-text); }
-  .note { font-size: 11.5px; color: var(--color-text-muted); line-height: 1.5; }
+  .note { font-size: var(--text-sm); color: var(--color-text-muted); line-height: 1.5; }
   .msg { color: var(--color-warning); }
 
   .badge {
@@ -233,7 +219,7 @@
     padding: 1px 8px;
     border-radius: var(--radius-pill);
     border: 1px solid var(--color-border-strong);
-    font-size: 11.5px;
+    font-size: var(--text-sm);
     color: var(--color-text-secondary);
   }
   .badge[data-tone='ok'] {
@@ -259,7 +245,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     text-align: left;
-    font-size: 11.5px;
+    font-size: var(--text-sm);
     color: var(--color-text-secondary);
     background: none;
     border: none;
@@ -269,6 +255,11 @@
   .path:hover { color: var(--color-text); }
   .path[aria-expanded='true'] { white-space: normal; word-break: break-all; }
 
-  .foot { margin-top: 16px; font-size: 12px; color: var(--color-text-muted); }
+  .foot { font-size: var(--text-sm); color: var(--color-text-muted); }
 
+  @container workspace (max-width: 750px) {
+    .page-tools { justify-content: space-between; }
+    .page-description { flex-basis: 100%; order: 3; }
+    .row { gap: var(--space-2); }
+  }
 </style>

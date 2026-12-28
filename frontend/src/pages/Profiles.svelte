@@ -136,12 +136,7 @@
   }
 </script>
 
-<header class="head">
-  <h1>配置档</h1>
-  <p class="muted sub">
-    保存当前路径、端口和客户端版本。开启 MOD 时同时记录各目录的启用状态。配置档不复制游戏文件或存档。
-  </p>
-</header>
+<p class="page-description">保存路径、端口和客户端版本。开启 MOD 后也会记录启停状态。游戏文件和存档保留在原处。</p>
 
 {#if blocked}<p class="notice" role="status">{blocked}</p>{/if}
 {#if showForm}
@@ -295,15 +290,6 @@
   summary { cursor:pointer; }
   details p { margin-top:6px; }
   .apply { padding:12px 0; }
-  /* 排版建立层级：标题 → 说明 → 表单 → 结果 → 列表。
-     没有卡片墙，列表是一整块分隔线结构。 */
-  .head { display: flex; flex-direction: column; gap: var(--space-2); }
-  h1 {
-    font-size: var(--text-2xl);
-    font-weight: var(--weight-semibold);
-    letter-spacing: 0.01em;
-  }
-  .sub { font-size: var(--text-base); max-width: 62ch; }
 
   /* ── 新建 ─────────────────────────────────────────────── */
   .create {

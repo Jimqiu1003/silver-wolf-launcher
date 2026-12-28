@@ -71,7 +71,7 @@
 
 {#if coverOpen && gameId}
   <section class="panel covers">
-    <div class="actions">
+    <div class="segments" role="group" aria-label="封面类型">
       <button aria-pressed={coverTarget === 'hero'} on:click={() => coverTarget = 'hero'}>总览封面</button>
       <button aria-pressed={coverTarget === 'card'} on:click={() => coverTarget = 'card'}>游戏库卡片</button>
     </div>
@@ -91,10 +91,33 @@
   .eyebrow { letter-spacing: .12em; }
   .eyebrow span { color: var(--color-brand-hover); margin-left: 8px; }
   h1 { font-size: clamp(28px, 3vw, 46px); margin: 6px 0; letter-spacing: .035em; }
-  .ident, .actions, button { display: flex; align-items: center; gap: 10px; }
-  .actions { flex-wrap: wrap; }
+  .ident, button { display: flex; align-items: center; gap: 10px; }
+  .hero-body :global(.hero-actions) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin: var(--space-6) 0 var(--space-2);
+  }
+  .hero-body :global(.hero-actions button) {
+    min-height: 46px;
+    padding: 10px 24px;
+    font-size: var(--text-md);
+  }
+  .hero-body :global(.reason) {
+    color: var(--color-text-secondary);
+    max-width: 58%;
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+  }
+  @media (max-height: 800px) {
+    .hero-body :global(.hero-actions) { margin-block: 14px var(--space-2); }
+    .hero-body :global(.hero-actions button) { min-height: 44px; padding: 9px 22px; }
+  }
+  @container workspace (max-width: 740px) {
+    .hero-body :global(.reason) { max-width: 76%; }
+  }
   .ident span + span { border-left: 1px solid var(--color-border-strong); padding-left: 12px; }
   .cover-btn { position: absolute; top: 16px; right: 16px; background: var(--color-scrim); font-size: 12px; }
   .covers { display: grid; gap: 12px; padding: 16px 20px; }
-  [aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); }
 </style>

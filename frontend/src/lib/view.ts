@@ -161,11 +161,13 @@ export type ModsView = Field<ModsData>
 
 export type ModsData = {
   items: ModView[]
+  library?: ModIndex
   /** 非空时必须显示警告，不要让用户自己发现。 */
   conflicts: ConflictView[]
 }
 
 export type ModView = {
+  detail?: ModDetail
   name: string
   dirName: string
   relPath: string
@@ -179,6 +181,21 @@ export type ConflictView = {
   kind: string
   names: string[]
   reason: string
+}
+
+export type ModGroup = { path: string; name: string; character?: string; skin?: string; icon?: string }
+export type ModIndex = {
+  revision: string; groups: ModGroup[]; skipped: number; undo: boolean
+  presets: { name: string; enabled: number; total: number; compatible: boolean }[]
+}
+export type ModDetail = {
+  group: string; tags?: string[]; notes?: string; author?: string; favorite: boolean
+  modified: number; preview: boolean; issue?: string
+}
+export type ModInspection = { preview: string; bindings: string[] | null; files: number; bytes: number; ini: number; partial: boolean }
+export type ModEdit = {
+  action: 'enable'|'disable'|'save'|'restore'|'forget'|'favorite'|'edit'|'undo'|'solo'|'move'|'import'
+  paths?: string[]; name?: string; tags?: string[]; notes?: string; group?: string; source?: string
 }
 
 // ── 素材（P3）──────────────────────────────────────────────

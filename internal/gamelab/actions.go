@@ -90,6 +90,13 @@ func (l Layout) ImporterConfig() (xxmi.Resolved, error) {
 	return xxmi.Resolve(filepath.Join(l.XXMI, "XXMI Launcher Config.json"), l.Importer)
 }
 
+// An unplugged game disk does not make the separate, local Mods directory
+// unavailable. A textual match is only for browsing the same configured
+// library. Launch still requires the actual client, version and file identity.
+func matchesLibraryPath(a, b string) bool {
+	return (filepath.IsAbs(a) && filepath.IsAbs(b) && strings.EqualFold(filepath.Clean(a), filepath.Clean(b))) || sameFile(a, b)
+}
+
 // A game can have two clients but only one active XXMI preset. Keep the
 // mod list and rename operations bound to the same client as the launch.
 func (l Layout) ModDirectory() (string, error) {
@@ -100,10 +107,10 @@ func (l Layout) ModDirectory() (string, error) {
 	if e != nil {
 		return "", fmt.Errorf("请先在 XXMI 安装并配置 %s", l.Importer)
 	}
+	if !matchesLibraryPath(cfg.GameFolder, l.Client) {
+		return "", fmt.Errorf("%s 当前绑定了其他客户端。请先核对当前版本和 XXMI 目录", l.Importer)
+	}
 	if l.Key == Genshin || l.Key == ZZZ {
-		if !sameFile(cfg.GameFolder, l.Client) {
-			return "", fmt.Errorf("%s 当前绑定了其他客户端。请在总览选择与 XXMI 一致的版本", l.Importer)
-		}
 		if (l.Key == Genshin && cfg.Profile.Game != "GENSHIN_IMPACT") || (l.Key == ZZZ && cfg.Profile.Game != "ZENLESS_ZONE_ZERO") {
 			return "", errors.New("XXMI 预设与所选游戏不一致")
 		}
@@ -188,7 +195,7 @@ func (l Layout) Status() (Status, error) {
 	}
 	s := Status{Server: l.Server, Line: l.Line, Version: l.Version(), Client: l.Client, Dir: l.ServerPath, Importer: l.Importer, Phase: r.Phase, Message: r.Message}
 	s.Channel, s.Editions, s.ServerVersion = l.Channel, l.channels(), l.serverVersion()
-	s.CanUpdate = l.Channel == "live"
+	s.CanUpdate = l.Channel == "live" || l.Key == WuWa
 	s.CanImport = l.Key == Genshin && s.ServerVersion != "" && !isDir(l.mongoData()) && isFile(filepath.Join(l.Work, "mongodb-data", "WiredTiger"))
 	if _, e := l.plainCommand(); e != nil {
 		s.LaunchIssue = e.Error()
@@ -223,11 +230,28 @@ func (l Layout) Status() (Status, error) {
 	return s, nil
 }
 func (l Layout) Action(ctx context.Context, op string) (string, error) {
+	return l.action(ctx, op, 60)
+}
+
+// Only the client wait is configurable. This does not shorten the server's
+// own readiness timeout or edit the XXMI process timeout.
+func (l Layout) Launch(ctx context.Context, withMods bool, seconds int) (string, error) {
+	if seconds < 10 || seconds > 180 {
+		return "", errors.New("客户端启动等待须在 10 到 180 秒之间")
+	}
+	op := "launch"
+	if withMods {
+		op = "mods"
+	}
+	return l.action(ctx, op, seconds)
+}
+
+func (l Layout) action(ctx context.Context, op string, seconds int) (string, error) {
 	if e := l.current(); e != nil {
 		return "", e
 	}
 	switch op {
-	case "select-local", "select-live":
+	case "select-local", "select-live", "select-global":
 		return l.selectChannel(strings.TrimPrefix(op, "select-"))
 	case "import":
 		return "已导入独立存档副本，原存档未修改", l.ImportSave()
@@ -265,9 +289,14 @@ func (l Layout) Action(ctx context.Context, op string) (string, error) {
 		if e != nil {
 			return "", e
 		}
-		for range 60 {
-			if pid, _ := l.gamePID(); pid > 0 {
+		for i := 0; i <= seconds; i++ {
+			if pid, err := l.gamePID(); err != nil {
+				return "", err
+			} else if pid > 0 {
 				return "已检测到客户端，等待游戏内确认连接", nil
+			}
+			if i == seconds {
+				break
 			}
 			select {
 			case <-ctx.Done():

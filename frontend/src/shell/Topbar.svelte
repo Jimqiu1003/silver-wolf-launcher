@@ -1,73 +1,57 @@
 <script lang="ts">
-  // 顶栏：当前页面标题 + 右侧插槽（通知、搜索）。
-  //
-  // 刻意只放"这是哪一页"和"全局动作"，不放页面级操作按钮：
-  // 页面自己的主操作属于页面内容区，混进顶栏后每加一页都要动外壳。
+  import NavIcon from './NavIcon.svelte'
+  export let activeRoute = ''
   export let title = ''
   export let subtitle = ''
 </script>
 
 <header class="topbar">
-  <div class="titles">
-    <!-- 用 p 而不是 h1：现有 5 个页面各自已经有 <h1>，
-         顶栏再放一个 h1 就会出现两个同名标题，读屏会念两遍。
-         页面自己拥有标题层级，顶栏只是"你现在在哪"的指示。 -->
-    <p class="title">{title}</p>
-    {#if subtitle}
-      <p class="subtitle">{subtitle}</p>
-    {/if}
-  </div>
-  <div class="right">
-    <slot name="right" />
+  <div class="bar-content">
+    <div class="titles">
+      {#if activeRoute}<NavIcon name={activeRoute === 'tasks' ? 'downloads' : activeRoute} size={21}/>{/if}
+      {#if activeRoute === 'dashboard' || !activeRoute}
+        <p class="title">{title}</p>
+      {:else}
+        <h1 class="title" id={activeRoute === 'tasks' ? 'task-center-heading' : 'page-heading'} tabindex="-1">{title}</h1>
+      {/if}
+      {#if subtitle}<span class="subtitle">{subtitle}</span>{/if}
+    </div>
+    <div class="right"><slot name="right" /></div>
   </div>
 </header>
 
 <style>
   .topbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
     flex: none;
     height: var(--layout-topbar-h);
-    padding: 0 var(--layout-pad-x);
+    padding-inline: var(--layout-pad-x);
     border-bottom: 1px solid var(--color-border);
     background: var(--color-app-bg);
   }
-
-  .titles {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-3);
-    min-width: 0;
+  .bar-content, .titles, .right { display: flex; align-items: center; }
+  .bar-content {
+    height: 100%;
+    margin-inline: auto;
+    max-width: var(--layout-content-max);
+    justify-content: space-between;
+    gap: var(--space-4);
   }
-
-  .title {
-    font-size: var(--text-md);
-    font-weight: var(--weight-medium);
-    letter-spacing: 0.01em;
-    color: var(--color-text);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
+  .titles { min-width: 0; gap: 10px; }
+  .titles :global(svg) { color: var(--color-brand-hover); flex: none; }
+  .title, .subtitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title { font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: var(--leading-tight); flex: none; }
+  .title:focus { outline: none; }
   .subtitle {
-    font-size: var(--text-sm);
-    color: var(--color-text-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    border-left: 1px solid var(--color-border-strong);
+    padding-left: var(--space-3);
+    margin-left: var(--space-1);
+    font-size: var(--text-control);
+    line-height: 1.35;
+    color: var(--color-text-secondary);
   }
-
-  .right {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex: none;
-  }
-
-  @media (max-width: 1180px) {
-    .topbar { padding: 0 var(--space-5); }
+  .right { gap: var(--space-2); flex: none; }
+  @media (max-width: 950px) {
+    .titles { gap: var(--space-2); }
+    .subtitle { padding-left: var(--space-2); margin-left: 0; font-size: var(--text-sm); }
   }
 </style>

@@ -4,6 +4,7 @@
   import type { State } from './lib/types'
   import type { DownloadsView, GameEntry } from './lib/view'
   import { normalizeGames, pickField } from './lib/view'
+  import { importerKey, type SettingsSection } from './lib/preferences'
   import { parseReadiness } from './lib/readiness'
   import type { AppFeature, Readiness, Workspace } from './lib/nav'
   import { DEFAULT_GAME_ROUTE, featureVisible, visibleNavFor } from './lib/nav'
@@ -25,6 +26,7 @@
   import Network from './pages/Network.svelte'
   import Servers from './pages/Servers.svelte'
   import SettingsPage from './pages/Settings.svelte'
+  import LauncherOptions from './components/LauncherOptions.svelte'
   import Components from './pages/Components.svelte'
   import Packages from './pages/Packages.svelte'
   import Profiles from './pages/Profiles.svelte'
@@ -36,14 +38,6 @@
   import LauncherUpdate from './shell/LauncherUpdate.svelte'
   import NavIcon from './shell/NavIcon.svelte'
 
-  const SUBTITLES: Record<string, string> = {
-    dashboard: '启动与状态',
-    library: '安装与切换',
-    profiles: '存档与路径快照',
-    mods: '注入与启用状态',
-    resources: '组件与包',
-    server: '版本与运行配置',
-  }
 
   let ws: WorkspaceView = createWorkspace()
   let state: State | null = null
@@ -66,7 +60,9 @@
   let updateButton: HTMLButtonElement
   let taskHeading: HTMLHeadingElement
   let updateHeading: HTMLHeadingElement
-  let advanced = false
+  let settingsTab: SettingsSection = 'general'
+  let draftGame = ''
+  let suggestedSRMI = ''
   let resourceTab: 'components' | 'packages' = 'components'
   let downloads: DownloadsView | null = null
   let downloadRequest: Promise<void> | null = null
@@ -236,8 +232,10 @@
   // 当前路由可能因为能力/就绪度变化而不再合法，这里回落到本工作区的默认落点
   $: route = resolveRoute(ws, nav)
   $: currentItem = [...nav.global, ...nav.game].find((item) => item.id === route) ?? null
-  $: title = currentItem?.label ?? ''
-  $: subtitle = SUBTITLES[route] ?? ''
+  $: title = route === 'mods' ? 'MOD 管理' : route === 'profiles' ? '配置档' : currentItem?.label ?? ''
+  $: subtitle = route === 'mods' && activeGame
+    ? activeGame.name + ' · ' + importerKey(activeGame.id)
+    : currentItem?.workspace === 'game' || route === 'settings' ? activeGame?.name ?? '' : ''
   $: lab = capabilities.includes('game-lab')
   let labStatus: { game: boolean; server: boolean } | null = null
   $: status = lab ? labStatus : state && !fatal ? { game: state.running.game, server: state.running.server } : null
@@ -250,6 +248,8 @@
     : downloads?.state === 'unavailable' ? 0 : null
 
   $: gameSettings = navIds.includes('settings') && capabilities.includes('game-settings')
+  $: if (route === 'settings' && gameSettings && !dirty) draftGame = activeGame?.id ?? ''
+  $: editingDraft = route === 'settings' && settingsTab === 'game' && activeGame?.id === draftGame
   $: targets = [
     ...(gameSettings ? ['gamePath', 'paths'] : []),
     ...(gameSettings && capabilities.includes('external-server') ? ['serverPath', 'httpPort'] : []),
@@ -267,8 +267,8 @@
       resourceTab = target
       return go('global', 'resources')
     }
-    advanced = target === 'diagnostics'
     go('global', 'settings')
+    settingsTab = target === 'diagnostics' ? 'advanced' : 'game'
     await tick()
     const field = document.getElementById(target)
     field?.focus()
@@ -286,7 +286,17 @@
   function go(workspace: Workspace, id: string) {
     if (!nav[workspace].some((item) => item.id === id)) return
     panel = null
+    if (id === 'settings' && route !== id) {
+      settingsTab = gameSettings && (state?.firstRun || (dirty && draftGame === activeGame?.id)) ? 'game' : 'general'
+    }
     ws = workspace === 'global' ? navigateGlobal(ws, id) : navigateGame(ws, id)
+  }
+
+  function resumeDraft() {
+    if (!draftGame || !games?.some(game => game.id === draftGame)) return
+    pickGame(draftGame)
+    go('global', 'settings')
+    settingsTab = 'game'
   }
 
   function pickGame(id: string) {
@@ -367,7 +377,7 @@
         aria-keyshortcuts="Control+K"
         bind:this={searchTrigger} on:click={toggleSearch}
       >
-        <span>搜索</span>
+        <NavIcon name="search" size={16}/><span>搜索</span>
         <span class="kbd mono">Ctrl K</span>
       </button>
       {#if searchOpen}
@@ -383,8 +393,10 @@
       <button on:click={rescan}>重试</button>
     </div>
   {/if}
-  {#if dirty && route !== 'settings'}
-    <button class="draft" on:click={() => go('global', 'settings')}>游戏设置有未保存的更改 · 继续编辑</button>
+  {#if dirty && !editingDraft}
+    <button class="draft" on:click={resumeDraft} disabled={!games?.some(game => game.id === draftGame)}>
+      {games?.find(game => game.id === draftGame)?.name ?? '游戏'}设置有未保存的更改 · 继续编辑
+    </button>
   {/if}
   {#if fatal && !state}
     <StateBlock state="error" title="与后端通信失败" />
@@ -416,47 +428,39 @@
         <Mods gameId={lab ? activeGame?.id : ''} />
       {/key}
     {:else if route === 'resources'}
-      <nav class="section-switch" aria-label="资源分类">
-        {#if canShowComponents}
-          <button class="quiet" aria-pressed={resourceTab === 'components'} on:click={() => (resourceTab = 'components')}>组件</button>
-        {/if}
-        {#if canShowPackages}
-          <button class="quiet" aria-pressed={resourceTab === 'packages'} on:click={() => (resourceTab = 'packages')}>包</button>
-        {/if}
-      </nav>
-      {#if resourceTab === 'components' && canShowComponents}
-        <Components />
-      {:else if canShowPackages}
-        <Packages />
-      {/if}
-    {:else if route === 'settings'}
-      <h1>设置</h1>
-      <section class="panel" aria-labelledby="application-settings">
-        <div class="panel-title"><h2 id="application-settings">应用设置</h2></div>
-        <div class="overlay-body app-options">
-          <p>启动器版本 <span class="mono">{state.version}</span></p>
-          {#if featureVisible('logs', readiness)}
-            <button id="diagnostics" class="quiet" aria-expanded={advanced} on:click={() => (advanced = !advanced)}>高级 · 诊断</button>
-          {/if}
-        </div>
-      </section>
-      {#if advanced && featureVisible('logs', readiness)}
-        {#if capabilities.includes('network-hook')}
-          <Network {state} />
-        {/if}
-        <Diagnostics />
+      {#if canShowComponents || canShowPackages}
+        <svelte:component this={resourceTab === 'components' && canShowComponents ? Components : Packages}>
+          <nav class="segments" aria-label="资源分类">
+            {#if canShowComponents}
+              <button aria-pressed={resourceTab === 'components'} on:click={() => (resourceTab = 'components')}>组件</button>
+            {/if}
+            {#if canShowPackages}
+              <button aria-pressed={resourceTab === 'packages'} on:click={() => (resourceTab = 'packages')}>包</button>
+            {/if}
+          </nav>
+        </svelte:component>
       {/if}
     {:else if route === 'server'}
       <Servers {state} stale={!!fatal} onRefresh={refresh} />
     {:else if route === 'activity'}
       <Activity />
     {:else if route === 'tasks'}
-      <h1 id="task-center-heading" tabindex="-1">任务中心</h1>
       <DownloadTasks view={downloads} onRefresh={refreshDownloads} />
     {/if}
-    {#if (route === 'settings' && gameSettings) || dirty}
-      <div hidden={route !== 'settings' || !gameSettings}>
-        <SettingsPage {state} {capabilities} onRefresh={refresh} stale={!!fatal} bind:dirty />
+    {#if route === 'settings' || dirty}
+      <!-- 切换页面时保留编辑中的表单，避免切换分类或游戏时丢失草稿。 -->
+      <div hidden={route !== 'settings'}>
+        <LauncherOptions id={activeGame?.id ?? 'hsr'} title={activeGame?.name ?? '崩坏：星穹铁道'}
+          visible={route === 'settings'} {state} gameSettings={gameSettings && (!dirty || draftGame === activeGame?.id)}
+          bind:tab={settingsTab} bind:suggestion={suggestedSRMI} diagnostics={featureVisible('logs', readiness)}>
+          {#if gameSettings || dirty}
+            <SettingsPage {state} {capabilities} {suggestedSRMI} onRefresh={refresh} stale={!!fatal} bind:dirty />
+          {/if}
+          <svelte:fragment slot="diagnostics">
+            {#if capabilities.includes('network-hook')}<Network {state} />{/if}
+            <Diagnostics />
+          </svelte:fragment>
+        </LauncherOptions>
       </div>
     {/if}
   {/if}
@@ -467,8 +471,21 @@
   .stale { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--warn); overflow-wrap: anywhere; }
   .stale button { flex: none; }
 
-  .top-action, .section-switch { display: flex; align-items: center; gap: var(--space-2); }
-  .section-switch [aria-pressed='true'] { background: var(--color-brand-soft); color: var(--color-text); }
+  .top-action, .search-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    height: var(--control-height);
+    padding: 0 10px;
+    font-size: var(--text-control);
+    color: var(--color-text-secondary);
+  }
+  .top-action[aria-expanded=true], .search-button[aria-expanded=true] {
+    color: var(--color-text);
+    border-color: var(--color-border-brand);
+    background: var(--color-brand-soft);
+  }
   .task-drawer {
     position: fixed;
     z-index: var(--z-popover);
@@ -479,19 +496,10 @@
   }
   .search-pop.updates-pop { width: min(480px, 90vw); max-height: 75vh; overflow: auto; }
   .overlay-body { display: grid; gap: var(--space-3); padding: var(--space-3); }
-  .app-options { display: flex; align-items: center; justify-content: space-between; }
   .search {
     position: relative;
   }
 
-  .search-button {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: 6px 10px;
-    font-size: var(--text-sm);
-    color: var(--color-text-secondary);
-  }
 
   .kbd {
     padding: 1px 5px;

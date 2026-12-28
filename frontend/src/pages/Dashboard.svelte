@@ -7,6 +7,7 @@
   import { loadActivity } from '../lib/artwork'
   import { modeLabel, phaseLabel, phaseTone } from '../lib/session'
   import { launchPlan } from '../lib/launch'
+  import { clientStarted } from '../lib/preferences'
   import GameHero from '../components/GameHero.svelte'
   import StateBlock from '../components/StateBlock.svelte'
   import NavIcon from '../shell/NavIcon.svelte'
@@ -23,6 +24,15 @@
   export let onNavigate: (workspace: 'global' | 'game', id: string) => void = () => {}
 
   let busy = ''
+  let awaitingClient = ''
+  $: if (awaitingClient && !stale && state.running.session && state.running.sessionMode === awaitingClient &&
+    state.running.launchedClient && state.running.game && state.running.gamePid > 0) {
+    awaitingClient = ''
+    void clientStarted().catch(e => {
+      failed = true
+      message = '已检测到游戏，窗口操作失败，' + errText(e)
+    })
+  }
   let failed = false
   let message = ''
 
@@ -84,11 +94,13 @@
   // ── 动作 ───────────────────────────────────────────────
   async function act(label: string, fn: () => Promise<string>) {
     if (busy) return
+    if (label === 'private' || label === 'official' || label === 'stop') awaitingClient = ''
     busy = label
     failed = false
     message = '正在执行…'
     try {
       message = await fn()
+      if (label === 'private' || label === 'official') awaitingClient = label
     } catch (e) {
       failed = true
       message = errText(e)
@@ -303,13 +315,7 @@
 </section>
 
 <style>
-  .reason { color: var(--muted); font-size: 13px; }
-  .hero-actions, .actions, .line, .issue, button { display: flex; align-items: center; gap: 10px; }
-  .hero-actions { margin: 24px 0 10px; }
-  .hero-actions button.primary:not(:disabled) { background: var(--color-brand-hover); border-color: var(--color-brand-hover); }
-  .hero-actions button.primary:not(:disabled):hover { background: var(--text); }
-  .hero-actions button { padding: 11px 26px; font-size: 15px; }
-  .reason { max-width: 58%; font-size: 12px; }
+  .actions, .line, .issue, button { display: flex; align-items: center; gap: 10px; }
   .problems { display: grid; gap: 12px; padding: 16px 20px; }
   .problems { border-color: var(--color-warning-border); }
   .issue, .line { justify-content: space-between; }
@@ -320,11 +326,10 @@
   .history button { margin-left: auto; }
   .notice { padding: 12px 18px; background: var(--panel); border-radius: var(--r); overflow-wrap: anywhere; }
   .failed { color: var(--bad); }
-  .panel-title { padding: 10px 18px; }
   h2, .panel-title > span { font-size: 15px; color: var(--text); font-weight: 600; }
   .actions button { padding: 5px 10px; color: var(--muted); font-size: 12px; gap: 6px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr 1.18fr; padding: 18px 0; }
-  .grid article { min-width: 0; padding: 0 20px; }
+  .grid article { min-width: 0; padding: 0 var(--layout-panel-pad); }
   .grid article + article { border-left: 1px solid var(--line); }
   strong { display: block; margin: 10px 0 4px; font: 22px var(--font-mono); }
   .path, .line { font-size: 12px; color: var(--muted); }
@@ -342,6 +347,5 @@
   @media (max-width: 1040px) {
     .grid article { padding: 0 12px; }
     .actions { gap: 4px; }
-    .reason { max-width: 72%; }
   }
 </style>

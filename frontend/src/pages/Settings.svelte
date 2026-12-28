@@ -8,6 +8,7 @@
 
   export let stale = false
   export let dirty = false
+  export let suggestedSRMI = ''
   let baseline = { ...state.config }
   let draft: Settings = { ...baseline }
   let message = ''
@@ -143,6 +144,9 @@
           <input id={field.key} class="mono" type="text" value={draft[field.key]}
             on:input={(e) => edit(field.key, e.currentTarget.value)} />
           <button class="quiet" aria-label={'浏览' + field.label} on:click={() => browse(field)}>浏览</button>
+          {#if field.key==='srmiDir' && !draft.srmiDir && suggestedSRMI && draft.gamePath===state.config.gamePath}
+            <button title={suggestedSRMI} on:click={()=>edit('srmiDir',suggestedSRMI)}>采用 XXMI</button>
+          {/if}
           {#if field.folder}
             <button class="quiet" aria-label={'打开' + field.label} disabled={!draft[field.key] || draft[field.key] !== state.config[field.key]}
               on:click={() => open(field.folder)}>打开</button>
@@ -199,7 +203,7 @@
     </label>
     <p class="hint">
       默认关闭：模型注入会拖慢启动，3DMigoto 出问题时的日志噪声也更大。
-      开启前 SRMI 目录必须可用。当前目录下 {state.chain.modCount} 个 mod。
+      开启前需确认 SRMI 目录可用。{#if Number.isInteger(state.chain.modCount)}当前目录有 {state.chain.modCount} 个 MOD。{/if}
     </p>
   </div>
 </section>
@@ -208,11 +212,11 @@
 
 </fieldset>
 <style>
-  .guide { padding: 16px 20px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; border-bottom:1px solid var(--line); }
+  .guide { padding: 16px var(--layout-panel-pad); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; border-bottom:1px solid var(--line); }
   .guide p { margin:5px 0; font-size:13px; }
   progress { width:min(260px,100%); height:6px; accent-color:var(--color-brand); }
-  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-  .save-bar { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 12px 0; }
+  fieldset { display: grid; gap: var(--layout-card-gap); border: 0; margin: 0; padding: 0; min-width: 0; }
+  .save-bar { position: sticky; top: 0; z-index: 2; background: var(--color-base-bg); padding: var(--space-3) 0; }
   .save-bar p { overflow-wrap: anywhere; }
   .head > div:first-child { min-width: 0; }
   .inline label { width: 90px; flex: none; font-size: 13px; color: var(--muted); }
@@ -222,22 +226,30 @@
   .head {
     display: flex;
     justify-content: space-between;
-    gap: 24px;
+    gap: var(--space-3);
     align-items: center;
+    flex-wrap: wrap;
   }
-  h2 { font-size: 18px; font-weight: 600; }
-  .sub { margin-top: 5px; font-size: 13px; }
-  .actions { display: flex; gap: 10px; flex: none; }
+  h2 { font-size: var(--text-md); font-weight: var(--weight-semibold); }
+  .sub { margin-top: 4px; font-size: var(--text-sm); }
+  .actions { display: flex; gap: var(--space-2); flex: none; }
+  .actions button, .guide button { min-height: var(--control-height); font-size: var(--text-control); }
+  .inline input.mono, .field input.mono { font-family: var(--font-mono); font-size: var(--text-sm); }
+  .field { min-width: 0; }
+  @container workspace (max-width: 570px) {
+    .inline { flex-wrap: wrap; }
+    .inline label { width: 100%; }
+    .inline input { flex: 1 1 145px; }
+  }
 
-  .panel { margin-bottom: 18px; }
-  .body { padding: 18px; display: flex; flex-direction: column; gap: 16px; }
+  .body { padding: var(--layout-panel-pad); display: flex; flex-direction: column; gap: 16px; }
 
-  .field { display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; color: var(--muted); }
+  .field { display: flex; flex-direction: column; gap: 7px; font-size: var(--text-control); color: var(--muted); }
   .inline { display: flex; align-items: center; gap: 8px; }
   .inline input { flex: 1; min-width: 0; }
-  .inline button { flex: none; padding: 7px 12px; font-size: 12px; }
+  .inline button { flex: none; padding: 6px 12px; min-height: var(--control-height); font-size: var(--text-control); }
 
-  .triple { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .triple { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
 
   .hint { color: var(--dim); font-size: 12px; line-height: 1.7; }
 

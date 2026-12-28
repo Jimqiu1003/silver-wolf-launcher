@@ -46,13 +46,10 @@
   $: stateBlock = blockState()
 </script>
 
-<header class="head">
-  <div>
-    <h1>包</h1>
-    <p class="muted sub">
-      XXMI 里登记的各个包：本地装的是哪一版、上游最新是哪一版、你有没有跳过某一版。
-    </p>
-  </div>
+<h2 class="visually-hidden">包</h2>
+<header class="page-tools">
+  <slot/>
+  <p class="page-description">查看 XXMI 已安装、可更新和已跳过的版本。</p>
   <button class="quiet" on:click={load} disabled={loading} aria-busy={loading}>
     {loading ? '读取中…' : '刷新'}
   </button>
@@ -67,7 +64,7 @@
         版本
         <span class="count">{view.value.length} 项</span>
       </div>
-      <div class="rows">
+      <div class="rows" class:no-skipped={!anySkipped}>
         <div class="row head-row" aria-hidden="true">
           <span class="label">包</span>
           <span class="label">结论</span>
@@ -138,22 +135,10 @@
   {/if}
 {/if}
 
-<p class="foot">
-  版本判定在后端完成（internal/packages），界面不自行比较版本号。
-</p>
 
 <style>
-  .head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 24px;
-    margin-bottom: 24px;
-  }
-  h1 { font-size: 26px; font-weight: 600; }
-  .sub { margin-top: 5px; font-size: 13px; }
 
-  .count { margin-left: 8px; font-size: 11.5px; font-weight: 400; color: var(--color-text-muted); }
+  .count { margin-left: 8px; font-size: var(--text-sm); font-weight: 400; color: var(--color-text-muted); }
 
   .rows { display: flex; flex-direction: column; }
   /* 表头只出现一次：每一行重复一遍列名等于把 chrome 当地址用 */
@@ -164,12 +149,13 @@
   }
   .row {
     display: grid;
-    grid-template-columns: minmax(160px, 1fr) minmax(240px, 2fr) auto auto auto;
-    gap: 16px;
-    align-items: start;
-    padding: 12px 16px;
+    grid-template-columns: minmax(0,1.25fr) minmax(0,2fr) repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+    align-items: center;
+    padding: 12px var(--layout-panel-pad);
     border-bottom: 1px solid var(--color-border);
   }
+  .no-skipped .row { grid-template-columns: minmax(0,1.4fr) minmax(0,2fr) repeat(2,minmax(0,1fr)); }
   .row:last-child { border-bottom: none; }
 
   /* 建议更新的行给一条左侧强调线：不靠整块高饱和背景抢注意力 */
@@ -178,8 +164,8 @@
     background: var(--color-brand-softer);
   }
 
-  .cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 13px; }
-  .label { font-size: 11px; color: var(--color-text-muted); }
+  .cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: var(--text-control); overflow-wrap: anywhere; }
+  .label { font-size: var(--text-sm); color: var(--color-text-muted); }
   .pkg { color: var(--color-text); }
 
   .hint {
@@ -190,7 +176,7 @@
     border: 1px solid var(--color-border-brand);
     background: var(--color-brand-soft);
     color: var(--color-brand);
-    font-size: 11px;
+    font-size: var(--text-sm);
   }
 
   .verdict {
@@ -198,7 +184,7 @@
     padding: 1px 8px;
     border-radius: var(--radius-pill);
     border: 1px solid var(--color-border-strong);
-    font-size: 11.5px;
+    font-size: var(--text-sm);
     color: var(--color-text-secondary);
   }
   .verdict[data-tone='ok'] {
@@ -222,8 +208,13 @@
     color: var(--color-text-muted);
   }
 
-  .note { font-size: 11.5px; color: var(--color-text-muted); line-height: 1.5; }
+  .note { font-size: var(--text-sm); color: var(--color-text-muted); line-height: 1.5; }
   .note.msg { color: var(--color-text-secondary); }
 
-  .foot { margin-top: 16px; font-size: 12px; color: var(--color-text-muted); }
+
+  @container workspace (max-width: 750px) {
+    .page-tools { justify-content: space-between; }
+    .page-description { flex-basis: 100%; order: 3; }
+    .row { gap: var(--space-2); }
+  }
 </style>

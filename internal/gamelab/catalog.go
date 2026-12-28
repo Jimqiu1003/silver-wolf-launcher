@@ -42,9 +42,8 @@ type Spec struct {
 }
 
 var catalog = []Spec{
-	{WuWa, "鸣潮", "Wuthering Waves", "zizzy", "WWMI",
-		"Clients/CN-4.0", "Client/Binaries/Win64/Client-Win64-Shipping.exe", "Client/Binaries/Win64/helios_launcher.exe", "Server/zizzy-current", "4.0",
-		[]string{"zizzy-cfgsv.exe", "zizzy-loginsv.exe", "zizzy-gamesv.exe"}, []Endpoint{{"配置", "TCP", 5500, 0}, {"登录", "TCP", 10001, 1}, {"游戏", "UDP", 13100, 2}}, "live", "正式版 4.0"},
+	wuwaSpec("live", "国服 4.0", "Clients/CN-4.0"),
+	wuwaSpec("global", "国际服 4.0", "Clients/Global-4.0"),
 	genshinSpec("live", "正式版 7.3", "7.3", "Clients/CN-7.3"),
 	genshinSpec("local", "原有版本 7.2", "7.2", "Genshin Impact Game"),
 	zzzSpec("live", "正式版 3.4", "3.4", "Clients/CN-3.4", "ZenlessZoneZero.exe", "Source/Cecilia-CN-3.4"),
@@ -52,6 +51,12 @@ var catalog = []Spec{
 }
 
 const mongoPort = 27028
+
+func wuwaSpec(channel, label, client string) Spec {
+	return Spec{WuWa, "鸣潮", "Wuthering Waves", "zizzy", "WWMI",
+		client, "Client/Binaries/Win64/Client-Win64-Shipping.exe", "Client/Binaries/Win64/helios_launcher.exe", "Server/zizzy-current", "4.0",
+		[]string{"zizzy-cfgsv.exe", "zizzy-loginsv.exe", "zizzy-gamesv.exe"}, []Endpoint{{"配置", "TCP", 5500, 0}, {"登录", "TCP", 10001, 1}, {"游戏", "UDP", 13100, 2}}, channel, label}
+}
 
 func genshinSpec(channel, label, line, client string) Spec {
 	return Spec{Key: Genshin, Title: "原神", Folder: "Genshin Impact", Server: "AstaPS", Importer: "GIMI",
@@ -329,8 +334,8 @@ func (l Layout) Installation(ctx context.Context) ([]core.Installation, error) {
 		return nil, nil
 	}
 	id := l.Key + "-private"
-	if l.Channel == "local" {
-		id += "-local"
+	if l.Channel != "live" {
+		id += "-" + l.Channel
 	}
 	return []core.Installation{{ID: id, GameID: l.Key, Root: l.Client, Executable: path, Version: l.Version()}}, ctx.Err()
 }

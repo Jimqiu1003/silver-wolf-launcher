@@ -34,14 +34,21 @@ describe('轴二：游戏能力门控', () => {
     expect(ids).toContain('server')
   })
 
+  it('三款独立客户端与崩铁的常用入口位置一致', () => {
+    const base = ['private-server', 'mod-injection', 'external-server']
+    const shared = visibleNavFor(base).game.map(i => i.id)
+    expect(shared).toEqual(['dashboard', 'mods', 'server'])
+    expect(visibleNavFor([...base, 'profile']).game.slice(0, 3).map(i => i.id)).toEqual(shared)
+  })
+
   it('HSR 的实测能力集得到 4 个游戏入口', () => {
     const hsr = ['private-server', 'mod-injection', 'profile', 'network-hook', 'external-server']
     const { game } = visibleNavFor(hsr)
     expect(game.map((i) => i.id)).toEqual([
       'dashboard',
-      'profiles',
       'mods',
       'server',
+      'profiles',
     ])
   })
 
