@@ -93,13 +93,13 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-      - name: Go 测试
-        run: go test ./...
-
       # build.ps1 缺前端依赖时会自己 npm ci，并在 exe 里校验资源确实嵌进去了
       - name: 构建 + 打包（ZIP + setup.exe）
         shell: pwsh
         run: .\scripts\package.ps1
+
+      - name: Go 测试（含本次发布包）
+        run: go test ./...
 
       - name: 校验发布契约
         shell: pwsh

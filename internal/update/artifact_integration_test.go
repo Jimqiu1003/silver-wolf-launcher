@@ -34,6 +34,12 @@ func findDist(t *testing.T) string {
 		if st, err := os.Stat(candidate); err == nil && st.IsDir() {
 			return candidate
 		}
+		// Never inspect a parent checkout's artifacts from a nested worktree.
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			break
+		} else if !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
 			break

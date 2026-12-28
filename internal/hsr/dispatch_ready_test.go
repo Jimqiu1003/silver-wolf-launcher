@@ -13,10 +13,10 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-
-	"golang.org/x/sys/windows"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestDispatchReadinessContract(t *testing.T) {
