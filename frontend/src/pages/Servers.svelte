@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, errText } from '../lib/api'
+  import ServerConsole from '../components/ServerConsole.svelte'
   import type { ServerUpdateStatus, State } from '../lib/types'
 
   export let stale = false
@@ -8,6 +9,25 @@
 
   let message = ''
   let busy = false
+  let testing = false, showLogs = false
+  let testReport = ''
+  let testFailed = false
+
+  async function testServer() {
+    if (testing || updating || busy || testBlockReason) return
+    testing = true
+    testFailed = false
+    testReport = ''
+    try {
+      testReport = await api.testLocalServer()
+    } catch (err) {
+      testFailed = true
+      testReport = errText(err)
+    } finally {
+      testing = false
+      await onRefresh()
+    }
+  }
 
   // ── 服务端正式服更新（GitHub Releases 的 prod-* 通道）────────────────
   // 与「启动器更新」分开：服务端没有签名清单，校验依赖 GitHub 资产摘要。
@@ -22,11 +42,18 @@
 
   $: su = state.serverUpdate ?? EMPTY_UPDATE
   $: srvDl = state.serverUpdateDownload
-  $: updateBlocked = stale || state.running.session || state.running.sessionPhase === 'unknown' || state.running.server || state.running.game
+  $: updateBlocked = testing || stale || state.running.session || state.running.sessionPhase === 'unknown' || state.running.server || state.running.game
   $: updateBlockReason = stale ? '状态已过期，请刷新后再更新服务端。'
     : state.running.session || state.running.sessionPhase === 'unknown' ? '会话进行中或状态未知，结束后才能更新服务端。'
     : state.running.server ? '服务端正在运行，请先停止再更新。'
     : state.running.game ? '游戏正在运行，请先退出再更新。'
+    : ''
+  $: testBlockReason = testing ? '正在测试当前服务端'
+    : updateBlocked ? '请刷新状态并确认游戏、服务端和会话均已退出。'
+    : !state.client.ready || !state.server.ready ? '请先配置完整的客户端与服务端。'
+    : !state.compatible ? '无法确认版本兼容，请核对客户端与服务端。'
+    : state.ports.mismatch ? state.ports.mismatchMsg || '请先核对服务端端口。'
+    : !state.net.loopbackOnly ? '请先确认服务端仅监听本机。'
     : ''
   $: updatePct = srvDl && srvDl.total > 0 ? Math.min(100, Math.round((srvDl.done / srvDl.total) * 100)) : 0
   $: updateStage = !srvDl ? ''
@@ -96,10 +123,11 @@
     }
   }
   async function use(v: string) {
-    if (busy) return
+    if (busy || testing) return
     busy = true
     try {
       message = await api.serverUse(v)
+      testReport = ''
       await onRefresh()
     } catch (e) {
       message = errText(e)
@@ -121,10 +149,94 @@
 
 <header class="page-tools">
   <p class="page-description">切换服务端前，请先退出游戏并核对客户端版本。</p>
+  <button class="quiet" aria-expanded={showLogs} on:click={()=>showLogs=!showLogs}>{showLogs?'收起日志':'服务器日志'}</button>
   <button class="quiet" on:click={open}>打开目录</button>
+  <button class="primary" on:click={testServer} disabled={busy || updating || !!testBlockReason}
+    title={testBlockReason || '仅启动所选本机服务端，验证端口和调度后正常停服，不启动游戏'}>
+    {testing ? '测试中…' : '测试服务端'}
+  </button>
 </header>
 
+{#if testing || testReport}
+  <div class="banner" role="status" class:warn={testFailed}>
+    {testing ? '正在验证本机端口、初始化与调度，完成后自动停服。不会启动游戏。' : testReport}
+  </div>
+{/if}
+{#if showLogs}
+  {#key state.server.path}<div class="panel"><ServerConsole read={api.serverLog}/></div>{/key}
+{/if}
 {#if message}<div class="banner">{message}</div>{/if}
+
+{#if state.serverRun?.mismatch}
+  <div class="banner warn-banner">
+    <strong>运行中的服务端与配置不一致</strong>
+    <p>进程 PID {state.serverRun.pid} · {state.serverRun.dir || '路径未知'}</p>
+    {#if state.serverRun.message}<p>{state.serverRun.message}</p>{/if}
+    <p>启动前会被拒绝。先 <code>silverwolf-cli stop</code>，再切换版本。</p>
+  </div>
+{/if}
+
+<section class="panel">
+  <div class="panel-title">
+    可用版本
+    <span class="dim mono">{rows.length} 个</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>目录</th><th>声明支持</th><th class="num">HTTP</th><th class="num">UDP</th><th>数据库</th><th></th></tr>
+      </thead>
+      <tbody>
+        {#each rows as r}
+          <tr class:current={r.current}>
+            <td class="mono">{r.name}</td>
+            <td class="mono">{r.declared || '—'}</td>
+            <td class="num mono">{r.httpPort || '—'}</td>
+            <td class="num mono">{r.gamePort || '—'}</td>
+            <td class="mono dim">{r.database || '—'}</td>
+            <td class="act">
+              {#if r.current}
+                <span class="tag" data-tone="ok">当前</span>
+              {:else}
+                <button class="quiet small" disabled={busy || testing || stale || state.running.sessionPhase === 'unknown' || state.running.server || state.running.game || state.running.session} on:click={() => use(r.name)}>切换</button>
+              {/if}
+            </td>
+          </tr>
+        {:else}
+          <tr><td colspan="6">没有找到可切换的服务端，请在设置中检查服务端目录。</td></tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="grid">
+  <div class="panel">
+    <div class="panel-title">当前运行配置</div>
+    <div class="body">
+      <div class="row"><span class="muted">程序版本</span><span class="mono small-text">{state.server.version || '—'}</span></div>
+      <div class="row"><span class="muted">声明支持</span><span class="mono">{state.declared || '—'}</span></div>
+      <div class="row"><span class="muted">兼容判断</span><span class="tag" data-tone={state.compatible ? 'ok' : 'bad'}>{state.compatMsg}</span></div>
+      <div class="row"><span class="muted">端口</span><span class="mono">TCP {state.ports.httpPort} / UDP {state.ports.gamePort}</span></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">私服链路</div>
+    <div class="body">
+      <div class="row"><span class="muted">根证书</span><span class="mono dim ellipsis" title={state.chain.caPath}>{state.chain.caPath || '未设置'}</span></div>
+      <div class="row"><span class="muted">注入 DLL</span><span class="mono dim ellipsis" title={state.chain.hookDLL}>{state.chain.hookDLL || '未设置'}</span></div>
+      <div class="row"><span class="muted">SRMI</span><span class="mono dim ellipsis" title={state.chain.srmiDir}>{state.chain.srmiDir || '未设置'}</span></div>
+      <div class="row">
+        <span class="muted">模型注入</span>
+        <span class="tag" data-tone={state.chain.modsEnabled ? 'ok' : undefined}>
+          {state.chain.modsEnabled ? `开 · ${state.chain.modCount} 个 mod` : '关'}
+        </span>
+      </div>
+      {#if !state.chain.ready}<p class="warn">{state.chain.problem}</p>{/if}
+    </div>
+  </div>
+</section>
 
 <section class="panel" aria-labelledby="server-update-title">
   <div class="panel-title">
@@ -190,77 +302,6 @@
       从 GitHub Releases 的 prod-* 正式服发布下载 win-x64.zip，按资产 SHA-256 校验后解压到服务端目录旁的
       March7thHoney-版本号，再切换配置；旧版本目录保留，可随时切回。
     </p>
-  </div>
-</section>
-
-{#if state.serverRun?.mismatch}
-  <div class="banner warn-banner">
-    <strong>运行中的服务端与配置不一致</strong>
-    <p>进程 PID {state.serverRun.pid} · {state.serverRun.dir || '路径未知'}</p>
-    {#if state.serverRun.message}<p>{state.serverRun.message}</p>{/if}
-    <p>启动前会被拒绝。先 <code>silverwolf-cli stop</code>，再切换版本。</p>
-  </div>
-{/if}
-
-<section class="panel">
-  <div class="panel-title">
-    可用版本
-    <span class="dim mono">{rows.length} 个</span>
-  </div>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr><th>目录</th><th>声明支持</th><th class="num">HTTP</th><th class="num">UDP</th><th>数据库</th><th></th></tr>
-      </thead>
-      <tbody>
-        {#each rows as r}
-          <tr class:current={r.current}>
-            <td class="mono">{r.name}</td>
-            <td class="mono">{r.declared || '—'}</td>
-            <td class="num mono">{r.httpPort || '—'}</td>
-            <td class="num mono">{r.gamePort || '—'}</td>
-            <td class="mono dim">{r.database || '—'}</td>
-            <td class="act">
-              {#if r.current}
-                <span class="tag" data-tone="ok">当前</span>
-              {:else}
-                <button class="quiet small" disabled={busy || stale || state.running.sessionPhase === 'unknown' || state.running.server || state.running.game || state.running.session} on:click={() => use(r.name)}>切换</button>
-              {/if}
-            </td>
-          </tr>
-        {:else}
-          <tr><td colspan="6">没有找到可切换的服务端，请在设置中检查服务端目录。</td></tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
-</section>
-
-<section class="grid">
-  <div class="panel">
-    <div class="panel-title">当前运行配置</div>
-    <div class="body">
-      <div class="row"><span class="muted">程序版本</span><span class="mono small-text">{state.server.version || '—'}</span></div>
-      <div class="row"><span class="muted">声明支持</span><span class="mono">{state.declared || '—'}</span></div>
-      <div class="row"><span class="muted">兼容判断</span><span class="tag" data-tone={state.compatible ? 'ok' : 'bad'}>{state.compatMsg}</span></div>
-      <div class="row"><span class="muted">端口</span><span class="mono">TCP {state.ports.httpPort} / UDP {state.ports.gamePort}</span></div>
-    </div>
-  </div>
-
-  <div class="panel">
-    <div class="panel-title">私服链路</div>
-    <div class="body">
-      <div class="row"><span class="muted">根证书</span><span class="mono dim ellipsis" title={state.chain.caPath}>{state.chain.caPath || '未设置'}</span></div>
-      <div class="row"><span class="muted">注入 DLL</span><span class="mono dim ellipsis" title={state.chain.hookDLL}>{state.chain.hookDLL || '未设置'}</span></div>
-      <div class="row"><span class="muted">SRMI</span><span class="mono dim ellipsis" title={state.chain.srmiDir}>{state.chain.srmiDir || '未设置'}</span></div>
-      <div class="row">
-        <span class="muted">模型注入</span>
-        <span class="tag" data-tone={state.chain.modsEnabled ? 'ok' : undefined}>
-          {state.chain.modsEnabled ? `开 · ${state.chain.modCount} 个 mod` : '关'}
-        </span>
-      </div>
-      {#if !state.chain.ready}<p class="warn">{state.chain.problem}</p>{/if}
-    </div>
   </div>
 </section>
 

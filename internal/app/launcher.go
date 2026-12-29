@@ -676,6 +676,10 @@ func waitGameExit(timeout time.Duration) bool {
 // TerminateProcess 打断的就是这一步，留下"只写一半"的存档，比不退出更糟。
 // 所以这里只请求、只等待；超时就明确报错并保持现状，交回用户决定。
 func (l *Launcher) StopServer() (string, error) {
+	if !l.srvUpdateMu.TryLock() {
+		return "", fmt.Errorf("服务端正在更新或测试，结束后再操作")
+	}
+	defer l.srvUpdateMu.Unlock()
 	closedNote := ""
 
 	if g, _ := proc.FindByName("StarRail"); len(g) > 0 {
@@ -715,6 +719,10 @@ func (l *Launcher) StopServer() (string, error) {
 
 // ServerUse 切换服务端版本，并对齐端口。
 func (l *Launcher) ServerUse(target string) (string, error) {
+	if !l.srvUpdateMu.TryLock() {
+		return "", fmt.Errorf("服务端正在更新或测试，结束后再操作")
+	}
+	defer l.srvUpdateMu.Unlock()
 	environmentMu.Lock()
 	defer environmentMu.Unlock()
 	cfg, err := config.Load()

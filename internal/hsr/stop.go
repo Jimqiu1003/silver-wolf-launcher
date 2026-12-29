@@ -67,6 +67,15 @@ func (m StopMode) Describe() string {
 //
 // pid 非法或进程已不在时立刻返回错误：既不 panic，也不假装成功。
 func StopGraceful(pid int, timeout time.Duration) (StopMode, error) {
+	return stop(pid, timeout, true)
+}
+
+// StopNonDestructive 只请求正常退出。用于服务端自检，不允许强制终止。
+func StopNonDestructive(pid int, timeout time.Duration) (StopMode, error) {
+	return stop(pid, timeout, false)
+}
+
+func stop(pid int, timeout time.Duration, allowForce bool) (StopMode, error) {
 	if pid <= 0 {
 		return "", fmt.Errorf("PID 非法：%d", pid)
 	}
@@ -100,6 +109,12 @@ func StopGraceful(pid int, timeout time.Duration) (StopMode, error) {
 		return StopModeWindow, nil
 	}
 
+	if !allowForce {
+		if !proc.Alive(pid) {
+			return StopModeWindow, nil
+		}
+		return "", fmt.Errorf("PID %d 未正常退出，已保留进程，请在服务端页检查", pid)
+	}
 	// 第 3 级：强杀。到这里已经没有更轻的手段了。
 	if err := terminate(pid); err != nil {
 		return "", fmt.Errorf("停止服务端 PID %d 失败：%w（CTRL_BREAK 也未成功：%v）", pid, err, ctrlBreakErr)

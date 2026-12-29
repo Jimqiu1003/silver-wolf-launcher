@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../lib/api', () => ({
   api: {
+    testLocalServer: vi.fn(),
+    serverLog: vi.fn(),
     serverUse: vi.fn(),
     openFolder: vi.fn(),
     checkServerUpdate: vi.fn(),
@@ -108,4 +110,42 @@ describe('Servers 服务端更新', () => {
     await screen.findByText(/正在下载服务端 4\.8\.0/)
     expect(screen.getByRole('progressbar', { name: '服务端更新进度' }).getAttribute('aria-valuenow')).toBe('25')
   })
+})
+
+it('缺少客户端、版本不匹配或没有确认回环监听时不可测试', async () => {
+  const s = state()
+  const onRefresh = vi.fn()
+  const page = render(Servers, { state: s, onRefresh })
+  const button = screen.getByRole('button', { name: '测试服务端' }) as HTMLButtonElement
+  expect(button.disabled).toBe(true)
+  expect(button.title).toMatch(/版本/)
+  for (const overrides of [
+    { client: { ...s.client, ready: false } },
+    { net: { ...s.net, loopbackOnly: false } },
+    { ports: { ...s.ports, mismatch: true } },
+  ]) {
+    await page.rerender({ state: state({ compatible:true, ...overrides }), onRefresh })
+    expect(button.disabled).toBe(true)
+  }
+})
+
+it('仅在空闲且状态有效时允许自检，提交中不能重复请求',async()=>{
+  const onRefresh=vi.fn().mockResolvedValue(undefined)
+  const compatible=state({compatible:true,declared:'4.8.0'})
+  let finish!:(msg:string)=>void
+  vi.mocked(api.testLocalServer).mockImplementation(()=>new Promise(resolve=>finish=resolve))
+  const p=render(Servers,{state:compatible,stale:true,onRefresh})
+  const button=screen.getByText('测试服务端') as HTMLButtonElement
+  expect(button.disabled).toBe(true)
+  await p.rerender({state:{...compatible,running:{...compatible.running,game:true}},stale:false,onRefresh})
+  expect(button.disabled).toBe(true)
+  await p.rerender({state:compatible,stale:false,onRefresh})
+  await fireEvent.click(button)
+  expect(button.disabled).toBe(true)
+  await fireEvent.click(button)
+  expect(api.testLocalServer).toHaveBeenCalledTimes(1)
+  finish('调度通过，已停止')
+  await screen.findByText('调度通过，已停止')
+  expect(onRefresh).toHaveBeenCalledTimes(1)
+  expect(button.disabled).toBe(false)
 })

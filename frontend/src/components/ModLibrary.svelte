@@ -2,6 +2,7 @@
   import { api, errText } from '../lib/api'
   import type { ModEdit, ModIndex, ModView } from '../lib/view'
   import { groupLabel, matchesMod, tagLabel } from '../lib/mod-library'
+  import NavIcon from '../shell/NavIcon.svelte'
   import ModEntry from './ModEntry.svelte'
 
   export let id: string
@@ -9,6 +10,11 @@
   export let items: ModView[]
   export let reload: () => Promise<void>
 
+  let groupStrip: HTMLElement
+  let allGroups = false
+  function shiftGroups(by:number) {
+    groupStrip?.scrollBy({left:by * groupStrip.clientWidth * .78,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+  }
   let query = '', category = '*', status = '', tag = '', order = 'enabled'
   let selected: string[] = []
   let panel: 'presets'|'import'|'move'|'' = ''
@@ -190,10 +196,13 @@
   {/if}
 </div>
 
-<div class="layout split-pane" class:flat={!visibleGroups.length || !index.groups.length}>
+<div class="layout">
   {#if visibleGroups.length && index.groups.length}
-    <div class="split-rail groups">
-    <nav class="categories rail-items" aria-label="角色与分组">
+    <div class="groups" class:expanded={allGroups || visibleGroups.length <= 4}>
+      {#if visibleGroups.length>4 && !allGroups}
+        <button class="slide" aria-label="上一组角色" on:click={()=>shiftGroups(-1)}><NavIcon name="prev" size={16}/></button>
+      {/if}
+    <nav class="categories" aria-label="角色与分组" id="mod-groups" bind:this={groupStrip}>
       <button class="all" aria-pressed={category==='*'} disabled={busy} on:click={()=>{category='*';clearSelection()}}>全部分组 <small>{items.length}</small></button>
       {#each visibleGroups as path (path)}
         {@const group = groups.get(path)}
@@ -207,6 +216,14 @@
         </button>
       {/each}
     </nav>
+      {#if visibleGroups.length>4}
+        {#if !allGroups}
+          <button class="slide" aria-label="下一组角色" on:click={()=>shiftGroups(1)}><NavIcon name="next" size={16}/></button>
+        {/if}
+        <button class="slide" aria-expanded={allGroups} aria-controls="mod-groups"
+          aria-label={allGroups?'收起角色分组':'展开角色分组'} title={allGroups?'收起角色分组':'展开角色分组'}
+          on:click={()=>allGroups=!allGroups}><NavIcon name={allGroups?'close':'library'} size={17}/></button>
+      {/if}
     </div>
   {/if}
   <div class="results">
@@ -257,7 +274,7 @@
 <style>
   .workspace { min-width: 0; }
   .tools,.fields,.line,.filters,.bulk { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-  .tools { margin-bottom: var(--layout-card-gap); }
+  .tools { margin-bottom: var(--space-4); }
   .summary { margin-inline-start: auto; }
   button, select { min-height: var(--control-height); font-size: var(--text-control); }
   .tools button { min-height: var(--toolbar-height); }
@@ -271,33 +288,33 @@
   .fields .source, .sheet p, .tip { font-size: var(--text-sm); }
   .plan { padding-top: 10px; border-top: 1px solid var(--color-border); }
   .line { justify-content: space-between; }
-  .layout.flat { grid-template-columns: minmax(0, 1fr); }
-  .layout { background: transparent; border: 0; column-gap: var(--space-5); }
-  .groups { padding: 0; border: 0; }
+  .layout {min-width:0;}
+  .groups {display:flex; align-items:center; gap:4px; margin-bottom:var(--space-4); min-width:0;}
+  .groups.expanded {align-items:start;}
+  .slide {display:grid;place-items:center;flex:none;padding:0;width:34px;height:42px;background:transparent;border-color:transparent;color:var(--muted);}
+  .slide:hover {color:var(--text);}
+  .expanded .categories {flex-wrap:wrap;overflow:visible;}
   .tools button:not(.primary):not(:hover):not([aria-expanded=true]) { border-color:transparent; background:transparent; }
-  .filters select:not(:hover) { background:var(--color-base-bg); border-color:transparent; }
-  .categories button { border-radius:var(--radius-control); }
-  .categories button[aria-pressed=true]::before { display:none; }
-  .categories small { color:var(--color-text-muted); font-variant-numeric:tabular-nums; }
-  .categories {
-    position: sticky;
-    top: 0;
-    max-height: calc((100vh - var(--layout-topbar-h) - 100px) / var(--ui-scale,1));
-    overflow-y: auto;
+  .filters select:not(:hover) { background:var(--panel); border-color:var(--line); }
+  .categories { display:flex;min-width:0;overflow-x:auto;scrollbar-width:none;gap:6px;flex:1;scroll-snap-type:x proximity; }
+  .categories button {
+    display:flex;flex:none;align-items:center;min-height:50px;padding:6px 11px;gap:9px;scroll-snap-align:start;
+    max-width:190px;text-align:left;background:transparent;color:var(--muted);border-color:transparent;
   }
-  .categories button { display: flex; align-items: center; padding: 6px 10px; gap: 9px; }
-  .categories button:focus-visible { outline-offset: -2px; }
-  .categories .all { justify-content: space-between; font-weight: var(--weight-semibold); }
-  .categories img, .initial { width: 32px; height: 32px; flex: none; border-radius: 10px; background: var(--color-surface); object-fit: cover; }
-  .initial { display: grid; place-items:center; color: var(--color-brand-hover); }
+  .categories button:hover:not(:disabled) {background:var(--color-surface-hover); color:var(--text);}
+  .categories button[aria-pressed=true] {background:var(--color-brand-soft); color:var(--text);border-color:var(--color-border-brand);}
+  .categories button:focus-visible {outline-offset:-2px;}
+  .categories .all {font-weight:600;}
+  .categories img,.initial {width:32px;height:32px;flex:none;border-radius:50%;object-fit:cover;background:var(--color-surface);}
+  .initial {display:grid;place-items:center;font-size:var(--text-control);color:var(--color-brand-hover);}
   .group-name, .group-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
   .group-name { flex: 1; min-width: 0; font-size: var(--text-sm); line-height: 1.5; }
   small { color: var(--color-text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
   .results { min-width: 0; }
-  .filters { padding: 0 10px 10px; }
+  .filters { padding-block: 0 12px; }
   select { font-family: inherit; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-border); padding: 6px 8px; border-radius: var(--radius-control); max-width: 100%; }
   select:focus-visible { outline: 2px solid var(--color-brand); }
-  .bulk { min-height: 46px; border-top: 1px solid var(--color-border); color: var(--color-text-secondary); font-size: var(--text-sm); padding-right: 8px; }
+  .bulk { min-height: 46px; background:var(--panel); border-radius:var(--radius-control) var(--radius-control) 0 0; border-top: 1px solid var(--color-border); color: var(--color-text-secondary); font-size: var(--text-sm); padding-right: 8px; }
   .bulk label { display: flex; align-items: center; height: 44px; gap: 12px; padding: 0 12px; cursor: pointer; font-variant-numeric: tabular-nums; }
   .bulk input { accent-color: var(--color-brand); width: 16px; height: 16px; margin: 0; }
   .tip { margin-right: auto; }
@@ -310,7 +327,7 @@
   @container workspace (max-width: 740px) {
     .categories { position: static; max-height: none; }
     .categories button { max-width: 200px; }
-    .categories .all { gap: 14px; }
+    .categories .all { gap: 8px; }
     .tools { gap: 6px; }
     .tools button { padding: 6px 9px; }
   }

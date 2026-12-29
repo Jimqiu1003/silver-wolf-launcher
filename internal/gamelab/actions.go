@@ -17,26 +17,27 @@ import (
 )
 
 type Status struct {
-	Channel         string    `json:"channel"`
-	Editions        []Edition `json:"editions"`
-	ServerVersion   string    `json:"serverVersion"`
-	CanImport       bool      `json:"canImport"`
-	CanUpdate       bool      `json:"canUpdate"`
-	LaunchIssue     string    `json:"launchIssue"`
-	Server          string    `json:"server"`
-	Line            string    `json:"line"`
-	Version         string    `json:"version"`
-	Client          string    `json:"client"`
-	Dir             string    `json:"dir"`
-	Phase           string    `json:"phase"`
-	Message         string    `json:"message"`
-	ServerIssue     string    `json:"serverIssue"`
-	ClientIssue     string    `json:"clientIssue"`
-	ModIssue        string    `json:"modIssue"`
-	Importer        string    `json:"importer"`
-	Ports           []Port    `json:"ports"`
-	GamePID         int       `json:"gamePID"`
-	LocalConnection bool      `json:"localConnection"`
+	ReferenceVersion string    `json:"referenceVersion,omitempty"`
+	Channel          string    `json:"channel"`
+	Editions         []Edition `json:"editions"`
+	ServerVersion    string    `json:"serverVersion"`
+	CanImport        bool      `json:"canImport"`
+	CanUpdate        bool      `json:"canUpdate"`
+	LaunchIssue      string    `json:"launchIssue"`
+	Server           string    `json:"server"`
+	Line             string    `json:"line"`
+	Version          string    `json:"version"`
+	Client           string    `json:"client"`
+	Dir              string    `json:"dir"`
+	Phase            string    `json:"phase"`
+	Message          string    `json:"message"`
+	ServerIssue      string    `json:"serverIssue"`
+	ClientIssue      string    `json:"clientIssue"`
+	ModIssue         string    `json:"modIssue"`
+	Importer         string    `json:"importer"`
+	Ports            []Port    `json:"ports"`
+	GamePID          int       `json:"gamePID"`
+	LocalConnection  bool      `json:"localConnection"`
 }
 
 func (l Layout) gamePID() (int, error) {
@@ -211,6 +212,7 @@ func (l Layout) Status() (Status, error) {
 	}
 	if e = l.CheckClient(s.Version); e != nil {
 		s.ClientIssue = e.Error()
+		s.ReferenceVersion = l.referenceVersion()
 	}
 	if _, e = l.modCommand(); e != nil {
 		s.ModIssue = e.Error()

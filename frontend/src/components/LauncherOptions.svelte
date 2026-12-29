@@ -89,10 +89,10 @@
   })
 </script>
 
-<section class="split-pane" aria-labelledby="application-settings">
-  <div class="rail split-rail">
-    <h2 id="application-settings">应用设置</h2>
-    <nav class="rail-items" aria-label="设置分组">
+<section class="preferences" aria-labelledby="application-settings">
+  <div class="tabs">
+    <h2 id="application-settings" class="visually-hidden">应用设置</h2>
+    <nav class="page-tabs" aria-label="设置分组">
       <button aria-pressed={tab==='general'} on:click={()=>show('general')}>通用</button>
       <button aria-pressed={tab==='launcher'} on:click={()=>show('launcher')}>启动器</button>
       <button aria-pressed={tab==='importer'} on:click={()=>show('importer')}>{key}</button>
@@ -214,19 +214,16 @@
 <style>
   .diagnostics { container: diagnostics / inline-size; display: grid; gap: var(--layout-card-gap); margin-top: var(--space-3); min-width: 0; grid-template-columns: minmax(0,1fr); }
   .diagnostics:empty { display: none; }
-  @container workspace (width > 740px) { nav { position: sticky; top: 0; } }
-  .rail h2 {
-    font-size: var(--text-control);
-    font-weight: var(--weight-medium);
-    color: var(--color-text-muted);
-    padding: var(--space-2) var(--space-3) var(--space-3);
-  }
-  .body { min-width: 0; padding: 14px var(--space-6) var(--space-4); }
+  .preferences { display:grid;gap:var(--space-3);grid-template-columns:minmax(0,1fr); }
+  .body { min-width:0; max-width:1100px; width:100%; margin-inline:auto; padding-block:var(--space-3); }
+  .tabs {min-width:0;}
   h3 { font-size: var(--text-md); font-weight: var(--weight-semibold); }
   header,.row { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
   header { min-height: 40px; }
-  .sub { margin: 16px 0 2px; }
-  .row { padding: 14px 0; }
+  .sub { margin: 24px 0 2px;color:var(--color-brand-hover); }
+  .row { padding: 18px 0; }
+  .row select {width:194px;max-width:100%;}
+  .row b {font-weight:600;}
   .row + .row,.path + .path,.path + .row { border-top: 1px solid var(--color-border); }
   b { font-weight: var(--weight-medium); }
   .row > span:not(.modes), button { flex: none; }
@@ -252,9 +249,8 @@
   .problem { color: var(--color-danger); }
   .saved { color: var(--color-success); }
   @container workspace (max-width: 740px) {
-    .rail h2 { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; padding: 0; overflow: hidden; }
     nav { flex-wrap: wrap; }
-    .body { padding: 12px var(--layout-panel-pad); }
+    .body { padding-block:12px; }
     .row,header { flex-wrap: wrap; gap:8px; }
     .path { grid-template-columns: 100px minmax(0,1fr); gap: 8px; }
   }

@@ -46,6 +46,9 @@
       <input type="checkbox" aria-label={'选择 '+title} disabled={busy || !item.canToggle} {checked} on:change={() => choose(path)}/>
     </label>
     <button class="identity" aria-expanded={open} title={path} on:click={inspect}>
+      {#if group?.icon?.startsWith('data:image/webp;base64,')}
+        <img class="avatar" src={group.icon} alt="" loading="lazy"/>
+      {/if}
       <span class="caption">
         <strong>{title}</strong>
         <span class="line">
@@ -107,9 +110,11 @@
   input[type=checkbox] { accent-color: var(--color-brand); width: 16px; height: 16px; cursor: pointer; }
   .entry button:hover:not(:disabled), .entry button { border: 0; background: transparent; padding: 0; }
   .entry button:hover:not(:disabled) { color: var(--color-brand-hover); }
-  .identity { min-height: 48px; text-align: left; min-width: 0; }
-  .caption { display: grid; gap: 2px; }
-  strong { font-weight: var(--weight-medium); }
+  .avatar {width:38px;height:38px;border-radius:var(--radius-control);object-fit:cover;flex:none;}
+  .identity { display:flex; align-items:center; gap:12px;min-height: 52px; text-align: left; min-width: 0; }
+  .caption {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);width:100%;min-width:0;align-items:center;gap:22px;}
+  @container workspace (max-width:780px) {.identity .caption {grid-template-columns:minmax(0,1fr); gap:2px;}}
+  strong {font-weight:var(--weight-medium);font-size:var(--text-base);}
   .line, .filename, .meta { font-size: var(--text-sm); color: var(--color-text-secondary); }
   .line { display: flex; align-items: center; gap: 8px; min-height: 20px; }
   .line span, strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -122,7 +127,7 @@
   [role=switch] i { display: block; width: 34px; height: 20px; border-radius: 12px; background: var(--color-elevated); border: 1px solid var(--color-border-strong); padding: 3px; }
   i::after { content: ''; display: block; width: 12px; height: 12px; background: var(--color-text-secondary); border-radius: 50%; transition: transform var(--duration-fast) var(--ease); }
   [role=switch][aria-checked=true] i { background: var(--color-brand); }
-  [aria-checked=true] i::after { transform: translateX(14px); background: var(--color-text); }
+  [aria-checked=true] i::after { transform: translateX(14px); background: var(--hero-ink); }
   [aria-checked=true] span { color: var(--color-text-secondary); }
   section { display: grid; gap: 12px; padding: 4px 16px 18px 40px; overflow-wrap: anywhere; }
   section label { display: grid; grid-template-columns: 40px minmax(0,1fr); align-items: center; gap: 8px; font-size: var(--text-sm); }

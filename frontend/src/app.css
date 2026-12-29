@@ -4,6 +4,8 @@
 
 @import './styles/tokens.css';
 
+/* 在外层 viewport 容器解析，避免内层容器重新计算全幅封面的留白。 */
+@property --bleed { syntax: "<length>"; inherits: true; initial-value: 0px; }
 * { box-sizing: border-box; }
 
 html, body {
@@ -91,7 +93,7 @@ button:hover:not(:disabled) {
   background: var(--color-elevated);
 }
 button:active:not(:disabled) { transform: translateY(0.5px); }
-button:disabled { opacity: 0.42; cursor: default; }
+button:disabled { opacity: 0.58; cursor: not-allowed; }
 
 button.primary {
   background: var(--color-brand);
@@ -271,3 +273,33 @@ pre.log {
 }
 ::-webkit-scrollbar-thumb:hover { background: var(--color-border-strong); }
 ::-webkit-scrollbar-track { background: transparent; }
+
+
+input[type=checkbox],input[type=radio],input[type=range] {accent-color:var(--color-brand);}
+input[type=checkbox],input[type=radio] {width:16px;height:16px;flex:none;margin:0;vertical-align:middle;}
+button,select,summary {touch-action:manipulation;}
+select,textarea {font:inherit;color:var(--text);}
+select option {background:var(--panel);color:var(--text);}
+button:focus-visible,summary:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible {
+  outline:2px solid var(--color-brand-hover);outline-offset:2px;
+}
+.panel-title h2 {line-height:var(--leading-tight);}
+.panel-title .mono {font-weight:400;}
+button.quiet:not(:hover):not(:disabled):not([aria-pressed=true]):not([aria-expanded=true]) {border-color:transparent;}
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after {animation-duration:0.001ms!important;transition-duration:0.001ms!important;scroll-behavior:auto!important;}
+}
+
+.page-tabs {
+  display:flex;flex-wrap:wrap;gap:var(--space-5);border-bottom:1px solid var(--line);
+}
+.page-tabs button {
+  min-height:42px;position:relative;background:transparent;border:0;color:var(--muted);
+  font-size:var(--text-base);padding:0 6px 10px;border-radius:0;
+}
+.page-tabs button:hover:not(:disabled),.page-tabs button[aria-pressed=true] {
+  background:transparent;color:var(--text);
+}
+.page-tabs button[aria-pressed=true]::after {
+  content:'';position:absolute;bottom:-1px;inset-inline:3px;height:2px;background:var(--accent);
+}

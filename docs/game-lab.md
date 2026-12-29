@@ -74,3 +74,15 @@ Cecilia 的 `zig-out/bin/cecilia.exe` 与 `defaults/cecilia.zon` 要求来自同
 4. 验收时分别记录服务进程、监听、客户端、连接及游戏内登录。只认 127.0.0.1 上独占且 PID、创建时间吻合的端口。子进程保留代理并追加本机 NO_PROXY，不能据此推断游戏遵从该变量。TCP 连接也不能证明 UDP 游戏会话成功。测试应覆盖重复启动、错误归属、敏感日志、并发更新和停服后端口释放。
 
 命令行使用 `silverwolf-cli.exe lab <genshin|zzz|wuwa> <操作>`。`status` 查看本地环境，`select-local` 和 `select-live` 切换双版本，`import` 仅为原神复制存档，`start`、`stop`、`logs` 管理服务端，`players` 只输出汇总数量。`mods` 使用所选版本的已有 XXMI 预设。开发时可设置 `SILVERWOLF_LAB_SMOKE=1` 后运行 `go test -v ./internal/gamelab -run TestConfiguredOfflinePairs`，只读核对实际安装，默认测试只使用临时目录。
+
+## 本机图库
+
+可以直接在「总览 → 更换封面 → 使用本地图片」选择图片。要在多张海报间切换，把有权使用的 JPEG、PNG 或 WebP 放进 %APPDATA% 下的 SilverWolfLauncher/artwork/posters 目录，按游戏分别存放在 hsr、wuwa、genshin 和 zzz 子目录。每个目录最多显示 32 张，每张不超过 8 MiB，只读取本层文件。两位数字加短横线的文件名前缀用于排序。切换页面后重新读取。
+
+有旧封面时保留原图。初次使用时，未单独指定的游戏库图片会跟随总览所选海报。可以在「游戏库卡片」下单独选图或调整左右位置。可选的 focus.json 用文件名映射到 0 至 100 的水平取景百分比，默认 50。选图与取景偏好由本机 WebView 保存。删除某张海报后回退到原封面或其余可用图片。程序不联网获取图库。
+
+## 本机服务端自检
+
+崩铁可在「服务端」选择「测试服务端」，也可运行 silverwolf-cli server test。仅接受已配置完成、版本相符、使用回环地址的本机服务端。检测已有服务、游戏或会话时拒绝复用。启动后核对 TCP 和 UDP 端口所属进程、初始化日志与调度响应，再向本次进程请求正常退出。未能正常停止时保留服务端并提示处理。
+
+原神、绝区零和鸣潮可单独启动本机服务端。独立客户端未完整安装时，服务端的端口和日志仍可检查。鸣潮历史 Client 目录只用来核对版本，不会加入可启动版本列表。端口和接口通过不能证明客户端已登录。

@@ -126,6 +126,8 @@ export function normalizeGame(raw: unknown): GameEntry | null {
     name: str(pick(o, 'name', 'Name')) || id,
     capabilities: strList(pick(o, 'capabilities', 'Capabilities')),
     missingCapabilities: strList(pick(o, 'missingCapabilities', 'MissingCapabilities')),
+    ...(o.incomplete === true ? {incomplete:true} : {}),
+    ...(typeof o.referenceVersion === 'string' ? {referenceVersion:o.referenceVersion} : {}),
     installs: { ...installs, value: installs.value.map(normalizeInstall) },
   }
 }
@@ -141,6 +143,8 @@ export function normalizeGames(raw: unknown): GameEntry[] {
 }
 
 export type GameEntry = {
+  incomplete?: boolean
+  referenceVersion?: string
   id: string
   name: string
   capabilities: string[]

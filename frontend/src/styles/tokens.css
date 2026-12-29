@@ -18,6 +18,10 @@
 
 :root[data-contrast="high"] {
   --color-app-bg: #090a0f;
+  --hero-shade: rgba(0,0,0,.98);
+  --hero-partial: rgba(0,0,0,.87);
+  --hero-text: #ffffff;
+  --hero-rule: rgba(255,255,255,.55);
   --color-base-bg: #141824;
   --color-surface: #272c3b;
   --color-text: #ffffff;
@@ -31,19 +35,26 @@
 
 :root {
   /* ── 基础色（冻结值）──────────────────────────────────── */
-  --color-app-bg: #111216;
-  --color-base-bg: #191a20;
-  --color-surface: #23252d;
-  --color-elevated: #303648;
+  --color-app-bg: #0e1014;
+  --hero-shade: rgba(9, 11, 17, .94);
+  --hero-partial: rgba(9, 11, 17, .67);
+  --hero-controls: rgba(11, 14, 20, .65);
+  --hero-text: #e6e9f0;
+  --hero-ink: #15171c;
+  --hero-rule: rgba(253, 254, 255, .23);
+  --hero-button: #f5f6fa;
+  --color-base-bg: #171a20;
+  --color-surface: #22262f;
+  --color-elevated: #2c313d;
 
   /* ── 品牌（固定紫色）──────────────────────────────────── */
-  --color-brand: #b2a6fb;
-  --color-brand-hover: #c6beff;
+  --color-brand: #c4c1f4;
+  --color-brand-hover: #dcdafe;
 
   /* ── 文本 ─────────────────────────────────────────────── */
   --color-text: #f3f4fa;
-  --color-text-secondary: #b5bbcb;
-  --color-text-muted: #9ba3b8;
+  --color-text-secondary: #c1c7d2;
+  --color-text-muted: #a2aabc;
 
   /* ── 语义 ─────────────────────────────────────────────── */
   --color-success: #55c99a;
@@ -74,25 +85,25 @@
   /* ── 布局 ─────────────────────────────────────────────── */
   --layout-sidebar-w: clamp(184px, 17vw, 224px);
   --layout-topbar-h: 68px;
-  --layout-pad-x: clamp(22px, 3.2vw, 54px);
-  --layout-pad-y: 20px;
+  --layout-pad-x: clamp(26px, 3.8vw, 72px);
+  --layout-pad-y: 24px;
   --layout-content-max: 1536px;
   --layout-scrollbar: 10px;
-  --layout-panel-pad: 18px;
+  --layout-panel-pad: 22px;
   --layout-rail: clamp(178px, 20%, 232px);
   --control-height: 36px;
   --toolbar-height: 40px;
-  --layout-card-gap: 16px;
+  --layout-card-gap: 20px;
   --layout-drawer-w: 480px;
 
   /* ── 圆角 ─────────────────────────────────────────────── */
-  --radius-card: 12px;
+  --radius-card: 10px;
   --radius-hero: 16px;
-  --radius-control: 8px;
+  --radius-control: 7px;
   --radius-pill: 999px;
 
   /* ── 字体 ─────────────────────────────────────────────── */
-  --font-ui: Inter, "Microsoft YaHei UI", "Microsoft YaHei", -apple-system,
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", -apple-system,
     "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Code", "Cascadia Mono", Consolas, "JetBrains Mono",
     ui-monospace, monospace;
@@ -167,7 +178,7 @@
 
 @media (max-width: 1000px), (max-height: 660px) {
   :root {
-    --layout-pad-x: 16px;
+    --layout-pad-x: 22px;
     --layout-pad-y: 16px;
     --layout-card-gap: 12px;
     --layout-topbar-h: 60px;

@@ -288,6 +288,9 @@ func versionCompare(a, b string) int {
 
 func (l Layout) CheckClient(version string) error {
 	if l.installing() {
+		if l.Key == WuWa {
+			return errors.New("所选鸣潮客户端资源未完整校验，请核对独立客户端目录")
+		}
 		return errors.New("客户端文件未完整校验，可切换至已安装的本地版本")
 	}
 	if !isFile(filepath.Join(l.Client, l.ClientExe)) {

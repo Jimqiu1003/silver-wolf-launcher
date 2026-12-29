@@ -27,6 +27,19 @@ import (
 //   - 用户点击后下载、校验、解压到 <Sandbox>/March7thHoney-<ver>，再切换配置；
 //   - 用与手动切换相同的闸门挡住运行中的服务端 / 游戏 / 会话。
 
+// TestLocalServer 与安装服务端互斥，整个测试不启动游戏。
+func (l *Launcher) TestLocalServer() (string, error) {
+	if !l.srvUpdateMu.TryLock() {
+		return "", fmt.Errorf("正在更新或测试服务端")
+	}
+	defer l.srvUpdateMu.Unlock()
+	result, err := session.TestLocalServer(context.Background())
+	if err == nil {
+		l.recordOperation(OpKindServerTest, hsradapter.GameID, result)
+	}
+	return result, err
+}
+
 // ServerUpdateStatus 是服务端更新检查的结果，也是缓存文件的内容。
 type ServerUpdateStatus struct {
 	CheckedAt time.Time `json:"checkedAt"`

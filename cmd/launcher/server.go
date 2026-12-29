@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"silver-wolf-launcher/internal/session"
 	"strconv"
 	"strings"
 	"time"
@@ -20,7 +22,7 @@ import (
 
 func cmdServer(args []string) error {
 	if len(args) == 0 {
-		return errors.New("用法: silverwolf-cli server list|use <版本>|info")
+		return errors.New("用法: silverwolf-cli server list|use <版本>|info|test")
 	}
 	switch args[0] {
 	case "list", "ls":
@@ -30,6 +32,15 @@ func cmdServer(args []string) error {
 			return errors.New("用法: silverwolf-cli server use <版本>，例如 4.6")
 		}
 		return serverUse(args[1])
+	case "test":
+		if len(args) != 1 {
+			return errors.New("用法: silverwolf-cli server test")
+		}
+		result, err := session.TestLocalServer(context.Background())
+		if err == nil {
+			fmt.Println(result)
+		}
+		return err
 	case "info":
 		return serverInfo()
 	default:

@@ -25,10 +25,12 @@ import (
 	"golang.org/x/sys/windows"
 
 	"silver-wolf-launcher/internal/app"
+	"silver-wolf-launcher/internal/artwork"
 	"silver-wolf-launcher/internal/config"
 	"silver-wolf-launcher/internal/gamelab"
 	"silver-wolf-launcher/internal/platform/win"
 	"silver-wolf-launcher/internal/session"
+	"silver-wolf-launcher/internal/version"
 )
 
 // frontend/dist 由 `npm run build` 生成。仓库里只保留一个占位文件，
@@ -158,7 +160,7 @@ func runGUI() error {
 	})
 
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "银狼 · Silver Wolf",
+		Title:            "银狼 · Silver Wolf  v" + version.Version,
 		URL:              "/",
 		Width:            1180,
 		Height:           760,
@@ -179,7 +181,7 @@ func assetHandler(ui fs.FS) http.Handler {
 			_, _ = io.WriteString(w, placeholderPage)
 		})
 	}
-	return application.AssetFileServerFS(ui)
+	return artwork.WithPosters(application.AssetFileServerFS(ui))
 }
 
 const placeholderPage = `<!doctype html>

@@ -29,6 +29,7 @@ import (
 const (
 	OpKindSessionStartOfficial = "session.start.official"
 	OpKindSessionStartPrivate  = "session.start.private"
+	OpKindServerTest           = "server.test"
 	OpKindServerStop           = "server.stop"
 	OpKindServerSwitch         = "server.switch"
 	OpKindServerUpdate         = "server.update"

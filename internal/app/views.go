@@ -9,6 +9,7 @@ import (
 
 	"silver-wolf-launcher/internal/adapters"
 	"silver-wolf-launcher/internal/config"
+	"silver-wolf-launcher/internal/gamelab"
 	"silver-wolf-launcher/internal/packages"
 	"silver-wolf-launcher/internal/uiview"
 	"silver-wolf-launcher/internal/xxmi"
@@ -37,7 +38,20 @@ func (l *Launcher) Games() uiview.GamesView {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), gamesTimeout)
 	defer cancel()
-	return uiview.BuildGames(ctx, reg, nil)
+	games := uiview.BuildGames(ctx, reg, nil)
+	for i := range games.Value {
+		entry := &games.Value[i]
+		if ctx.Err() != nil || len(entry.Installs.Value) > 0 || entry.Installs.State != "unavailable" {
+			continue
+		}
+		if _, err := gamelab.Lookup(entry.ID); err != nil {
+			continue
+		}
+		if l, err := gamelab.Resolve(entry.ID); err == nil {
+			entry.Incomplete, entry.ReferenceVersion = l.ClientAvailability()
+		}
+	}
+	return games
 }
 
 // Mods 返回当前 MOD 列表与冲突。
