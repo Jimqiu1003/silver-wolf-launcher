@@ -31,7 +31,7 @@
   $: if (main && viewKey) main.scrollTop = 0
 </script>
 
-<div class="shell">
+<div class="shell" class:overview={activeRoute === 'dashboard'}>
   <Sidebar {navGroups} {activeRoute} {status} {version} {onNavigate}>
     <GameSwitcher
       slot="switcher"
@@ -41,16 +41,12 @@
       {activeGameId}
       onSelect={onSwitchGame}
     />
+    <svelte:fragment slot="tools"><slot name="topbar-right" /></svelte:fragment>
   </Sidebar>
 
   <div class="column">
-    <Topbar {title} {subtitle} {activeRoute}>
-      <svelte:fragment slot="right">
-        <slot name="topbar-right" />
-      </svelte:fragment>
-    </Topbar>
-
     <main class="content" tabindex="-1" bind:this={main}>
+      <Topbar {title} {subtitle} {activeRoute}/>
       <div class="stack">
         <slot />
       </div>
@@ -79,8 +75,9 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    scrollbar-gutter: stable;
-    padding: var(--layout-pad-y) calc(var(--layout-pad-x) - var(--layout-scrollbar)) var(--space-6) var(--layout-pad-x);
+    overflow-x: hidden;
+    container: viewport / inline-size;
+    padding-bottom: var(--space-8);
   }
 
   /* 统一工作区的宽度与面板间距。 */
@@ -88,12 +85,14 @@
     display: flex;
     flex-direction: column;
     gap: var(--layout-card-gap);
-    width: 100%;
+    width: calc(100% - 2 * var(--layout-pad-x));
+    --bleed: max(var(--layout-pad-x), (100cqw - var(--layout-content-max)) / 2);
     max-width: var(--layout-content-max);
     margin-inline: auto;
     container: workspace / inline-size;
   }
 
+  .overview .stack > :global(.stale),.overview .stack > :global(.draft) {margin-block:var(--space-4) 0;}
   @media (prefers-reduced-motion: reduce) {
     .content { scroll-behavior: auto; }
   }

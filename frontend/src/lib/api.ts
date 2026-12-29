@@ -43,6 +43,7 @@ async function call<T>(method: string, ...args: unknown[]): Promise<T> {
 }
 
 export interface LabStatus {
+  referenceVersion?: string
   channel: string; serverVersion: string; canImport: boolean; canUpdate: boolean; launchIssue: string
   editions: { id: string; label: string; client: string; version: string; installing: boolean }[]
   server: string; version: string; line: string; dir: string; client: string; importer: string
@@ -105,6 +106,7 @@ export const api = {
   // 绑定可能还没上线（后端并行实现）。调用点必须走 lib/artwork.ts 的
   // loadArtwork / loadActivity：那里把"方法缺失"和"调用抛错"都降级成
   // unavailable Field，界面显示占位而不是崩溃或空白。
+  posters: (gameId: string) => call<{ id: string; name: string; url: string; focus?: number }[]>('Posters', gameId),
   artwork: (gameId: string) => call<ArtworkView>('Artwork', gameId),
   setArtwork: (gameId: string, kind: 'hero' | 'card', srcPath: string) =>
     call<string>('SetArtwork', gameId, kind, srcPath),
@@ -138,6 +140,8 @@ export const api = {
   snapshot: () => call<State>('Snapshot'),
   startPrivate: () => call<string>('StartPrivate'),
   startOfficial: () => call<string>('StartOfficial'),
+  serverLog: () => call<string>('ServerLog'),
+  testLocalServer: () => call<string>('TestLocalServer'),
   stopServer: () => call<string>('StopServer'),
   serverUse: (v: string) => call<string>('ServerUse', v),
   saveSettings: (s: Settings) => call<string>('SaveSettings', s),

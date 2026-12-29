@@ -22,6 +22,7 @@ import (
 var allActivityKinds = []string{
 	OpKindSessionStartOfficial,
 	OpKindSessionStartPrivate,
+	OpKindServerTest, OpKindServerUpdate, OpKindGameClose,
 	OpKindServerStop,
 	OpKindServerSwitch,
 	OpKindComponentsCheck,

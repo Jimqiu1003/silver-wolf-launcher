@@ -170,6 +170,8 @@ type StartOptions struct {
 	// Config/Logs 整个目录打包成 zip，若父进程仍持有其中某个文件的句柄，
 	// 服务端会因 IOException 直接退出。
 	LogPath string
+	// 测试服务端时隐藏窗口，保留独立进程组以便正常退出。
+	Hidden bool
 }
 
 // Start 启动服务端并立即返回进程句柄，不等待其就绪。
@@ -182,7 +184,7 @@ type StartOptions struct {
 func (s Server) Start(opts StartOptions) (*exec.Cmd, error) {
 	cmd := exec.Command(s.Exe())
 	cmd.Dir = s.Dir
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP, HideWindow: opts.Hidden}
 
 	if opts.LogPath != "" {
 		if err := os.MkdirAll(filepath.Dir(opts.LogPath), 0o755); err != nil {

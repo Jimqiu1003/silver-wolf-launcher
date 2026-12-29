@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { EMPTY_IMAGE, loadArtwork } from '../lib/artwork'
+  import { galleryFor, coverField, getChoice } from '../lib/posters'
+  import { EMPTY_IMAGE } from '../lib/artwork'
   import { pickField } from '../lib/view'
   import type { ArtworkImage, ArtworkView, Field, GameEntry, InstallView } from '../lib/view'
   import Artwork from '../components/Artwork.svelte'
@@ -25,6 +26,7 @@
     name: string
     unknown: boolean
     installed: boolean
+    incomplete: boolean
     versionLabel: string
     versionNote: string
     caps: { key: string; label: string }[]
@@ -54,13 +56,18 @@
 
   // ── 素材：每个游戏一张卡图 ──────────────────────────────
   // 后端未就绪时 loadArtwork 返回 unavailable，卡片显示占位块而非裂图。
+  let focal: Record<string,number> = {}
   let requested = new Set<string>()
 
   async function loadMissing(list: GameEntry[]) {
     const todo = list.filter((g) => !requested.has(g.id))
     if (!todo.length) return
     todo.forEach((g) => requested.add(g.id))
-    const loaded = await Promise.all(todo.map(async (g) => [g.id, await loadArtwork(g.id)] as const))
+    const loaded = await Promise.all(todo.map(async (g) => {
+      const gallery = await galleryFor(g.id)
+      focal[g.id] = getChoice(gallery, 'card').focus
+      return [g.id, { ...gallery.original, Card:coverField(gallery, 'card') }] as const
+    }))
     const next: Record<string, ArtworkView> = { ...artworkByGame }
     for (const [id, view] of loaded) next[id] = view
     artworkByGame = next
@@ -86,8 +93,9 @@
       name: g.name,
       unknown: installsField.state === 'error' || installsField.state === 'unknown',
       installed: !!primary,
-      versionLabel: version ? `版本 ${version}` : '版本未知',
-      versionNote: versionField?.state === 'ok' ? '' : (versionField?.message ?? installsField.message ?? ''),
+      incomplete: !!g.incomplete,
+      versionLabel: g.referenceVersion ? '共享客户端 ' + g.referenceVersion : version ? `版本 ${version}` : '版本未知',
+      versionNote: g.incomplete || g.referenceVersion ? '独立客户端尚未就绪' : versionField?.state === 'ok' ? '' : (versionField?.message ?? installsField.message ?? ''),
       caps: (g.capabilities ?? []).filter(key => key !== 'game-lab').map((key) => ({ key, label: CAP_LABELS[key] ?? key })),
       card: view ? view.Card : { state: 'unknown', value: EMPTY_IMAGE, message: '正在读取素材' },
     }
@@ -164,7 +172,8 @@
         aria-current={row.id === activeGameId ? 'true' : undefined}
         on:click={() => onSelect(row.id)}
       >
-        <div class="card-art">
+        <div class="card-art" style:--focus={(focal[row.id] ?? 50) + '%'}>
+          {#if row.id === activeGameId}<span class="now">当前游戏</span>{/if}
           <Artwork field={row.card} name={row.name} kind="card" gameId={row.id} />
         </div>
 
@@ -172,7 +181,7 @@
           <div class="card-top">
             <span class="card-name">{row.name}</span>
             <span class="tag" data-tone={row.installed ? 'ok' : 'warn'}>
-              {row.unknown ? '无法确认' : row.installed ? '已安装' : '未安装'}
+              {row.unknown ? '无法确认' : row.installed ? '已安装' : row.incomplete ? '未完整安装' : '未安装'}
             </span>
           </div>
 
@@ -207,81 +216,34 @@
     .count { flex-basis: 100%; order: 3; }
   }
 
-  /* ── 卡片网格 ─────────────────────────────────────────── */
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0,1fr));
-    gap: var(--layout-card-gap);
-  }
-
-  @container workspace (max-width: 866px) { .grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }
-  @container workspace (max-width: 490px) { .grid { grid-template-columns: minmax(0,1fr); } }
-  /* 整张卡是一个按钮：键盘可直达，不需要在卡里再塞焦点目标 */
+  .grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(12px,1.4vw,26px);}
   .card {
-    display: flex;
-    min-width: 0;
-    flex-direction: column;
-    gap: 0;
-    padding: 0;
-    overflow: hidden;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-card);
-    background: var(--color-base-bg);
-    text-align: left;
+    position:relative;display:flex;min-width:0;min-height:clamp(340px,54vh,670px);
+    flex-direction:column;justify-content:flex-end;isolation:isolate;overflow:hidden;
+    padding:0;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--panel);text-align:left;
   }
-  .card:hover:not(.current) {
-    border-color: var(--color-border-strong);
-    background: var(--color-base-bg);
+  .card.current {border-color:var(--accent);}
+  .card-art,.card-art::after {position:absolute;inset:0;z-index:-1;}
+  .card-art::after {content:'';background:linear-gradient(0deg,var(--hero-shade) 10%,var(--hero-partial) 32%,transparent 65%);z-index:0;}
+  .card-art :global(.art[data-kind="card"]) {height:100%;aspect-ratio:auto;}
+  .card-art :global(img) {object-position:var(--focus) center;transition:transform .36s var(--ease);}
+  .card:hover,.card:focus-visible {border-color:var(--color-brand-hover);}
+  .card:hover :global(img),.card:focus-visible :global(img) {transform:scale(1.038);}
+  .now {position:absolute;z-index:1;top:14px;left:14px;padding:5px 10px;font-size:var(--text-sm);
+    background:var(--hero-controls);backdrop-filter:blur(12px);border-radius:var(--radius-control);}
+  .card-body {display:flex;min-width:0;width:100%;flex-direction:column;gap:8px;padding:clamp(14px,1.5vw,24px);}
+  .card-top,.card-meta,.caps {display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .card-name {font-size:clamp(19px,1.55vw,28px);font-weight:600;line-height:1.25;letter-spacing:.02em;}
+  .card-meta {min-height:calc(3.2em + 4px);row-gap:4px;line-height:1.6;align-content:start;}
+  .card-meta,.note {font-size:var(--text-sm);color:var(--hero-text);overflow-wrap:anywhere;}
+  .card-top .tag {position:absolute;top:16px;right:12px;border:0;background:var(--hero-shade);}
+  .caps {min-height:calc(3.2em + 4px);font-size:var(--text-sm);line-height:1.6;align-content:start;gap:4px 9px;margin-top:4px;}
+  .caps .cap {color:var(--hero-text);padding:0;height:auto;border:none;font-size:var(--text-sm);}
+  @container workspace (max-width:900px) {
+    .grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+    .card {min-height:clamp(196px,33vh,350px);}
+    .card-art::after {background:linear-gradient(0deg,var(--hero-shade),var(--hero-partial) 44%,transparent);}
   }
-  /* 当前游戏：边框用品牌色，不加阴影、不加位移 */
-  .card.current {
-    border-color: var(--color-border-brand);
-  }
-
-  .card-art {
-    display: block;
-    border-bottom: 1px solid var(--color-border);
-  }
-
-  .card-body {
-    display: flex;
-    width: 100%;
-    box-sizing: border-box;
-    flex-direction: column;
-    gap: var(--space-2);
-    padding: var(--space-3);
-  }
-
-  .card-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-  }
-  .card-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--text-md);
-    font-weight: var(--weight-medium);
-    color: var(--color-text);
-  }
-
-  .card-meta {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: var(--space-1) var(--space-2);
-    font-size: var(--text-sm);
-    color: var(--color-text-secondary);
-  }
-  .note { font-size: var(--text-xs); }
-
-  .caps { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-  .cap { height: 20px; font-size: var(--text-xs); }
-
-  @media (prefers-reduced-motion: reduce) {
-    .card { transition: none; }
-  }
+  @container workspace (max-width:490px) {.grid{grid-template-columns:1fr;}}
+  @media(prefers-reduced-motion:reduce){.card:hover :global(img),.card:focus-visible :global(img){transform:none;}}
 </style>

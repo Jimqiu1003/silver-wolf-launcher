@@ -15,9 +15,11 @@ type GamesView struct {
 
 // GameEntry 是一个游戏的可见信息。
 type GameEntry struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	Capabilities []string `json:"capabilities"`
+	Incomplete       bool     `json:"incomplete,omitempty"`
+	ReferenceVersion string   `json:"referenceVersion,omitempty"`
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	Capabilities     []string `json:"capabilities"`
 
 	// Installs 是该游戏探测到的安装。
 	//

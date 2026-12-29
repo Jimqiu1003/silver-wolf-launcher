@@ -14,7 +14,7 @@
 </script>
 
 <div class="mast"><div class="bar">
-  <div class="brand">
+  <div class="brand" title={version ? "Silver Wolf · v" + version : "Silver Wolf"}>
     <img class="brand-mark" src="/brand-mark.png" alt="" />
     <div class="brand-type">
       <span class="brand-a">SILVER</span>
@@ -71,53 +71,69 @@
       <p class="foot-version mono">v{version}</p>
     {/if}
   </div>
+  <div class="tools"><slot name="tools" /></div>
 </div></div>
 
 
 <style>
-  .mast { padding-inline: var(--layout-pad-x); border-bottom: 1px solid var(--color-border); container: mast / inline-size; }
-  .bar,.brand,.groups,.group,.foot,.foot-row,.nav-item { display:flex; align-items:center; }
-  .bar { max-width:var(--layout-content-max); margin:auto; gap:clamp(12px,2vw,32px); min-height:62px; }
-  .brand { gap:9px; }
-  .brand-mark { width:34px; height:34px; border-radius:9px; }
-  .brand-type { display:grid; line-height:1.2; }
-  .brand-a { font-size:10px; letter-spacing:.19em; color:var(--color-text-secondary); }
-  .brand-b { font-size:13px; letter-spacing:.14em; font-weight:700; }
-  .switcher { width:clamp(112px,13vw,164px); }
-  .groups { flex:1; min-width:0; justify-content:space-between; gap:12px; }
-  .group { gap:4px; }
-  .utilities .nav-item { font-size:var(--text-control); }
+  .mast { padding-inline:var(--layout-pad-x); border-bottom:1px solid var(--line); container:mast / inline-size;
+    position:relative; z-index:var(--z-popover); background:var(--bg); }
+  .bar,.brand,.groups,.group,.foot,.foot-row,.nav-item,.tools {display:flex;align-items:center;}
+  .bar {max-width:var(--layout-content-max);margin:auto;gap:clamp(12px,1.7vw,28px);min-height:var(--layout-topbar-h);}
+  .brand {gap:9px;flex:none;}
+  .brand-mark {width:34px;height:34px;border-radius:9px;}
+  .brand-type {display:grid;line-height:1.25;}
+  .brand-a {font-size:10px;letter-spacing:.19em;color:var(--muted);}
+  .brand-b {font-size:13px;letter-spacing:.14em;font-weight:700;}
+  .switcher {width:clamp(136px,14vw,176px);min-width:0;}
+  .groups {flex:1;min-width:0;justify-content:space-between;gap:12px;}
+  .group {gap:4px;}
   .nav-item {
-    position:relative; gap:7px; justify-content:center; white-space:nowrap;
-    padding:0 11px; min-height:44px; background:transparent; border:0;
-    color:var(--color-text-secondary); font-size:var(--text-base);
+    position:relative;gap:7px;justify-content:center;white-space:nowrap;
+    padding:0 13px;min-height:42px;background:transparent;border:0;
+    color:var(--muted);font-size:var(--text-base);
   }
-  .nav-item:hover:not(:disabled),.nav-item.active { background:transparent; color:var(--color-text); }
-  .active { font-weight:var(--weight-semibold); }
-  .active::after {
-    content:''; position:absolute; bottom:0; inset-inline:10px; height:2px;
-    background:var(--color-brand); border-radius:2px;
+  .pages .nav-item {height:var(--layout-topbar-h);border-radius:0;}
+  .pages :global(svg) {display:none;}
+  .nav-item:hover:not(:disabled),.nav-item.active {background:transparent;color:var(--text);}
+  .active {font-weight:var(--weight-semibold);}
+  .pages .active::after {content:'';position:absolute;bottom:0;inset-inline:12px;height:2px;background:var(--accent);}
+  .utilities .nav-item {padding:0 9px;font-size:var(--text-control);}
+  @container mast (min-width:1081px) and (max-width:1330px) {
+    .utilities .nav-item {padding-inline:8px;}
+    .utilities .nav-item :global(svg){display:none;}
+    .bar{gap:14px;}
+    .nav-item {padding-inline:10px;}
   }
-  .pages :global(svg) { display:none; }
-  .foot:empty { display:none; }
-  .foot { gap:10px; font-size:var(--text-xs); color:var(--color-text-muted); }
-  .foot-row { gap:6px; padding:8px 0; }
-  @container mast (max-width: 1240px) {
-    .running { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+  .utilities .active,.utilities .nav-item:hover {background:var(--color-surface-active);}
+  .foot:empty,.tools:empty {display:none;}
+  .foot {gap:10px;font-size:var(--text-xs);color:var(--dim);}
+  .foot-row {gap:6px;}
+  .tools {gap:3px;position:relative;}
+  .tools::before {content:'';width:1px;height:18px;background:var(--color-border-strong);margin-right:9px;}
+  .tools :global(button.quiet:not(:hover):not([aria-expanded=true])) {border-color:transparent;}
+  @container mast (max-width:1430px) {
+    .foot-version,.running {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;}
+    .foot:not(:has(.foot-row)) {display:none;}
   }
-  @container mast (max-width: 1040px) {
-    .utilities .nav-label { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
-    .utilities .nav-item { width:40px; padding:0; }
+  @container mast (max-width:1080px) {
+    .utilities .nav-label {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;}
+    .utilities .nav-item {width:38px;min-height:38px;padding:0;}
+    .utilities {gap:1px;}
+    .nav-item {padding-inline:11px;}
   }
-  @container mast (max-width: 870px) {
-    .brand-type,.foot-version { display:none; }
-    .nav-item { padding-inline:8px; }
-    .bar { gap:10px; }
+  @container mast (max-width:920px) {
+    .bar {gap:10px;}
+    .brand-type,.tools::before {display:none;}
+    .nav-item {padding-inline:8px;}
+    .tools {gap:0;}
+    .tools :global(.top-action),.tools :global(.search-button){padding-inline:7px;}
+    .tools :global(.search-button span){position:absolute;clip-path:inset(50%);width:1px;overflow:hidden;}
   }
-  @container mast (max-width: 720px) {
-    .bar { flex-wrap:wrap; gap:0 10px; padding-top:6px; }
-    .groups { order:2; flex-basis:100%; overflow-x:auto; }
-    .foot { margin-left:auto; }
-    .running { position:static; clip-path:none; width:auto; height:auto; }
+  @container mast (max-width:760px) {
+    .bar {flex-wrap:wrap;gap:0 10px;padding-top:6px;}
+    .groups {order:2;flex-basis:100%;overflow-x:auto;}
+    .pages .nav-item {height:44px;}
+    .tools {margin-left:auto;}
   }
 </style>

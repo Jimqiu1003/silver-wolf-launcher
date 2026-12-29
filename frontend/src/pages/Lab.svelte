@@ -4,6 +4,7 @@
   import GameHero from '../components/GameHero.svelte'
   import NavIcon from '../shell/NavIcon.svelte'
   import StateBlock from '../components/StateBlock.svelte'
+  import ServerConsole from '../components/ServerConsole.svelte'
   import LabInventory from '../components/LabInventory.svelte'
   import { preferMods, gamePreference, clientStarted } from '../lib/preferences'
 
@@ -14,7 +15,7 @@
   export let onMods: () => void = () => {}
 
   let s: LabStatus | undefined
-  let busy = '', notice = '', failure = '', logs = '', logError = ''
+  let busy = '', notice = '', failure = ''
   let reading = false, mods = false, failed = false, disposed = false
   let players: LabPlayer[] | undefined
   let saves: HTMLDivElement | undefined
@@ -49,7 +50,6 @@
       if (s?.channel !== next.channel || s?.dir !== next.dir) {
         session++
         players = undefined
-        logs = logError = ''
         if (!busy.startsWith('select-')) notice = ''
         if (modChoice !== next.channel) {
           mods = preferMods(gameId, !next.modIssue)
@@ -60,15 +60,10 @@
       s = next
       onStatus({ game: !!s.gamePID, server: s.phase === 'ready' && !s.serverIssue })
       failure = ''
-      if (showLogs) {
-        try { logs = await perform('logs', next.channel); logError = '' }
-        catch (e) { logs = ''; logError = errText(e) }
-      }
     } catch (e) {
       failure = errText(e)
       session++
       players = undefined
-      logs = ''
       s = undefined
       if (!disposed) onStatus(null)
     } finally {
@@ -132,20 +127,6 @@
 {:else if !s}
   <StateBlock state="loading" title="正在检查本机环境"/>
 {:else}
-  {#if s.editions?.length > 1}
-    <div class="edition-bar page-tools">
-      <div class="segments choices" role="group" aria-label="游戏版本">
-        {#each s.editions as ed}
-          <button aria-pressed={ed.id === s.channel} disabled={locked} title={ed.client}
-            on:click={() => ed.id !== s?.channel && act('select-' + ed.id)}>
-            {ed.label}
-            {#if ed.installing}<span>未完整安装</span>{:else if !ed.version}<span>未识别</span>{/if}
-          </button>
-        {/each}
-      </div>
-      <span class="muted">{!stopped || s.gamePID ? '退出游戏并停服后可切换' : gameId==='wuwa' ? '两个客户端共用本地服务端和存档' : '每个版本独立保存存档和日志'}</span>
-    </div>
-  {/if}
   {#if !server}
     <GameHero {gameId} gameName={title} versionLabel={s.version ? '版本 ' + s.version : currentEdition?.installing ? '未完整安装' : '版本未知'}
       detail={s.server + ' · 本机私服'} hint={s.client}>
@@ -164,15 +145,32 @@
         {/if}
       </div>
       <p class="reason">{s.localConnection ? '已检测到本机 TCP 连接' : s.gamePID ? '游戏运行中 · PID ' + s.gamePID :
-        s.phase === 'starting' ? s.message : blocked ? '请检查下方的启动条件' : ready ? '本机服务已就绪' : '启动游戏时会自动启动本机服务'}</p>
+        s.phase === 'starting' ? s.message : s.clientIssue ? '当前客户端不可用，可单独运行服务端' : s.serverIssue ? '服务端需要处理，详情见下方' : blocked ? '请检查下方的启动条件' : ready ? '本机服务已就绪' : '启动游戏时会自动启动本机服务'}</p>
     </GameHero>
 
+  {/if}
+  {#if s.editions?.length > 1}
+    <div class="edition-bar page-tools">
+      <div class="segments choices" role="group" aria-label="游戏版本">
+        {#each s.editions as ed}
+          <button aria-pressed={ed.id === s.channel} disabled={locked} title={ed.client}
+            on:click={() => ed.id !== s?.channel && act('select-' + ed.id)}>
+            {ed.label}
+            {#if ed.installing}<span>未完整安装</span>{:else if !ed.version}<span>未识别</span>{/if}
+          </button>
+        {/each}
+      </div>
+      <span class="muted">{!stopped || s.gamePID ? '退出游戏并停服后可切换' : gameId==='wuwa' ? '两个客户端共用本地服务端和存档' : '每个版本独立保存存档和日志'}</span>
+    </div>
+  {/if}
+  {#if !server}
     <section class="panel conditions" aria-label="启动条件">
       <div class="row">
         <b>客户端</b>
         <div>
           {#if s.clientIssue}<p class="warn">{s.clientIssue}</p>{/if}
           {#if !s.clientIssue && !mods && s.launchIssue}<p class="warn">{s.launchIssue}</p>{/if}
+          {#if s.referenceVersion}<p class="reference">另检测到共享客户端 {s.referenceVersion}，仅核对版本，不切换或改写。</p>{/if}
           <p class="path mono" title={s.client}>{s.client}</p>
         </div>
         <button class="quiet" disabled={!!busy} on:click={() => act('client-folder')}>打开游戏目录</button>
@@ -224,7 +222,7 @@
       </div>
     {/if}
     <div class="tools actions">
-      <button class="quiet" aria-expanded={showLogs} on:click={() => { showLogs = !showLogs; if (showLogs) refresh() }}>
+      <button class="quiet" aria-expanded={showLogs} on:click={() => { showLogs = !showLogs }}>
         <NavIcon name="logs" size={15}/>{showLogs ? '收起日志' : '服务器日志'}
       </button>
       {#if players}
@@ -250,11 +248,28 @@
         {:else}<p>{gameId === 'zzz' ? '此版本暂无本地角色存档' : '此服务端暂无本地账号'}</p>{/each}
       </div>
     {/if}
-    {#if showLogs}<pre class="log">{logError || logs || '暂无日志'}</pre>{/if}
+    {#if showLogs}
+      {@const channel=s.channel}
+      {#key channel}<ServerConsole read={()=>perform('logs', channel)}/>{/key}
+    {/if}
   </section>
 {/if}
 
 <style>
+  .conditions {background:transparent;border-inline:none;border-radius:0;}
+  .conditions .row {margin-inline:0;}
+  .conditions .row b {font-weight:600; font-size:var(--text-control);}
+  .conditions .row .path {font-size:var(--text-sm);}
+  .service .ports .endpoint {font-size:var(--text-control);}
+  .edition-bar .choices {background:transparent; border:none;padding:0;gap:6px;}
+  .edition-bar .choices button {min-height:36px;}
+  .edition-bar .choices button[aria-pressed=true] {background:var(--color-surface);border-color:var(--color-border-strong);}
+  .edition-bar .choices button[aria-pressed=false]:hover:not(:disabled) {background:var(--color-surface-hover);}
+  .hero-actions label,.hero-actions .mod-mode {display:inline-flex;align-items:center;gap:9px;
+    background:var(--hero-controls);border:1px solid var(--hero-rule);color:var(--hero-text);font-size:var(--text-control);
+    padding:9px 14px;min-height:42px;border-radius:var(--radius-control);}
+  .hero-actions label {cursor:pointer;}
+
   .actions, button, label { display:flex; align-items:center; gap:8px; }
   .actions { flex-wrap:wrap; }
   .edition-bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
@@ -266,7 +281,8 @@
   .path, .endpoint { font-size:12px; color:var(--muted); }
   .conditions, .feedback, .saves { font-size:13px; overflow-wrap:anywhere; }
   .row { display:grid; align-items:center; grid-template-columns:72px minmax(0,1fr) auto; gap:12px; margin:0 var(--layout-panel-pad); padding:12px 0; }
-  .row + .row, .tools, .saves, .log { border-top:1px solid var(--line); }
+  .row + .row, .tools, .saves { border-top:1px solid var(--line); }
+  .reference {color:var(--muted); line-height:1.8;}
   .path { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; user-select:text; }
   .warn { color:var(--warn); }
   .panel-title { row-gap: var(--space-2); }
@@ -279,7 +295,6 @@
   .check { margin-left:auto; }
   .feedback { padding:10px var(--layout-panel-pad); }
   .saves { padding:14px var(--layout-panel-pad); }
-  .log { max-height:340px; user-select:text; background: var(--color-input-bg); border-radius: 0 0 var(--radius-card) var(--radius-card); }
   .row > div { min-width: 0; }
   .edition-bar .muted { font-size: var(--text-sm); }
   @media (max-height:800px) {

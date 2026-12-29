@@ -114,6 +114,18 @@ func (l Layout) pinEdition() error {
 
 func (l Layout) serverVersion() string {
 	switch l.Key {
+	case WuWa:
+		// Report the upstream target, never use a directory name to infer a match.
+		b, err := readSmall(filepath.Join(l.ServerPath, "README.md"), 64<<10)
+		if err == nil {
+			for _, line := range strings.Split(string(b), "\n") {
+				if ver, ok := strings.CutPrefix(strings.TrimSpace(line), "Server Emulator for Wuthering Waves targeting "); ok {
+					if strings.HasPrefix(ver, l.Line+" LIVE ") || ver == l.Line+" LIVE" {
+						return l.Line + " LIVE"
+					}
+				}
+			}
+		}
 	case Genshin:
 		if r, err := l.activeJar(); err == nil {
 			return r.Version
@@ -165,7 +177,14 @@ var clientNumber = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 
 func (l Layout) installing() bool {
 	if l.Key == WuWa {
-		return false
+		// Legacy complete installations have no manager state at all. An
+		// interrupted or unreadable manager state must never look launchable.
+		data, err := readSmall(filepath.Join(l.Client, ".ww_manager", "state.json"), 64<<10)
+		if os.IsNotExist(err) {
+			return false
+		}
+		var state struct{ Incomplete *[]string }
+		return err != nil || json.Unmarshal(data, &state) != nil || state.Incomplete == nil || len(*state.Incomplete) > 0
 	}
 	if _, err := os.Stat(filepath.Join(l.Client, ".silverwolf-install")); os.IsNotExist(err) {
 		return false
@@ -219,4 +238,24 @@ func (l Layout) hoyoVersion() string {
 		}
 	}
 	return ""
+}
+
+// The historical Client junction may also be the official installation.
+// Only inspect its version. It is neither an edition nor a launch fallback.
+func (l Layout) referenceVersion() string {
+	if l.Key != WuWa {
+		return ""
+	}
+	other := l
+	other.Client = filepath.Join(l.Work, "Client")
+	if !isFile(filepath.Join(other.Client, other.ClientExe)) || other.installing() || matchesLibraryPath(other.Client, l.Client) {
+		return ""
+	}
+	return other.Version()
+}
+
+// ClientAvailability explains incomplete files without registering the
+// shared installation as a launch target.
+func (l Layout) ClientAvailability() (incomplete bool, reference string) {
+	return l.installing(), l.referenceVersion()
 }

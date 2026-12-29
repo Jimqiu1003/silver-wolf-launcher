@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"silver-wolf-launcher/internal/adapters"
+	"silver-wolf-launcher/internal/config"
 	"silver-wolf-launcher/internal/core"
 	"silver-wolf-launcher/internal/gamelab"
+	"silver-wolf-launcher/internal/hsr"
 	"silver-wolf-launcher/internal/mods"
 	"silver-wolf-launcher/internal/uiview"
 )
@@ -20,6 +22,17 @@ func labGame(id string) (gamelab.Layout, error) {
 	}
 	return gamelab.Resolve(id)
 }
+func (l *Launcher) ServerLog() (string, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return "", err
+	}
+	if err := config.ValidateServer(cfg.ServerPath); err != nil {
+		return "", err
+	}
+	return gamelab.Tail(hsr.ServerLogPath(cfg.ServerPath), 200)
+}
+
 func (l *Launcher) LabStatus(id string) (gamelab.Status, error) {
 	g, err := labGame(id)
 	if err != nil {

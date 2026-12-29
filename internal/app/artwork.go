@@ -131,3 +131,8 @@ func kindLabel(k artwork.Kind) string {
 	}
 	return "Hero"
 }
+
+// Posters 列出本机海报，不发生网络请求或写磁盘操作。
+func (l *Launcher) Posters(gameID string) ([]artwork.Poster, error) {
+	return artwork.Posters(currentGameID(gameID))
+}

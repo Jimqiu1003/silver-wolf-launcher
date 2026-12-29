@@ -125,6 +125,7 @@ func usage() {
   silverwolf-cli stop                   优雅停止服务端
   silverwolf-cli server list            列出所有服务端版本
   silverwolf-cli server use <版本>      切换服务端（4.6 / 4.7.0 / 目录名）
+  silverwolf-cli server test            仅启动本机服务端，验证接口后正常停止
   silverwolf-cli server info            查看当前服务端的运行配置
   silverwolf-cli logs [-f] [-n 200]     查看服务端输出，-f 持续跟随
   silverwolf-cli config [选项]          查看或修改配置

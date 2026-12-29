@@ -326,7 +326,7 @@
 >
   <svelte:fragment slot="topbar-right">
     {#if navIds.includes('tasks')}
-      <button class="quiet top-action" bind:this={taskButton} aria-label="下载任务"
+      <button class="quiet top-action" bind:this={taskButton} aria-label="下载任务" title="下载任务"
         aria-expanded={panel === 'tasks'} aria-controls={panel === 'tasks' ? 'task-drawer' : undefined}
         on:click={() => togglePanel('tasks')}>
         <NavIcon name="downloads" />
@@ -352,7 +352,7 @@
 
     {#if featureVisible('updates', readiness) && state}
       <div class="search">
-        <button class="quiet top-action" bind:this={updateButton} aria-label={state.update?.available ? '更新，有新版本' : '更新'}
+        <button class="quiet top-action" bind:this={updateButton} title="启动器更新" aria-label={state.update?.available ? '更新，有新版本' : '更新'}
           aria-expanded={panel === 'updates'} aria-controls="update-panel"
           on:click={() => togglePanel('updates')}>
           <NavIcon name="updates" />

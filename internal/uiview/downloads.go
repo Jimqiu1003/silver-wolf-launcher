@@ -308,6 +308,12 @@ func activityKindLabel(kind string) string {
 		return "启动官方模式"
 	case kind == "session.start.private":
 		return "请求启动私服"
+	case kind == "server.test":
+		return "测试服务端"
+	case kind == "server.update":
+		return "更新服务端"
+	case kind == "game.close":
+		return "关闭游戏"
 	case kind == "server.stop":
 		return "停止服务端"
 	case kind == "server.switch":
