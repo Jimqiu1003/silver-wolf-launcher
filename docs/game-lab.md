@@ -54,7 +54,9 @@ Cecilia 的 `zig-out/bin/cecilia.exe` 与 `defaults/cecilia.zon` 要求来自同
 | `Server/zizzy-current/state` | 仅按需读取 account/link 和 player 下的等级与普通物品，不读取凭据，不推断在线状态 |
 | `Ops/Backups` | 更新前保留 state、已有旧式存档、BinData 和运行文件。备份可能包含凭据，请勿上传 |
 
-首次打开时，优先沿用运行中的服务端所选客户端，否则尝试匹配 WWMI，之后以手动选择为准。命令行可用 `select-live`、`select-global` 切换。仅使用已配置的私服入口，缺失时不会回退到官服。MOD 使用 [XXMI 的启动接口](https://github.com/SpectrumQT/XXMI-Launcher/wiki/More-Start-Options)，需要用户已在 XXMI 安装 WWMI，且游戏目录与自定义入口均对应独立客户端。安装包不附带客户端、补丁、WWMI 或游戏数据。
+已有手动选择时沿用该选择。首次打开时依次检查运行中的服务端、匹配的 WWMI 预设、通过检查的独立客户端。两套都可用时优先国服。两套都不可用时展示国服的检查结果，仍可单独管理服务端。可用 `select-live`、`select-global` 切换。
+
+启动需要有效的三段式 4.0.x 版本号、完整的本地安装、客户端程序、独立入口和配套文件。普通启动使用国服 UHD 或国际服 HD。MOD 使用 [XXMI 的启动接口](https://github.com/SpectrumQT/XXMI-Launcher/wiki/More-Start-Options)，WWMI 游戏目录和自定义入口须匹配所选独立客户端。入口路径可加双引号，只允许省略参数或附加 `-krqlv=hd`、`-krqlv=uhd` 之一。启动器不改系统代理，不回退到官方入口。安装包不附带客户端、补丁、WWMI 或游戏数据。
 
 ## 更新与恢复
 

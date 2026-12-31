@@ -103,7 +103,7 @@
   - `Detect()` —— 探测隧道网卡与系统代理，`silverwolf-cli status` 直接展示。**只描述环境，不推导结论**：loopback 是项目常量，不是环境变量。
   - `IsLoopbackAddr()` —— 供 P2 在转发路径上做断言，宁可报错也不把私服流量发向公网。
 - 代价：不享受 Clash 的分流/CDN 优选；这些能力对私服链路本来也无意义。
-- 未决（2026-11-29 全部收敛）：~~改写 gateway 地址能否留住 KCP/UDP~~ → **不需要改写**，M7H 本就返回 loopback（`docs/P2-PROBE.md`）；~~`StarRail.exe` 是否真的走我们给的代理~~ → **会走**，真实客户端已完成一次登录（`docs/P2-VERIFICATION.md`）。
+- 未决（2026-11-29 全部收敛）：~~改写 gateway 地址能否留住 KCP/UDP~~ → **不需要改写**，M7H 本就返回 loopback（`docs/archive/P2-PROBE.md`）；~~`StarRail.exe` 是否真的走我们给的代理~~ → **会走**，真实客户端已完成一次登录（`docs/archive/P2-VERIFICATION.md`）。
 
 ### ADR-007 上游代理（若有）只作为应用的显式选择
 
@@ -214,9 +214,9 @@ ProxyOverride: localhost;127.*;192.168.*;10.*;172.16.*-172.31.*;*.local;<local>;
 
 **两个悬念都已消除。**
 
-其一，「P2 核心是改写 `query_gateway` 响应」的推论**被证伪，且不需要**（`docs/P2-PROBE.md`）：M7H 的 `HttpServer.PublicAddress` 与 `GameServer.PublicAddress` 本就配成 `127.0.0.1`，dispatch 返回的 `dispatch_url` 直接就是 `http://127.0.0.1:21000/query_gateway`，gateway 返回里的服务器地址与端口直接就是 `127.0.0.1:23301`。服务端已把自己完整宣告在 loopback 上，客户端不需要任何地址改写。
+其一，「P2 核心是改写 `query_gateway` 响应」的推论**被证伪，且不需要**（`docs/archive/P2-PROBE.md`）：M7H 的 `HttpServer.PublicAddress` 与 `GameServer.PublicAddress` 本就配成 `127.0.0.1`，dispatch 返回的 `dispatch_url` 直接就是 `http://127.0.0.1:21000/query_gateway`，gateway 返回里的服务器地址与端口直接就是 `127.0.0.1:23301`。服务端已把自己完整宣告在 loopback 上，客户端不需要任何地址改写。
 
-其二，「`StarRail.exe` 会不会真的走我们给的代理」**已在真实客户端上验证为会**（`docs/P2-VERIFICATION.md`）。TUN + `mode: global` 全程未动，完成了一次完整登录：
+其二，「`StarRail.exe` 会不会真的走我们给的代理」**已在真实客户端上验证为会**（`docs/archive/P2-VERIFICATION.md`）。TUN + `mode: global` 全程未动，完成了一次完整登录：
 
 ```
 query_dispatch → Combo login validated (uid=10002) → query_gateway

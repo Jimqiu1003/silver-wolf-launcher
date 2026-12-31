@@ -7,6 +7,56 @@ import (
 	"testing"
 )
 
+func TestWuWaFirstUsePrefersCompleteIndependentClient(t *testing.T) {
+	cn := sandboxGame(t, WuWa, "live")
+	global := cn.Editions()[1]
+	check := func(want Layout) {
+		t.Helper()
+		for _, from := range cn.Editions() {
+			got, err := from.selected()
+			if err != nil || got.Client != want.Client {
+				t.Fatalf("from %s: got %q, want %q, err %v", from.Channel, got.Client, want.Client, err)
+			}
+		}
+	}
+	install := func(l Layout) {
+		t.Helper()
+		for _, file := range []string{l.ClientExe, l.Entry, "Client/Binaries/Win64/helios.dll"} {
+			putFile(t, filepath.Join(l.Client, file), "fixture")
+		}
+		putFile(t, filepath.Join(l.Client, "launcherDownloadConfig", "common.json"), `{"version":"4.0.5","packName":"common"}`)
+	}
+	check(cn)
+	install(global)
+	check(global)
+	install(cn)
+	check(cn)
+	putFile(t, filepath.Join(cn.Client, ".ww_manager", "state.json"), `{"incomplete":["common"]}`)
+	check(global)
+	if _, err := os.Stat(filepath.Join(cn.Data, "edition.json")); !os.IsNotExist(err) {
+		t.Fatal("discovery must not pin an edition")
+	}
+	if err := cn.pinEdition(); err != nil {
+		t.Fatal(err)
+	}
+	check(cn)
+}
+
+func TestWuWaRejectsMalformedVersionEvenWithEntry(t *testing.T) {
+	l := sandboxGame(t, WuWa, "global")
+	for _, file := range []string{l.ClientExe, l.Entry, "Client/Binaries/Win64/helios.dll"} {
+		putFile(t, filepath.Join(l.Client, file), "fixture")
+	}
+	for _, v := range []string{"4.0", "4.0.", "4.0.5-beta", "4.0.1.2", "4.0.invalid", "4.1.0"} {
+		if err := saveJSON(filepath.Join(l.Client, "launcherDownloadConfig", "common.json"), map[string]string{"version": v, "packName": "common"}); err != nil {
+			t.Fatal(err)
+		}
+		if l.Version() != "" || l.CheckClient(v) == nil {
+			t.Errorf("accepted %q", v)
+		}
+	}
+}
+
 func TestWuWaManagerStateAndSharedInstallationAreIndependent(t *testing.T) {
 	l := sandboxGame(t, WuWa, "global")
 	if l.installing() {

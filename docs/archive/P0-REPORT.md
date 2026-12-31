@@ -382,7 +382,7 @@ P0、P1 已完成，下面是剩余四个阶段。每个阶段都以「能验收
 5. **四种重定向方式实测对比**：A 系统代理接管 / B Clash 规则 / C hosts+443 / D WinHTTP
 6. 系统代理残留检测与启动自愈
 
-输出：`internal/network/`、`internal/platform/win/proxy.go`、`docs/P2-ACCEPTANCE.md`
+输出：`internal/network/`、`internal/platform/win/proxy.go`、`docs/archive/P2-ACCEPTANCE.md`
 
 验收（硬门槛，任一不过就是没做完）：
 

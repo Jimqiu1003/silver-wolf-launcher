@@ -142,6 +142,14 @@ func TestLab(t *testing.T) {
 	if l.Version() != "4.0.0" || l.CheckClient(l.Version()) == nil {
 		t.Fatal("missing private entry")
 	}
+	put(filepath.Join(l.Client, l.Entry), "entry")
+	if err := l.CheckClient(l.Version()); err == nil || !strings.Contains(err.Error(), "helios.dll") {
+		t.Fatal("missing companion file", err)
+	}
+	put(filepath.Join(l.Client, "Client/Binaries/Win64/helios.dll"), "fixture")
+	if err := l.CheckClient(l.Version()); err != nil {
+		t.Fatal("valid client rejected", err)
+	}
 	if _, err := l.modCommand(); err == nil {
 		t.Fatal("missing WWMI")
 	}
@@ -182,6 +190,9 @@ func TestWuWaQualityAndEntry(t *testing.T) {
 		valid bool
 	}{
 		{entry, true}, {entry + " -krqlv=hd", true}, {"\"" + entry + "\" -krqlv=uhd", true},
+		{`"` + entry + `"`, true}, {`"` + strings.ToUpper(entry) + `" -krqlv=hd`, true},
+		{"", false}, {`"` + entry + ` -krqlv=uhd`, false}, {`"` + entry + `"other.exe`, false},
+		{`"D:/Other/helios_launcher.exe" -krqlv=hd`, false}, {entry + " -krqlv=hd -extra", false},
 		{entry + ".exe", false}, {entry + " -krqlv=hd & other", false}, {entry + " -other", false},
 	} {
 		if wuwaEntryMatches(tc.cmd, entry) != tc.valid {

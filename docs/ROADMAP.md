@@ -2,7 +2,7 @@
 
 日期：2026-11-28 初版 ／ **2026-11-29 复核更新**
 当前状态：**P0 完成，P1 完成（`3e2a373`），下一个阶段是 P2**
-基准：`docs/TECHNICAL-INVENTORY.md`、`docs/P0-REPORT.md` 的实测结论
+基准：`docs/TECHNICAL-INVENTORY.md`、`docs/archive/P0-REPORT.md` 的实测结论
 
 ---
 
@@ -20,7 +20,7 @@
 
 **剩余合计 47–77 h。**
 
-P2 从 20–35 h 下调到 10–18 h，依据是 `docs/P2-PROBE.md` 的实测：MITM 转发已验证可用、非白名单 tunnel 已验证、gateway 改写需求被证伪。剩下的主要是日志层、生命周期接入与一次真机验证。
+P2 从 20–35 h 下调到 10–18 h，依据是 `docs/archive/P2-PROBE.md` 的实测：MITM 转发已验证可用、非白名单 tunnel 已验证、gateway 改写需求被证伪。剩下的主要是日志层、生命周期接入与一次真机验证。
 
 ### 原「为什么 P2 给到 20–35 h」的记录与修正
 
@@ -82,7 +82,7 @@ P2 从 20–35 h 下调到 10–18 h，依据是 `docs/P2-PROBE.md` 的实测：
 
 ## P2 — 网络重定向　✅ 验证 + 产品化完成（`0.3.0` 验证 / `0.3.1` 实现）
 
-**验收结果（2026-11-29 真机）：全部通过。** 详见 `docs/P2-VERIFICATION.md`、`docs/P2-ACCEPTANCE.md`。
+**验收结果（2026-11-29 真机）：全部通过。** 详见 `docs/archive/P2-VERIFICATION.md`、`docs/archive/P2-ACCEPTANCE.md`。
 
 ```
 query_dispatch → Combo login validated (uid=10002) → query_gateway
@@ -129,7 +129,7 @@ Clash 保持 TUN 未动，系统代理一次未碰，未装新证书。
 4. 逐条 CONNECT 日志（host / SNI / 命中 / 上游 / TLS / 状态 / 耗时 / 字节）
 5. ~~改写 `query_gateway` 响应~~ —— **已证伪，不需要**。M7H 的 `PublicAddress` 本就是
    `127.0.0.1`，dispatch 返回 `http://127.0.0.1:21000/query_gateway`，gateway 返回
-   `127.0.0.1:23301`。服务端已把自己宣告在 loopback 上（`docs/P2-PROBE.md`）。
+   `127.0.0.1:23301`。服务端已把自己宣告在 loopback 上（`docs/archive/P2-PROBE.md`）。
 6. 出口直连（`Transport.Proxy = nil`），**不经 7897**；不读系统代理、不读环境变量
 7. 恢复逻辑 + 崩溃残留检测（`ProxyEnable` 出现过 1→0 的漂移，不能信任当前值）
 8. **清理历史 CA 残留**（见 §P0-REPORT 风险 10）：根存储里有 2 张不同的
@@ -150,7 +150,7 @@ Clash 保持 TUN 未动，系统代理一次未碰，未装新证书。
 
 ## P3 — SRMI 注入整合　✅ 完成（`0.4.0`）
 
-**验收结果（2026-11-29 真机）：通过，一项例外。** 详见 `docs/P3-ACCEPTANCE.md`。
+**验收结果（2026-11-29 真机）：通过，一项例外。** 详见 `docs/archive/P3-ACCEPTANCE.md`。
 
 最大未知「`[Loader] loader = XXMI Launcher.exe` 会不会挡住自行注入」已证实**不挡**：
 游戏启动后 2 秒 3DMigoto 完成初始化，配置 0.358 s 加载完成，零告警。
@@ -184,7 +184,7 @@ Clash 保持 TUN 未动，系统代理一次未碰，未装新证书。
 
 ## P4 — 服务端管理　✅ 完成（`0.5.0`）
 
-**验收结果：通过。** 详见 `docs/P4-ACCEPTANCE.md`。
+**验收结果：通过。** 详见 `docs/archive/P4-ACCEPTANCE.md`。
 
 P1 已覆盖 1–5 的主体；本次补齐多版本切换、日志流、运行配置展示，并新增一项守卫。
 
@@ -220,7 +220,7 @@ P1 已覆盖 1–5 的主体；本次补齐多版本切换、日志流、运行�
 
 ## P5 — 桌面 UI　✅ 完成（`0.6.0`）
 
-**验收结果：通过。** 详见 `docs/P5-ACCEPTANCE.md`。
+**验收结果：通过。** 详见 `docs/archive/P5-ACCEPTANCE.md`。
 
 删掉旧的 Cyrene 衍生面板，用 Wails v3 + Svelte 4 + TS 重写。
 
@@ -233,7 +233,7 @@ P1 已覆盖 1–5 的主体；本次补齐多版本切换、日志流、运行�
 | 浅色模式 | 未做（原计划即「可选，不阻塞 v1.0」） |
 | 四页面可用 | ✅ 逐页真机截图确认 |
 
-**本阶段同时修掉一个 T0 缺陷**：界面每 2 秒刷新时 shell out 三次（`tasklist` / `powershell` / `netstat`），表现为持续弹出控制台窗口。三处全部改为 Windows API，并加了「连续调用 50 次不得产生控制台进程」的回归用例。详见 `docs/P5-ACCEPTANCE.md` §4。
+**本阶段同时修掉一个 T0 缺陷**：界面每 2 秒刷新时 shell out 三次（`tasklist` / `powershell` / `netstat`），表现为持续弹出控制台窗口。三处全部改为 Windows API，并加了「连续调用 50 次不得产生控制台进程」的回归用例。详见 `docs/archive/P5-ACCEPTANCE.md` §4。
 
 **仍挂着的**
 

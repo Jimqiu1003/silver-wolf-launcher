@@ -8,7 +8,7 @@
 | 这份摘要是谁写的 | `manifest.json` + `manifest.sig` 的 Ed25519 签名 | **真实性** |
 | 用户是否允许这次替换 | 界面按钮 + 后端闸门 | **授权** |
 
-本文件只说第二条。第一条与第三条分别在 `docs/R6-ACCEPTANCE.md`、`internal/app/update.go`。
+本文件只说第二条。第一条与第三条分别在 `docs/archive/R6-ACCEPTANCE.md`、`internal/app/update.go`。
 
 ---
 

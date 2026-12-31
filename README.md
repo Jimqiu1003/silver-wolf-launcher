@@ -6,7 +6,7 @@ Windows 上的本地私服启动管理器，支持《崩坏：星穹铁道》《
 
 ---
 
-## 桌面端 0.15.0
+## 桌面端 0.15.1
 
 打开 `SilverWolf.exe` 时，Windows 会按系统策略请求管理员权限。请确认运行的是你信任的副本。安装器仍按当前用户安装，查看命令行状态无需提权。银狼不会调整系统 UAC 策略或关闭系统代理。
 
@@ -50,7 +50,9 @@ waiting / delayed 表示尚未确认客户端收到本地分发响应。dispatch
 
 点总览右上角的“更换封面”可分别设置总览图和游戏库卡片。图片上限为 2 MiB。
 
-## 状态
+## 历史里程碑
+
+下表记录早期版本的验收结果。当前开发入口和测试范围见[开发指南](docs/DEVELOPMENT.md)，各版本的功能变化见[变更记录](CHANGELOG.md)。
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
@@ -79,7 +81,7 @@ waiting / delayed 表示尚未确认客户端收到本地分发响应。dispatch
 
 ## 快速开始
 
-需要 Windows + Go 1.26 或更高。界面还需要 Node 18+。
+使用 Windows x64、Go 1.26.1 或更高版本及 Node.js 20+。从仓库根目录执行，完整流程见[开发指南](docs/DEVELOPMENT.md)。
 
 ```powershell
 git clone https://github.com/Jimqiu1003/silver-wolf-launcher.git
@@ -89,7 +91,8 @@ cd silver-wolf-launcher
 go build -trimpath -o .\bin\silverwolf-cli.exe .\cmd\launcher
 
 # 桌面界面（前端要先构建）
-cd frontend; npm install; npm run build; cd ..
+npm --prefix frontend ci
+npm --prefix frontend run build
 go build -tags production -trimpath -ldflags '-H=windowsgui' -o .\bin\SilverWolf.exe .
 
 .\bin\silverwolf-cli.exe status              # 客户端/服务端/证书/DLL/网络环境
@@ -121,7 +124,7 @@ pwsh -File .\scripts\installer\test-installer.ps1 -CheckOnly  # 只读检查验�
 
 安装包细节、权限边界、升级/卸载行为见 [docs/0.9.6/INSTALLER.md](docs/0.9.6/INSTALLER.md)。
 
-发布包含桌面端、LICENSE、`THIRD_PARTY_NOTICES.md`、README 与 `checksums.txt`。
+便携包包含桌面端、LICENSE、`THIRD_PARTY_NOTICES.md`、README 与包内清单 `MANIFEST.txt`。两份下载校验文件放在包外。
 **不含** XXMI / SRMI / 3DMigoto / 服务端——那些是外部程序，由各自主渠道分发。
 
 `start --mode private` 会依次完成：
@@ -200,8 +203,15 @@ Authenticode 暂不购买证书，也不生成自签证书冒充发布者；安�
 ## 目录
 
 ```
+main.go                    Wails 桌面入口
 cmd/launcher/              CLI 入口
+frontend/src/              Svelte 界面、视图逻辑和测试
 internal/
+  app/                     桌面接口与操作编排
+  core/, adapters/         游戏能力与适配器注册
+  gamelab/                 鸣潮、原神、绝区零的版本选择和服务管理
+  mods/, xxmi/             本地 MOD 库与导入器预设
+  update/, version/        更新校验与应用版本
   config/                  配置、盘符探测、路径校验
   hsr/                     客户端版本、服务端发现、端口探测、优雅停止
   lifecycle/               会话状态机
@@ -211,7 +221,8 @@ internal/
   platform/win/            多 DLL 注入、UAC 自提权
   upstream/cyrene/         vendored Cyrene patch-proxy（MIT，见 THIRD_PARTY_NOTICES.md）
 docs/                      设计与验收文档
-main.go, launcher_windows.go, ui/   P0 时期的旧 Wails 面板，P5 会替换
+network/                   Rust 参考实现，供本地对照测试
+scripts/                   打包、安装器和发布校验
 ```
 
 ---
@@ -220,14 +231,17 @@ main.go, launcher_windows.go, ui/   P0 时期的旧 Wails 面板，P5 会替换
 
 | 文档 | 内容 |
 |---|---|
+| [开发指南](docs/DEVELOPMENT.md) | 构建、测试和后续迭代入口 |
+| [GameLab](docs/game-lab.md) | 各游戏的本地布局、启动与 MOD 管理 |
+| [更新信任模型](docs/UPDATE-TRUST.md) | 更新签名、完整性与回滚 |
 | [COMPLIANCE](docs/COMPLIANCE.md) | **任务书逐条对照、偏差与缺口、完成度** |
-| [P0-REPORT](docs/P0-REPORT.md) | 环境、资产、许可证、复用划分、工时、风险 |
+| [P0-REPORT](docs/archive/P0-REPORT.md) | 环境、资产、许可证、复用划分、工时、风险 |
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | 分层、ADR、状态机、网络设计 |
 | [TECHNICAL-INVENTORY](docs/TECHNICAL-INVENTORY.md) | 上游能力边界与可复用资产 |
 | [UPSTREAM](docs/UPSTREAM.md) | 上游版本锁定与许可证义务 |
-| [P2-PROBE](docs/P2-PROBE.md) | 可行性探针：被证伪的假设 |
-| [P2-VERIFICATION](docs/P2-VERIFICATION.md) | 真机验证：完整登录证据链 |
-| [P2-ACCEPTANCE](docs/P2-ACCEPTANCE.md) | P2 验收报告 |
+| [P2-PROBE](docs/archive/P2-PROBE.md) | 可行性探针：被证伪的假设 |
+| [P2-VERIFICATION](docs/archive/P2-VERIFICATION.md) | 真机验证：完整登录证据链 |
+| [P2-ACCEPTANCE](docs/archive/P2-ACCEPTANCE.md) | P2 验收报告 |
 | [ROADMAP](docs/ROADMAP.md) | 阶段计划与工时 |
 | [CHANGELOG](CHANGELOG.md) | 变更记录 |
 

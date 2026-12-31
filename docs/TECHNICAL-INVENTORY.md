@@ -158,7 +158,7 @@ git HEAD     59ea765 "Build Silver Wolf local launcher with Cyrene themes"（ori
 
 ## 8. 2026-11-29 复核（P1 之后的重新定点）
 
-本节修正上面已被时间改变的事实。详版见 `docs/P0-REPORT.md`。
+本节修正上面已被时间改变的事实。详版见 `docs/archive/P0-REPORT.md`。
 
 | 项 | 11-28 记录 | 11-29 实测 |
 |---|---|---|

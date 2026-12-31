@@ -2,6 +2,12 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的结构，版本号按阶段推进。
 
+## 0.15.1
+
+- 鸣潮首次配置时，如果没有手动选择、运行中的服务端或匹配的 WWMI 预设，优先使用通过本地检查的独立客户端。两套都可用时仍优先国服，国际服使用 HD、国服使用 UHD。
+- 统一鸣潮版本识别与启动校验，拒绝格式错误的版本号。保留独立入口、资源完整性及预设检查，不修改 Windows 系统代理。
+- 前端单独构建后保留 Go 嵌入资源所需的占位文件。增加版本一致性和启动回归测试，更新开发指南及持续集成分支配置。
+
 ## 0.15.0
 
 - 合并桌面端的导航和工具栏。总览改为全幅封面，游戏库使用竖版海报。每款游戏可分别设置两种封面和取景位置。原有自定义图优先，无需联网。
@@ -261,7 +267,7 @@ checksums.txt 钉死成"只有一条、键是 .zip"，塞 setup.exe 进去会让
 ## [0.8.1] - 2026-11-30
 
 **R6 — Release & Runtime Hardening。** 解决 Issue #4 的 13 项。整改矩阵见
-`docs/R6-IMPLEMENTATION-PLAN.md`，验收报告见 `docs/R6-ACCEPTANCE.md`。
+`docs/archive/R6-IMPLEMENTATION-PLAN.md`，验收报告见 `docs/archive/R6-ACCEPTANCE.md`。
 
 ### 发布校验契约（R6-01）
 `package.ps1` 写的 `checksums.txt` 列的是 zip **内部**文件，而更新器查的是 **zip 自身**的条目——
@@ -392,7 +398,7 @@ MIB_UDPROW_OWNER_PID: addr, port, pid                        → pid 偏移 8
 ---
 ## [0.7.0] - 2026-11-30
 
-**稳定性版本。** 不新增功能，只修可靠性。五个阶段各自独立提交，验收报告在 `docs/R1..R5-ACCEPTANCE.md`。
+**稳定性版本。** 不新增功能，只修可靠性。五个阶段各自独立提交，验收报告在 `docs/archive/R1..R5-ACCEPTANCE.md`。
 
 ### R1 会话生命周期
 跨进程独占锁（`session.lock`，共享模式 0，进程死即释放）+ 共享状态文件
@@ -611,7 +617,7 @@ RPG.Client.AdventurePhase:_OnLoadingFinish()   → NullReferenceException
 三条回归用例断言这些函数「连续调用 50 次不产生新的控制台类进程」。现场用 WMI `__InstanceCreationEvent` 追踪 30 秒：界面子进程为 0。
 
 ### 文档
-- 新增 `docs/P5-ACCEPTANCE.md`（含 T0 事故的根因与验证方法）
+- 新增 `docs/archive/P5-ACCEPTANCE.md`（含 T0 事故的根因与验证方法）
 
 ### 验证
 `gofmt -l` 空 / `go build` / `go vet` / `go test ./...` 全部 exit 0（11 个包）；新增 12 个用例。
@@ -659,7 +665,7 @@ $ silverwolf-cli start --mode private
 日志级别过滤（由服务端自身控制）。
 
 ### 文档
-新增 `docs/P4-ACCEPTANCE.md`。
+新增 `docs/archive/P4-ACCEPTANCE.md`。
 
 ### 验证
 `go build` / `go vet` / `go test ./...` 全部 exit 0（10 个包）；`gofmt -l` 为空；新增 5 个用例。
@@ -707,10 +713,10 @@ D3D11 DLL starting init - v 1.3.3.0 - Sun Nov 29 22:00:11 2026
 `SRMI\Mods` 是空目录，**「装 mod 能看见」本次无法证明**。注入链路的上游环节已全部验证，缺的只是渲染可见性那一步：装任一 mod 到 `Mods\<名字>\` 后重跑即可，不需要改代码。
 
 ### 发现的冲突
-XXMI 的 `run_pre_launch` 指向 `hsr-prelaunch.cmd`，而该脚本内部起的是 **March7thHoney-4.6**，与本项目的 4.7.0 不一致。本项目拥有启动权（直接启动 StarRail.exe，不经 XXMI），正常路径下该脚本不会执行；从 XXMI 启动才会拿到 4.6。已在 `docs/P3-ACCEPTANCE.md` 记录，不在代码里强行接管 XXMI 配置。
+XXMI 的 `run_pre_launch` 指向 `hsr-prelaunch.cmd`，而该脚本内部起的是 **March7thHoney-4.6**，与本项目的 4.7.0 不一致。本项目拥有启动权（直接启动 StarRail.exe，不经 XXMI），正常路径下该脚本不会执行；从 XXMI 启动才会拿到 4.6。已在 `docs/archive/P3-ACCEPTANCE.md` 记录，不在代码里强行接管 XXMI 配置。
 
 ### 文档
-- 新增 `docs/P3-ACCEPTANCE.md`
+- 新增 `docs/archive/P3-ACCEPTANCE.md`
 - `ARCHITECTURE.md` §5 重写：注入顺序已验证、`[Loader]` 结论、自检机制、失败上报
 
 ### 验证
@@ -731,7 +737,7 @@ XXMI 的 `run_pre_launch` 指向 `hsr-prelaunch.cmd`，而该脚本内部起的�
 - `internal/session` —— 会话编排：版本闸门 → 起服务端 → 等端口 → 起代理 → 注入启动 → 等待 → 收尾
 - `internal/config` —— 新增 `caPath` / `hookDLL` / `proxyPort`，含盘符探测与校验
 - 会话文本日志 `logs/session-*.log` 与请求 JSONL `logs/proxy-*.jsonl`
-- `THIRD_PARTY_NOTICES.md`、`docs/P2-ACCEPTANCE.md`
+- `THIRD_PARTY_NOTICES.md`、`docs/archive/P2-ACCEPTANCE.md`
 
 ### 变更
 - `start --mode private` 从「只起服务端」变成完整私服会话
@@ -794,7 +800,7 @@ Clash `tun: true` / `mode: rule`，系统代理关闭，全程未改动。
 - 游戏自身仍有 2 条公网 IPv6 连接经 TUN——属非目标流量，预期行为
 
 ### 文档
-- 新增 `docs/P2-VERIFICATION.md`
+- 新增 `docs/archive/P2-VERIFICATION.md`
 
 ### 现场
 游戏、服务端、探针全部结束；21000/23301 已释放；`ProxyEnable=0` 与证书数量均与试验前一致；临时目录已删。
@@ -835,7 +841,7 @@ P2 工时估算由 20–35 h 下调至 **10–18 h**，总剩余 57–94 → **4
 `StarRail.exe` 是否真的走我们给的代理（CyreneHook 覆盖面）。11-27 的「10~32 条连接进 7897」在代理本身可用之后，只剩这一种解释。需一次经批准的真机测试。
 
 ### 文档
-- 新增 `docs/P2-PROBE.md`（实验记录、被证伪的推论、修订后的范围、清理确认）
+- 新增 `docs/archive/P2-PROBE.md`（实验记录、被证伪的推论、修订后的范围、清理确认）
 - `ARCHITECTURE.md`：§4.2.1 推论改为证伪结论；ADR-006 未决项收敛
 - `ROADMAP.md`：P2 工作项与工时修订
 
@@ -920,7 +926,7 @@ ProxyOverride: localhost;127.*;192.168.*;10.*;172.16.*-172.31.*;*.local;<local>;
 P0 复核。只改文档，未改一行业务代码。
 
 ### 新增
-- `docs/P0-REPORT.md` — 九项交付的完整复核报告：环境、资产、许可证、复用划分、架构、目录、计划、工时、风险
+- `docs/archive/P0-REPORT.md` — 九项交付的完整复核报告：环境、资产、许可证、复用划分、架构、目录、计划、工时、风险
 
 ### 更正（上一版记为未验证或已变化的条目）
 - 构建可行性：`go build ./...` / `go test ./...` / `go vet ./...` 全部 exit 0
@@ -949,7 +955,7 @@ P1：核心启动引擎（CLI）。不启动游戏本体。
 - `internal/lifecycle` — 会话状态机（idle → preflight → starting → running → cleaning / failed）
 - `internal/proc` — 进程查询（tasklist CSV）与存活判断
 - 四个包的单元测试
-- `docs/P1-ACCEPTANCE.md`
+- `docs/archive/P1-ACCEPTANCE.md`
 
 ### 修复（开发中遇到的问题）
 - 服务端启动即退出：CLI 把 stdout 重定向到服务端 `Config/Logs` 下，与它自身的日志打包逻辑冲突 → 改到 `%LocalAppData%`

@@ -245,7 +245,7 @@ func (l Layout) Version() string {
 			PackName string
 		}
 		data, err := readSmall(filepath.Join(l.Client, "launcherDownloadConfig", "common.json"), 4096)
-		if err != nil || json.Unmarshal(data, &bundle) != nil || bundle.PackName != "common" || !strings.HasPrefix(bundle.Version, l.Line+".") {
+		if err != nil || json.Unmarshal(data, &bundle) != nil || bundle.PackName != "common" || !l.validEdition(bundle.Version) {
 			return ""
 		}
 		// Only look at complete base manifests. HD/UHD packs may be older.
@@ -266,7 +266,7 @@ func (l Layout) Version() string {
 		if best == "" {
 			return bundle.Version
 		}
-		if !strings.HasPrefix(best, l.Line+".") {
+		if !l.validEdition(best) {
 			return ""
 		}
 		return best
@@ -296,21 +296,16 @@ func (l Layout) CheckClient(version string) error {
 	if !isFile(filepath.Join(l.Client, l.ClientExe)) {
 		return fmt.Errorf("缺少私服客户端 %s，请检查挂载盘和游戏目录", filepath.Base(l.ClientExe))
 	}
-	if version != l.Line && (!strings.HasPrefix(version, l.Line+".")) {
+	if version != l.Line && !strings.HasPrefix(version, l.Line+".") {
 		return fmt.Errorf("客户端版本未匹配 %s，已阻止启动", l.Line)
 	}
+	if !l.validEdition(version) {
+		return errors.New("客户端与所选服务端版本不一致")
+	}
 	if l.Key != WuWa {
-		if !l.validEdition(version) {
-			return errors.New("客户端与所选服务端版本不一致")
-		}
 		return nil
 	}
-	required := []string{l.Entry}
-	switch l.Key {
-	case WuWa:
-		required = append(required, "Client/Binaries/Win64/helios.dll")
-	}
-	for _, f := range required {
+	for _, f := range []string{l.Entry, "Client/Binaries/Win64/helios.dll"} {
 		if !isFile(filepath.Join(l.Client, f)) {
 			return fmt.Errorf("缺少 %s，暂时无法启动私服客户端", filepath.Base(f))
 		}

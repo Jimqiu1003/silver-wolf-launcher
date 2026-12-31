@@ -74,6 +74,16 @@ func (l Layout) selected() (Layout, error) {
 				}
 			}
 		}
+		// Prefer a usable independent client when no preset selected one.
+		// Catalog order is stable even when current() runs on a Global layout.
+		for _, s := range catalog {
+			if s.Key == WuWa {
+				alt := l.withSpec(s)
+				if alt.CheckClient(alt.Version()) == nil {
+					return alt, nil
+				}
+			}
+		}
 	} else {
 		// Select a matching local pair on first use, without a network check.
 		for _, s := range catalog {
@@ -205,6 +215,9 @@ func (l Layout) installing() bool {
 func (l Layout) validEdition(v string) bool {
 	if !clientNumber.MatchString(v) {
 		return false
+	}
+	if l.Key == WuWa {
+		return strings.HasPrefix(v, l.Line+".")
 	}
 	if l.Key == ZZZ && l.Channel == "local" {
 		return v == l.Line

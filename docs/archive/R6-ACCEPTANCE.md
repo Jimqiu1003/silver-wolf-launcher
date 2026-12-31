@@ -178,7 +178,7 @@ fba70b75...  SilverWolfLauncher-0.8.1-win-x64.zip
 | 所有 R6 项有代码/文档证据、回归测试、对应提交 | **13 项 PASS** |
 | CI 对最终 PR HEAD 全绿，真实 ZIP 与外置清单一致 | **是**：PR #5，verify 连续两轮 pass |
 | 未修改真实游戏、系统代理、证书信任、安全设置 | 是 |
-| 提交 `docs/R6-ACCEPTANCE.md` | 本文件 |
+| 提交 `docs/archive/R6-ACCEPTANCE.md` | 本文件 |
 | PR 使用 `Closes` 仅当全部满足 | **满足**：13 项全部 PASS |
 
 **结论：13 项全部 PASS，满足 Issue #4 的关闭条件。**

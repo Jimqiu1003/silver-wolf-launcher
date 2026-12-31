@@ -14,18 +14,18 @@
 | 目标 | 状态 | 证据 |
 |---|---|---|
 | 整合 XXMI Launcher | ✅ | 只读 `XXMI Launcher Config.json`，解析 `Importers.SRMI`（`internal/srmi`） |
-| 整合 SRMI | ✅ | 注入 `SRMI\d3d11.dll`，真机 init 成功（`docs/P3-ACCEPTANCE.md`） |
+| 整合 SRMI | ✅ | 注入 `SRMI\d3d11.dll`，真机 init 成功（`docs/archive/P3-ACCEPTANCE.md`） |
 | 整合 3DMigoto | ✅ | 同上（SRMI 分发的就是 3DMigoto fork，d3d11.dll v1.3.3.0） |
 | 整合 Cyrene 网络代理能力 | ✅ | vendored `pkg/patch-proxy` v1.3.0（MIT），`internal/upstream/cyrene` |
 | 整合 March7thHoney 服务端 | ✅ | 起停、版本、端口守卫（`internal/hsr`、`internal/session`） |
 | 官方服 / 私服双模式 | ✅ | CLI `--mode official\|private`；界面两个按钮，互斥 |
 | 共用同一份官方客户端 | ✅ | 不复制、不修改；只注入进程 |
 | 模型 MOD 注入 | ⚠️ | 注入链路全部验证；**mod 是否渲染可见未验证**（`Mods\` 为空目录） |
-| HTTPS MITM 与网络重定向 | ✅ | 真机完成一次完整登录（`docs/P2-VERIFICATION.md`） |
+| HTTPS MITM 与网络重定向 | ✅ | 真机完成一次完整登录（`docs/archive/P2-VERIFICATION.md`） |
 | 私服服务端管理 | ✅ | `status` / `server list\|use\|info` / `logs -f` / 端口守卫 |
 | 组件版本管理 | ⚠️ | 版本展示与锁记录在 `UPSTREAM.md`；**运行时版本登记表未落地**（P6） |
 | 自动更新检测 | ❌ | 未做（P6） |
-| 现代化桌面 UI | ✅ | Wails v3 + Svelte 4 + TS，四页面（`docs/P5-ACCEPTANCE.md`） |
+| 现代化桌面 UI | ✅ | Wails v3 + Svelte 4 + TS，四页面（`docs/archive/P5-ACCEPTANCE.md`） |
 
 ---
 
@@ -50,7 +50,7 @@
 
 任务书列出的 8 个路径全部逐一检查过，且**每次动工前重查**（不假设状态没变）。
 
-检查结果记录在 `docs/P0-REPORT.md` §2。过程中发现两处与任务书描述不符：
+检查结果记录在 `docs/archive/P0-REPORT.md` §2。过程中发现两处与任务书描述不符：
 
 - `D:\06_Game-Lab\Launcher`（Cyrene 安装目录）**已不存在** —— 旧面板的「打开 Cyrene」早已失效
 - 工作区**不是空项目**，已有 git 仓库与 3 个提交 —— 因此采取的是「复核 + 补齐」，不是从零搭建
@@ -73,7 +73,7 @@
 
 **未覆盖任何现有文件**：P0 阶段全部为新增文档；后续阶段的改动都有对应提交可回溯。
 
-任务书 §十 要求的 9 项 P0 交付（环境报告、资产清单、许可证清单、复用划分、架构、目录、计划、工时、风险）见 `docs/P0-REPORT.md`。
+任务书 §十 要求的 9 项 P0 交付（环境报告、资产清单、许可证清单、复用划分、架构、目录、计划、工时、风险）见 `docs/archive/P0-REPORT.md`。
 
 ---
 
@@ -311,7 +311,7 @@ Deserialize CCNGMFEFNKG ... invalid wire type
 
 ## 13. 稳定性整改 R1–R5（0.7.0）
 
-任务书之后追加的一轮稳定性审计，验收报告见 `docs/R1..R5-ACCEPTANCE.md`。
+任务书之后追加的一轮稳定性审计，验收报告见 `docs/archive/R1..R5-ACCEPTANCE.md`。
 
 | 阶段 | 主题 | 关键修复 | 提交 |
 |---|---|---|---|
@@ -337,8 +337,8 @@ Deserialize CCNGMFEFNKG ... invalid wire type
 
 ## 14. R6 — Release & Runtime Hardening（0.8.1）
 
-针对 Issue #4 的 13 项整改。整改矩阵见 `docs/R6-IMPLEMENTATION-PLAN.md`，
-验收报告见 `docs/R6-ACCEPTANCE.md`。
+针对 Issue #4 的 13 项整改。整改矩阵见 `docs/archive/R6-IMPLEMENTATION-PLAN.md`，
+验收报告见 `docs/archive/R6-ACCEPTANCE.md`。
 
 ### 安全判断的修正
 

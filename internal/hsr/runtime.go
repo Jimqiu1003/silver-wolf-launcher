@@ -19,7 +19,7 @@ type Runtime struct {
 	HTTPPort    int
 	// PublicAddress 是服务端对外宣告的地址。配成 127.0.0.1 时，
 	// dispatch 返回的 dispatch_url 与 gateway 返回的服务器地址都是 loopback，
-	// 客户端因此不需要任何地址改写（见 docs/P2-PROBE.md）。
+	// 客户端因此不需要任何地址改写（见 docs/archive/P2-PROBE.md）。
 	PublicAddress string
 	UseSSL        bool
 

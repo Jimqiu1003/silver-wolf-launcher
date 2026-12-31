@@ -98,7 +98,7 @@ $ silverwolf-cli server info
 ```
 
 `对外宣告` 那一行是有意做进 UI 的：`PublicAddress` 是否 loopback 直接决定客户端要不要
-改写地址（见 `docs/P2-PROBE.md`）。它不是装饰性信息，是链路成立的前提。
+改写地址（见 `docs/archive/P2-PROBE.md`）。它不是装饰性信息，是链路成立的前提。
 
 ---
 
